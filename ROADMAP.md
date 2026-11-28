@@ -1043,7 +1043,7 @@ The owner's decisions (2026-11-29; `research/failure_attribution/plan_m5.md`):
 - The bar is occurrence recall and precision of at least 90%, with sure answers right at least 90%.
 - The frozen version is measured on 3–5 new dev-menu fights plus 1–2 normal fights labelled blind.
 - References stay the gameplay ones: grey renders of the game files failed as references (first candidate right 27% against 91%).
-- Comparing skeletons instead of images is being tried in parallel.
+- Comparing skeletons instead of images was tried and stopped: the boss's pose estimated from the footage was too noisy (2026-11-29).
 
 Expand coverage from what the system could not attribute in users' recordings: add samples, then the other Genichiro encounters (prologue, the Sword Saint fight's Way of Tomoe phase, Inner Genichiro).
 

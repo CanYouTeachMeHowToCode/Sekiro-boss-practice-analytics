@@ -1344,7 +1344,7 @@ The order of 6–8 changed (owner decision, 2026-11-28). Counting occurrences an
 - **References**: version 5's gameplay references; rendered references failed (section 29).
 - **Development**: the overlay readings of the six dev-menu recordings give every occurrence without new labelling.
 - **The frozen version** is measured on 3–5 new dev-menu fights, where the overlay gives the answers and is masked for the analysis, plus 1–2 normal fights labelled blind for the failure check.
-- **In parallel**, a separate session tries comparing skeletons (the boss's pose estimated from the footage against the animation's bones).
+- **Skeleton comparison** was tried in a separate session and stopped (owner, 2026-11-29). The boss's pose estimated from the footage (RTMPose) was too noisy: median joint error 21 cm, wrists within 20 cm only about 30% of the time, left and right swapped in 18% of frames. On a single frame, the right animation came first only 11–14% of the time. The write-up is on branch `feature/pose-match`.
 
 At first the system proposes move candidates and a person confirms them. Recordings made with the dev-menu overlay are labelled reference data; mask the overlay when training or evaluating.
 
@@ -1689,7 +1689,7 @@ V3 and V3.1 are released. V4 order (section 38):
 3. Video upload and failure report (V4 Milestone 3) — done (2026-11-18)
 4. Private test (V4 Milestone 4) — running until 2027-02-17 (deploy/plan_m4.md); the public launch is deferred (owner, 2026-11-28)
 5. Rendered-reference experiment — done (2026-11-29): grey renders do not work as references (research/ground_truth/scripts/render/README.md)
-6. Whole-fight move detection (V4 Milestone 5) — current (research/failure_attribution/plan_m5.md); skeleton comparison tried in parallel in a separate session
+6. Whole-fight move detection (V4 Milestone 5) — current (research/failure_attribution/plan_m5.md); skeleton comparison was tried and stopped (2026-11-29)
 7. Per-move counts in the report (V4 Milestone 6)
 8. Recommendations (V4 Milestone 7)
 9. Player-response detection (V4 Milestone 8)
