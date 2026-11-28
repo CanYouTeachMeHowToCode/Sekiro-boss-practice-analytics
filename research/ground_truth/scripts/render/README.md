@@ -59,6 +59,37 @@ game's own `oo2core_6_win64.dll` decompresses the archives; the DLL is never cop
 - **4110 timing**: the phase-3 throw's follow-up, c7110 4110, kicks about 0.2 s earlier in the game than in the raw
   animation. Its behavior graph clip node and the throw transition are both default (no crop, start 0, speed 1), so
   the cause is still unknown. Candidates are partial-body layers (`PartBlend_*`) and foot IK.
-- **Not yet known**: whether rendered clips can serve as recognition references. The next experiment renders each
-  attack from several lock-on cameras and measures them on the labelled development fights, alone and added to the
-  current references.
+- **Not a recognition reference (2026-11-29)**: grey renders do not replace gameplay footage as references for
+  recognising moves; see "Rendered references" below.
+
+## Rendered references (plan B, 2026-11-29)
+
+`render_refs.py` renders every branch of every catalog move as a synthetic recording, from six lock-on cameras: 5 or
+8 m from the boss's chest, at -30, 0 and +30 degrees, 1.6 m up, following the boss. It crops the frames as the pipeline
+crops a fight. That made 444 recordings with 1278 references (one per damage window). `research/failure_attribution/
+scripts/rendered_eval.py` predicted the 34 development recordings (295 labelled failures), leaving each recording's
+own references out:
+
+| References | Sure and right | Unsure | First candidate right | In the top three |
+|---|---|---|---|---|
+| Version 5 (gameplay references) | 255 | 33 | 269 (91%) | 281 |
+| Rendered only | 3 | 268 | 81 (27%) | 140 |
+| Version 5 + rendered | 255 | 33 | 269 | 280 |
+
+The best match of a failure scored a median 0.058 against rendered references and 0.217 against gameplay ones, so
+rendered references almost never outrank gameplay ones. The poses are right (the owner checked every gallery clip);
+the image features see appearance:
+
+- no textures;
+- a flat background instead of the arena;
+- no Wolf in front of the boss;
+- approximate camera and lighting.
+
+The 27% first-candidate rate shows some pose information gets through. Two ways remain, neither tried yet: make the
+renders look like the game (textures, real backgrounds, Wolf), or compare skeletons instead of images (estimate the
+boss's pose in the footage and match it with the animation's bones). The second is being tried in a separate session.
+
+Commands: `python -I render_refs.py <worker> <count>` (set OPENBLAS_NUM_THREADS=1 and the like for many workers:
+numpy's own threads otherwise slow ten processes down more than tenfold), `python -I render_refs.py features`,
+`python -I rendered_eval.py <rendered|both> 0 1`, then `reliability.py report --set development --predictions
+failure_predictions_render_only.csv` (or `_v5_render.csv`).
