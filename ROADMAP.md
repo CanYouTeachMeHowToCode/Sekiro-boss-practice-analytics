@@ -1035,7 +1035,15 @@ full fight
 → move classification
 ```
 
-The dev-menu recordings' overlay readings name every animation the boss played, so this is first measured without new labelling, then on blind fights. Rendered clips from the game files may add references (the rendered-reference experiment comes first).
+The dev-menu recordings' overlay readings name every animation the boss played, so development needs no new labelling.
+
+The owner's decisions (2026-11-29; `research/failure_attribution/plan_m5.md`):
+
+- An occurrence is one play of a product move under the version-2 rules.
+- The bar is occurrence recall and precision of at least 90%, with sure answers right at least 90%.
+- The frozen version is measured on 3–5 new dev-menu fights plus 1–2 normal fights labelled blind.
+- References stay the gameplay ones: grey renders of the game files failed as references (first candidate right 27% against 91%).
+- Comparing skeletons instead of images is being tried in parallel.
 
 Expand coverage from what the system could not attribute in users' recordings: add samples, then the other Genichiro encounters (prologue, the Sword Saint fight's Way of Tomoe phase, Inner Genichiro).
 
