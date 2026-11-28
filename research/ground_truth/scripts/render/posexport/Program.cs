@@ -123,6 +123,20 @@ if (args.Length < 5) return;
     }
     File.WriteAllLines(Path.Combine(outDir, $"{stem}_a{id}_root.csv"), lines);
 }
+// BONES=1: every frame's HKX bone positions (world, before root motion), one row per frame, then stop (no vertices)
+if (Environment.GetEnvironmentVariable("BONES") == "1")
+{
+    var inv = System.Globalization.CultureInfo.InvariantCulture;
+    var rows = new List<string> { "frame," + string.Join(",", hName.SelectMany(n => new[] { n + ".x", n + ".y", n + ".z" })) };
+    for (int f = 0; f < anim.FrameCount; f++)
+    {
+        var aw = HkWorld(i => anim.HkxBoneIndexToTransformTrackMap[i] >= 0 ? anim.GetTransformOnFrameByBone(i, f, false) : hRef[i]);
+        rows.Add(f + "," + string.Join(",", aw.Select(m => $"{m.Translation.X.ToString("R", inv)},{m.Translation.Y.ToString("R", inv)},{m.Translation.Z.ToString("R", inv)}")));
+    }
+    File.WriteAllLines(Path.Combine(outDir, $"{stem}_a{id}_bones.csv"), rows);
+    Console.WriteLine($"bones: {anim.FrameCount} frames, frame duration {anim.FrameDuration}");
+    return;
+}
 var frames = args.Skip(4).SelectMany(a => a.Contains('-') ? Enumerable.Range(int.Parse(a.Split('-')[0]), int.Parse(a.Split('-')[1]) - int.Parse(a.Split('-')[0]) + 1) : new[] { int.Parse(a) });
 foreach (var f0 in frames)
 {

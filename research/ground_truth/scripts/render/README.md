@@ -25,7 +25,7 @@ game's own `oo2core_6_win64.dll` decompresses the archives; the DLL is never cop
 
 | Tool | What it does |
 |---|---|
-| `posexport/` | Poses a character's model with one animation and writes one vertex file per frame, plus a root-motion file. Usage: `posexport <chr>.chrbnd.dcx <chr>.anibnd.dcx <out dir> <animation id> <frames, e.g. 0-120>`. Its environment switches print diagnostics: `SCALES`, `ROOT`, `CLOTH`, `DEV`, `LIST`. |
+| `posexport/` | Poses a character's model with one animation and writes one vertex file per frame, plus a root-motion file. Usage: `posexport <chr>.chrbnd.dcx <chr>.anibnd.dcx <out dir> <animation id> <frames, e.g. 0-120>`. Its environment switches print diagnostics: `SCALES`, `ROOT`, `CLOTH`, `DEV`, `LIST`. `BONES=1` writes every frame's bone positions instead of vertices (`<stem>_a<id>_bones.csv`). |
 | `meshexport/` | Writes a model's vertices and triangles, one row per triangle with its mesh number. |
 | `gallery.py` | Renders every branch of every approved catalog move: `python -I gallery.py <worker> <count>` (run several workers at once), then `python -I gallery.py page` for `render_dir/gallery/index.html`. Clips are WebM/VP8: Chrome does not play OpenCV's `mp4v`, and this OpenCV cannot write H.264. |
 | `clip_chain.py` | Puts a chain next to a dev-menu recording: recording above, render below, with a lock-on perspective camera. It needs `posexport` frames of each animation. |
