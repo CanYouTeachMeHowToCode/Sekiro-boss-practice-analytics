@@ -132,22 +132,36 @@ def scores(rec_id, st, recs):
     print(f"{rec_id}: {len(q.t)} moments, {len(refs)} references, {len(neg)} no-move references", flush=True)
 
 
-def detect(z, thr, nms, delta=None):
-    t, sc, ph = z["t"], z["scores"].copy(), z["phase"]
+def phase_scores(z):
+    """The score tracks with the moves outside the phase read at each moment set to -1."""
+    sc, ph = z["scores"].copy(), z["phase"]
+    for j, s in enumerate(list(z["slugs"])):
+        sc[np.array([str(p) not in PHASES[s] for p in ph]), j] = -1.0
+    return sc
+
+
+def detect(z, thr, nms, delta=None, counter=None):
+    """Occurrences of one recording's score tracks (see the module docstring). counter = (moves, threshold, keep):
+    a peak whose best move is one of `moves` needs that threshold instead (and no no-move lead), then keep(row) must
+    say yes (m5_counter.py's classifier)."""
+    t = z["t"]
+    sc = phase_scores(z)
     slugs = list(z["slugs"])
     gaps = dict(zip(list(z["gap_moves"]), z["gap_values"].astype(float)))
-    for j, s in enumerate(slugs):                          # only the moves of the phase read at each moment
-        sc[np.array([str(p) not in PHASES[s] for p in ph]), j] = -1.0
     best, bscore = sc.argmax(1), sc.max(1)
     half = max(1, round(nms * RATE))
     hits = []
     for i in range(len(t)):
-        if bscore[i] < thr:
+        special = counter is not None and slugs[best[i]] in counter[0]
+        if bscore[i] < (counter[1] if special else thr):
             continue
         lo, hi = max(0, i - half), min(len(t), i + half + 1)
         if bscore[i] < bscore[lo:hi].max() or (bscore[lo:hi] == bscore[i]).argmax() + lo != i:
             continue
-        if delta is not None and bscore[i] - z["none"][i] < delta:     # no clearer than "no move here"
+        if special:
+            if not counter[2](i):
+                continue
+        elif delta is not None and bscore[i] - z["none"][i] < delta:     # no clearer than "no move here"
             continue
         order = [slugs[j] for j in np.argsort(-sc[i])]
         lead = margin(order, {slugs[j]: float(sc[i, j]) for j in range(len(slugs))})
@@ -220,12 +234,13 @@ def main():
         consistency(recs, st, float(sys.argv[2]), float(sys.argv[3]))
 
 
-def consistency(recs, st, thr, lead):
+def consistency(recs, st, thr, lead, counter_for=None):
     """Step 3's check on the labelled recordings without the overlay (set development): every failure the owner
     labelled with one product move should have a detected occurrence of an accepted move with a hit between
     BEFORE_DROP seconds before one of its HP drops (labelled_refs.hits_of: up to a posture break) and 0.3 s after
     (a detection is anchored where the damage window opens; an arrow's drop comes up to 1.5 s later). Scores are
-    computed first where missing, leaving the recording's own labelled references out."""
+    computed first where missing, leaving the recording's own labelled references out. counter_for(rec_id), when
+    given, returns detect()'s `counter` for that recording (m5_counter.py)."""
     from labelled_refs import hits_of
     from reliability import Recording
     ids = [i for i, r in recs.items() if r.get("set") == "development" and not observation_dir(r)]
@@ -233,7 +248,8 @@ def consistency(recs, st, thr, lead):
     for rec_id in ids:
         if not (work_dir(rec_id) / "m5_scores.npz").exists():
             scores(rec_id, st, recs)
-        occs = detect(dict(np.load(work_dir(rec_id) / "m5_scores.npz")), thr, 0.4, lead)
+        occs = detect(dict(np.load(work_dir(rec_id) / "m5_scores.npz")), thr, 0.4, lead,
+                      counter=counter_for(rec_id) if counter_for else None)
         r = Recording(rec_id, recs[rec_id])
         for t in r.truth:
             if not t["moves"] or t["row"]["move"] in ("other", "unsure"):
