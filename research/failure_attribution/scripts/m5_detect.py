@@ -3,6 +3,7 @@
 Usage: python -I m5_detect.py scores [recording id ...]      score tracks of each recording (work/<id>/m5_scores.npz)
        python -I m5_detect.py sweep                         detection at a range of thresholds and no-move leads
        python -I m5_detect.py detect <threshold> [--lead <d>]  one setting, per move (work/<id>/m5_occurrences.csv)
+       python -I m5_detect.py consistency <threshold> <lead>  the owner's labelled failures (work/m5_consistency.csv)
 
 Scores: the failure attribution compares the 1.5 s before and 1.0 s after a known hit with every reference
 (sekiro_analysis.moves.similarity: the mean dot product of the boss features over the frames both crops have a
@@ -50,6 +51,7 @@ ZH = {m["slug"]: m["zh"] for m in MOVES}
 DAMAGE = occurrence_truth.DAMAGE
 NEG_ANIMS = {3100, 3101, 3102, 3103, 5201, 5211}   # the boss's parries and guards (battle AI: Parry, ShootReaction)
 NEG_CLEAR, NEG_IDLE = 1.5, 300
+BEFORE_DROP = 1.7                  # a consistency hit: from 1.7 s before an HP drop (arrows fly up to 1.5 s)
 
 
 def tracks(q, refs, st, labels=SLUGS, chunk=48):
@@ -214,6 +216,61 @@ def main():
                       f"{real / max(det, 1):.0%}; move right {right}/{pairs} = {right / max(pairs, 1):.0%}")
         if sys.argv[1] == "detect":
             per_move(recs, dev_menu, thrs[0], nms, lead)
+    elif sys.argv[1] == "consistency":
+        consistency(recs, st, float(sys.argv[2]), float(sys.argv[3]))
+
+
+def consistency(recs, st, thr, lead):
+    """Step 3's check on the labelled recordings without the overlay (set development): every failure the owner
+    labelled with one product move should have a detected occurrence of an accepted move with a hit between
+    BEFORE_DROP seconds before one of its HP drops (labelled_refs.hits_of: up to a posture break) and 0.3 s after
+    (a detection is anchored where the damage window opens; an arrow's drop comes up to 1.5 s later). Scores are
+    computed first where missing, leaving the recording's own labelled references out."""
+    from labelled_refs import hits_of
+    from reliability import Recording
+    ids = [i for i, r in recs.items() if r.get("set") == "development" and not observation_dir(r)]
+    tally, rows = {}, []
+    for rec_id in ids:
+        if not (work_dir(rec_id) / "m5_scores.npz").exists():
+            scores(rec_id, st, recs)
+        occs = detect(dict(np.load(work_dir(rec_id) / "m5_scores.npz")), thr, 0.4, lead)
+        r = Recording(rec_id, recs[rec_id])
+        for t in r.truth:
+            if not t["moves"] or t["row"]["move"] in ("other", "unsure"):
+                continue
+            drops = [float(e["time_s"]) for e in hits_of(r, t)]
+            key = ZH.get(t["row"]["move"], t["row"]["move"])
+            c = tally.setdefault(key, [0, 0, 0, 0, 0])
+            c[0] += 1
+            if not drops:
+                c[4] += 1
+                verdict = "no hit on the HP bar"
+            else:
+                near = [o for o in occs if any(d - BEFORE_DROP <= h["t"] <= d + 0.3 for h in o["hits"] for d in drops)]
+                if any(o["move"] in t["moves"] for o in near):
+                    c[1] += 1
+                    verdict = "found"
+                elif near:
+                    c[2] += 1
+                    verdict = "other move: " + " ".join(sorted({ZH.get(o["move"], o["move"]) for o in near}))
+                else:
+                    c[3] += 1
+                    verdict = "nothing detected"
+            rows.append((rec_id, t["row"]["key"], key, verdict))
+    n = sum(c[0] for c in tally.values())
+    found = sum(c[1] for c in tally.values())
+    seen = n - sum(c[4] for c in tally.values())
+    print(f"threshold {thr}, no-move lead {lead}: {len(ids)} recordings, {n} labelled failures with one move, "
+          f"{seen} with a hit on the HP bar; found with the same move {found}/{seen} = {found / max(seen, 1):.0%}")
+    print(f"\n{'labelled move':36s} failures found other-move nothing no-hit")
+    for k, c in sorted(tally.items(), key=lambda kv: -kv[1][0]):
+        print(f"  {k:34s} {c[0]:5d} {c[1]:5d} {c[2]:5d} {c[3]:5d} {c[4]:5d}")
+    out = work_dir(ids[0]).parent / "m5_consistency.csv"
+    with open(out, "w", newline="", encoding="utf-8") as fh:
+        fh.write("recording,key,move_zh,verdict\r\n")
+        for row in rows:
+            fh.write(",".join(row) + "\r\n")
+    print(f"-> {out}")
 
 
 def per_move(recs, ids, thr, nms, lead=None):
