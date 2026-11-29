@@ -4,6 +4,8 @@ Usage (Sekiro 1.06 running; any Python 3.10+, standard library only):
     python -I sekiro_state.py probe                      Wolf's HP and posture, the loaded enemies near him, the lock-on target
     python -I sekiro_state.py discover <seconds>         waits for a lock-on on Genichiro, then finds the animation ID field
     python -I sekiro_state.py log <out.csv> [--anim <slot>:<offset>]   60 times a second until the game exits
+    python -I sekiro_state.py ident                      where a loaded Genichiro holds his entity / NpcParam / AI IDs
+    python -I sekiro_state.py modules                    the modules the game has loaded (for mod detection)
 
 Read-only: the process is opened with PROCESS_VM_READ | PROCESS_QUERY_LIMITED_INFORMATION and only ReadProcessMemory is
 called. Nothing is written to the game, nothing is injected, the game files are not touched.
@@ -26,6 +28,7 @@ import csv
 import ctypes
 import ctypes.wintypes as wt
 import hashlib
+import json
 import struct
 import sys
 import time
@@ -122,6 +125,17 @@ class Game:
 
     def version_ok(self):
         return hashlib.sha256(self.exe.read_bytes()).hexdigest().upper() == EXE_106_SHA256
+
+    def modules(self):
+        """(name, path) of every module the game has loaded, from a Toolhelp snapshot (reads only)."""
+        snap = k32.CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, self.pid)
+        me = MODULEENTRY32W(dwSize=ctypes.sizeof(MODULEENTRY32W))
+        out, ok = [], k32.Module32FirstW(snap, ctypes.byref(me))
+        while ok:
+            out.append((me.szModule, me.szExePath))
+            ok = k32.Module32NextW(snap, ctypes.byref(me))
+        k32.CloseHandle(snap)
+        return out
 
     def read(self, addr, n):
         if not pointer_like(addr):
@@ -307,6 +321,68 @@ def discover(seconds):
         print("  none: fight a little longer (the boss must move), or the ID is stored another way")
 
 
+def placement_ids():
+    """Every Genichiro placement's entity, NpcParam and NpcThinkParam ID (research/ground_truth/characters/
+    genichiro.json, owner-confirmed) -> what it is."""
+    d = json.loads((REPO / "research/ground_truth/characters/genichiro.json").read_text(encoding="utf-8"))
+    out = {}
+    for p in d["placements"]:
+        for k in ("entity", "npc_param", "think_param"):
+            if int(p[k]) >= 1000:                   # think_param 1 (no battle AI) would match everywhere
+                out.setdefault(int(p[k]), []).append(f"{k} of {p['part']}: {p['encounter']}")
+    return out
+
+
+def ident():
+    """Where does a loaded Genichiro hold his entity, NpcParam and NpcThinkParam IDs? Searches each loaded character's
+    ChrIns, its module structs, and the structs ChrIns points to directly, for those IDs (int32) and for the model
+    names c7100 / c7110 (UTF-16)."""
+    g, want = Game(), placement_ids()
+    names = {s.encode("utf-16-le"): s for s in ("c7100", "c7110")}
+    p = g.player() or {}
+    es = sorted(g.enemies(), key=lambda e: dist(e["pos"], p.get("pos")))
+    print(f"{len(es)} loaded characters")
+
+    def search(label, b, hits):
+        for o in range(0, len(b) - 3, 4):
+            v = struct.unpack_from("<i", b, o)[0]
+            if v in want:
+                hits.append((label, o, v, want[v][0]))
+        for nb, s in names.items():
+            i = b.find(nb)
+            while i >= 0:
+                hits.append((label, i, s, "model name"))
+                i = b.find(nb, i + 2)
+
+    for e in es:
+        c, hits = e["chr"], []
+        b = g.read(c, 0x2100)
+        if b is None:
+            continue
+        search("ChrIns", b, hits)
+        for slot, addr in module_regions(g, c):
+            m = g.read(addr, REGION)
+            if m:
+                search(f"module {slot}", m, hits)
+        for o in range(0, len(b) - 7, 8):
+            q = struct.unpack_from("<Q", b, o)[0]
+            if pointer_like(q):
+                m = g.read(q, 0x400)
+                if m:
+                    search(f"[ChrIns+{o:#x}]", m, hits)
+        if hits:
+            print(f"\nchr {c:#x}  {dist(e['pos'], p.get('pos')):6.1f} m  HP {e['hp']}/{e['hpmax']}  "
+                  f"posture {e['post']}/{e['postmax']}")
+            for label, o, v, what in hits:
+                print(f"  {label:>18s} +{o:#06x}: {v}  ({what})")
+
+
+def list_modules():
+    g = Game()
+    for name, path in g.modules():
+        print(f"  {name:28s} {path}")
+
+
 RAW_SLOT, RAW_LEN = 2, 0x120     # discover (2026-11-29, castle Genichiro): module 2 holds the animation IDs at 0x100 and
                                  # in ten 0x14-byte entries from 0x20; logged whole until the overlay says which is which
 
@@ -324,6 +400,7 @@ def log(out, anim):
     ctypes.WinDLL("winmm").timeBeginPeriod(1)       # 1 ms sleeps (Python 3.10's sleep is otherwise ~15.6 ms on Windows)
     print(f"logging to {out} 60 times a second; stops when the game exits (or Ctrl+C)", flush=True)
     enemies, last_list, target, n = [], -1.0, None, 0
+    wall0, cpu0 = time.perf_counter(), time.process_time()
     with open(out, "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
         w.writerow(fields)
@@ -354,7 +431,8 @@ def log(out, anim):
                 time.sleep(max(0.0, nxt - time.perf_counter()))
         except KeyboardInterrupt:
             pass
-    print(f"{n} rows -> {out}")
+    wall = time.perf_counter() - wall0
+    print(f"{n} rows -> {out}; this process used {(time.process_time() - cpu0) / max(wall, 1e-9):.1%} of one CPU core over {wall:.0f} s")
 
 
 if __name__ == "__main__":
@@ -364,6 +442,10 @@ if __name__ == "__main__":
         probe()
     elif cmd == "discover":
         discover(float(sys.argv[2]) if len(sys.argv) > 2 else 60)
+    elif cmd == "ident":
+        ident()
+    elif cmd == "modules":
+        list_modules()
     elif cmd == "log":
         log(sys.argv[2], sys.argv[sys.argv.index("--anim") + 1] if "--anim" in sys.argv else None)
     else:
