@@ -1354,7 +1354,7 @@ The order of 6–8 changed (owner decision, 2026-11-28). Counting occurrences an
 - **Feasibility passed** (2026-11-29; branch `feature/game-state-spike`). In a 13.8-minute dev-menu fight, the boss's newest-started animation agreed with the overlay in 94.7% of the frames once the overlay's own misreads (3 read as 8) were left out; 10 hand-checked frames all matched, within 1–2 frames of animation time. The remaining frames are the overlay's blend display: during a blend its line 1 is the outgoing animation. Without the debug menu a whole fight read the same: every ID is in Genichiro's TAE lists, c7100's in phases 1–2 and c7110's in phase 3.
 - **Not found yet**: Wolf's animation, and the full list of animations playing during a blend (the boss's record keeps only the last five frames).
 
-The app's plan is `companion/plan.md` (draft, 2026-11-29, awaiting the owner's decisions): reader completion, analysis from the log, a frozen measurement under the M2 protocol, the site's part, the app, then the second tester batch.
+The app's plan is `companion/plan.md` (approved by the owner, 2026-11-29, every decision as recommended): reader completion, analysis from the log, a frozen measurement under the M2 protocol, the site's part, the app, then the second tester batch.
 
 At first the system proposes move candidates and a person confirms them. Recordings made with the dev-menu overlay are labelled reference data; mask the overlay when training or evaluating.
 
@@ -1601,6 +1601,8 @@ frontend
 integration
 docker
 ```
+
+A fifth required check comes with the companion app (owner decision, 2026-11-29; `companion/plan.md`): it builds and tests the app on Windows, so an app that does not compile or misreads its recorded bytes is never shipped.
 
 Do not add CI jobs solely to increase complexity.
 
