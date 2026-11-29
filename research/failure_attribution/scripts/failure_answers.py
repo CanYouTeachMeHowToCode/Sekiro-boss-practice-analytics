@@ -89,7 +89,11 @@ class Overlay:
         self.occ = defaultdict(list)    # anim -> [(start_frame, end_frame, start_time)]
         for r in read(obs / "occurrences.csv"):
             self.occ[int(r["anim"][5:])].append((int(r["start_frame"]), int(r["end_frame"]), float(r["start_time"])))
-        rows = [r for r in read(obs.parent / "chain_check.csv") if r["recording"] == rec_id]
+        self.set_chain([r for r in read(obs.parent / "chain_check.csv") if r["recording"] == rec_id])
+
+    def set_chain(self, rows):
+        """The chain check's rows of this recording (chain_check.csv, or chain_check.transitions() of a game-state log):
+        chain and segment numbers, and the catalog entries of each play narrowed by the steps around it."""
         rows.sort(key=lambda r: mmss_to_s(r["time"]))
         self.chain, n, seg = [], 0, 0
         for r in rows:
