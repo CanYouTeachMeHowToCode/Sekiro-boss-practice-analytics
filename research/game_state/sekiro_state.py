@@ -307,11 +307,21 @@ def discover(seconds):
         print("  none: fight a little longer (the boss must move), or the ID is stored another way")
 
 
+RAW_SLOT, RAW_LEN = 2, 0x120     # discover (2026-11-29, castle Genichiro): module 2 holds the animation IDs at 0x100 and
+                                 # in ten 0x14-byte entries from 0x20; logged whole until the overlay says which is which
+
+
 def log(out, anim):
     g = Game()
-    slot, off = (int(anim.split(":")[0]), int(anim.split(":")[1], 0)) if anim else (None, None)
+    slot, off = (int(anim.split(":")[0]), int(anim.split(":")[1], 0)) if anim else (RAW_SLOT, 0x100)
     fields = ["t_perf", "t_unix", "wolf_hp", "wolf_hpmax", "wolf_post", "wolf_postmax", "wolf_anim", "target_chr",
-              "boss_hp", "boss_hpmax", "boss_post", "boss_postmax", "boss_anim", "dist_m"]
+              "boss_hp", "boss_hpmax", "boss_post", "boss_postmax", "boss_anim", "dist_m", "boss_raw", "wolf_raw"]
+
+    def raw_of(chr_ins):
+        regs = dict(module_regions(g, chr_ins)) if chr_ins else {}
+        b = g.read(regs[RAW_SLOT], RAW_LEN) if RAW_SLOT in regs else None
+        return b.hex() if b else ""
+    ctypes.WinDLL("winmm").timeBeginPeriod(1)       # 1 ms sleeps (Python 3.10's sleep is otherwise ~15.6 ms on Windows)
     print(f"logging to {out} 60 times a second; stops when the game exits (or Ctrl+C)", flush=True)
     enemies, last_list, target, n = [], -1.0, None, 0
     with open(out, "w", newline="", encoding="utf-8") as fh:
@@ -335,7 +345,8 @@ def log(out, anim):
                 w.writerow([f"{now:.4f}", f"{time.time():.4f}", p.get("hp", ""), p.get("hpmax", ""), p.get("post", ""),
                             p.get("postmax", ""), anim_of(p.get("chr")), f"{target:#x}" if target else "",
                             *(b[k] if b else "" for k in ("hp", "hpmax", "post", "postmax")),
-                            anim_of(target), f"{dist(b['pos'], p.get('pos')):.2f}" if b and p.get("pos") else ""])
+                            anim_of(target), f"{dist(b['pos'], p.get('pos')):.2f}" if b and p.get("pos") else "",
+                            raw_of(target), raw_of(p.get("chr"))])
                 n += 1
                 if n % 600 == 0:
                     print(f"  {n} rows", flush=True)
