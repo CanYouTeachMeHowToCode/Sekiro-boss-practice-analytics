@@ -201,19 +201,10 @@ def answer(ov, e, phase):
     return out
 
 
-def build(rec_id, rec):
-    obs = GT / "observations" / rec.get("ruleset", "vanilla") / "genichiro" / rec_id
-    ov = Overlay(rec_id, obs)
-    events = read(work_dir(rec_id) / "events.csv")
-    for e in events:
-        e["t"] = float(e["time_s"])
-    blows = [e["t"] for e in events if e["type"] == "deathblow"]
-    ends = [e["t"] for e in events if e["type"] == "death" and e["note"].startswith("not resurrected")]
-    for e in events:
-        e["phase"] = phase_at(e["t"], blows, ends)
-        if e["type"] in ("damage", "posture_break"):
-            e["ans"] = answer(ov, e, e["phase"])
-
+def merge(events):
+    """The failures of a recording from its events (each with t, time_s, key, type, phase, and ans from answer() for a
+    damage or posture break; a death with the key of the hit it is linked to), by the owner's merge rules: one row
+    per failure, in time order."""
     # the owner's merge rules, in time order: hits from one play of a move are one failure; a posture break takes the
     # hit that broke it and every hit while Wolf is staggered, and the failure goes to the move that broke the posture
     groups, run, stagger = [], None, None
@@ -273,6 +264,23 @@ def build(rec_id, rec):
             "entries": " ".join(sorted(ans["entries"])),
             "move": " ".join(m["slug"] for m in moves), "move_zh": "、".join(m["zh"] for m in moves),
             "move_en": "; ".join(m["en"] for m in moves), "flags": "；".join(dict.fromkeys(flags))})
+    return rows
+
+
+def build(rec_id, rec):
+    obs = GT / "observations" / rec.get("ruleset", "vanilla") / "genichiro" / rec_id
+    ov = Overlay(rec_id, obs)
+    events = read(work_dir(rec_id) / "events.csv")
+    for e in events:
+        e["t"] = float(e["time_s"])
+    blows = [e["t"] for e in events if e["type"] == "deathblow"]
+    ends = [e["t"] for e in events if e["type"] == "death" and e["note"].startswith("not resurrected")]
+    for e in events:
+        e["phase"] = phase_at(e["t"], blows, ends)
+        if e["type"] in ("damage", "posture_break"):
+            e["ans"] = answer(ov, e, e["phase"])
+
+    rows = merge(events)
 
     out = work_dir(rec_id) / "failure_answers.csv"
     with open(out, "w", newline="", encoding="utf-8") as fh:
