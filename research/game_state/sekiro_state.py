@@ -377,6 +377,69 @@ def ident():
                 print(f"  {label:>18s} +{o:#06x}: {v}  ({what})")
 
 
+ENTITY, NPC_PARAM, THINK_PARAM = 0x1A24, 0x68, 0x2018   # in ChrIns (ident, 2026-11-30, castle Genichiro phase 1)
+
+
+def log_fights(out):
+    """Every frame (60 a second), one row for Wolf and one for each loaded character whose entity ID is a Genichiro
+    placement (research/ground_truth/characters/genichiro.json), found by ID, not by lock-on. Until the game exits."""
+    g = Game()
+    places = {v: w for v, w in placement_ids().items() if any(x.startswith("entity") for x in w)}
+    fields = ["t_perf", "t_unix", "who", "chr", "entity", "npc_param", "think_param", "locked", "hp", "hpmax", "post",
+              "postmax", "x", "y", "z", "raw"]
+
+    def raw_of(chr_ins):
+        regs = dict(module_regions(g, chr_ins)) if chr_ins else {}
+        b = g.read(regs[RAW_SLOT], RAW_LEN) if RAW_SLOT in regs else None
+        return b.hex() if b else ""
+    ctypes.WinDLL("winmm").timeBeginPeriod(1)
+    print(f"logging to {out} 60 times a second: Wolf and every Genichiro placement {sorted(places)}; stops when the "
+          f"game exits (or Ctrl+C)", flush=True)
+    tracked, last_list, n, seen = {}, -1.0, 0, set()
+    wall0, cpu0 = time.perf_counter(), time.process_time()
+    with open(out, "w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(fields)
+        nxt = time.perf_counter()
+        try:
+            while g.running():
+                now = time.perf_counter()
+                if now - last_list > 1.0:              # the character list changes rarely: once a second
+                    tracked, last_list = {}, now
+                    for e in g.enemies():
+                        ent = g.i32(e["chr"] + ENTITY)
+                        if ent in places:
+                            tracked[e["chr"]] = (ent, g.i32(e["chr"] + NPC_PARAM), g.i32(e["chr"] + THINK_PARAM))
+                            if (e["chr"], ent) not in seen:
+                                seen.add((e["chr"], ent))
+                                print(f"  {now - wall0:7.1f} s  found entity {ent} (NpcParam {tracked[e['chr']][1]}, "
+                                      f"AI {tracked[e['chr']][2]}) at {e['chr']:#x}", flush=True)
+                tu = f"{time.time():.4f}"
+                p = g.player() or {}
+                pos = p.get("pos") or ("", "", "")
+                w.writerow([f"{now:.4f}", tu, "wolf", f"{p['chr']:#x}" if p.get("chr") else "", "", "", "", "",
+                            p.get("hp", ""), p.get("hpmax", ""), p.get("post", ""), p.get("postmax", ""),
+                            *(f"{v:.3f}" if v != "" else "" for v in pos), raw_of(p.get("chr"))])
+                lock = g.lock_point()
+                for c, (ent, npc, think) in tracked.items():
+                    b = g.character(c)
+                    if b is None:
+                        continue
+                    locked = int(lock is not None and dist(b["pos"], lock) < 3.0)
+                    w.writerow([f"{now:.4f}", tu, "boss", f"{c:#x}", ent, npc, think, locked, b["hp"], b["hpmax"],
+                                b["post"], b["postmax"], *(f"{v:.3f}" for v in b["pos"]), raw_of(c)])
+                n += 1
+                if n % 1800 == 0:
+                    print(f"  {n} frames", flush=True)
+                nxt += 1 / 60
+                time.sleep(max(0.0, nxt - time.perf_counter()))
+        except KeyboardInterrupt:
+            pass
+    wall = time.perf_counter() - wall0
+    print(f"{n} frames -> {out}; this process used {(time.process_time() - cpu0) / max(wall, 1e-9):.1%} of one CPU "
+          f"core over {wall:.0f} s")
+
+
 def list_modules():
     g = Game()
     for name, path in g.modules():
@@ -444,6 +507,8 @@ if __name__ == "__main__":
         discover(float(sys.argv[2]) if len(sys.argv) > 2 else 60)
     elif cmd == "ident":
         ident()
+    elif cmd == "fights":
+        log_fights(sys.argv[2])
     elif cmd == "modules":
         list_modules()
     elif cmd == "log":
