@@ -24,9 +24,24 @@ if [ -n "$(docker compose ps --status running -q postgres)" ]; then
     fi
 fi
 
+caddyfile_before=$(sha256sum deploy/Caddyfile | cut -d' ' -f1)
 git pull --ff-only
 docker compose up -d --build --remove-orphans
 docker image prune -f >/dev/null
+
+# Caddy reads deploy/Caddyfile through a single-file mount: git pull replaces the file, the running container keeps the
+# old one, and compose does not recreate Caddy for it (2026-11-30: the companion app's endpoints stayed behind the
+# password). When the file changed, check the new one in a fresh container first, since a broken one would take the
+# site down, then recreate Caddy; its certificate stays in its volume.
+if [ "$(sha256sum deploy/Caddyfile | cut -d' ' -f1)" != "$caddyfile_before" ]; then
+    if ! out=$(docker compose run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile 2>&1); then
+        echo "$out"
+        echo "the new deploy/Caddyfile is not valid: Caddy keeps running the old one"
+        exit 1
+    fi
+    docker compose up -d --force-recreate --no-deps caddy
+    echo "caddy: recreated with the new Caddyfile"
+fi
 
 # the backend applies the migrations on start
 for i in $(seq 90); do
@@ -57,4 +72,6 @@ echo "${line:-the worker has not logged its pipeline within a minute: docker com
 site=$(grep '^SITE_ADDRESS=' .env | cut -d= -f2)
 code=$(curl -s -o /dev/null -w '%{http_code}' "https://$site/" || true)
 echo "https://$site/: $code (401 expected without the shared password)"
+code=$(curl -s -o /dev/null -w '%{http_code}' "https://$site/api/companion/version" || true)
+echo "https://$site/api/companion/version: $code (200 expected: the companion app's endpoints skip the password)"
 git log --oneline -1
