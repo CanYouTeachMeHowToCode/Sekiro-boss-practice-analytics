@@ -25,7 +25,8 @@ internal sealed class MainForm : Form
     private static readonly Size Smallest = new(960, 640), Largest = new(1440, 960);
 
     private const string FirstPage = "/recordings";
-    private const string MovesetPage = "/bosses/genichiro-ashina";
+    // the moves only, not the boss page with its hand-recorded attempts (owner, 2026-11-30)
+    private const string MovesetPage = "/bosses/genichiro-ashina/moves";
 
     private readonly Settings _settings = Settings.Load();
     private readonly Recorder _recorder = new();
