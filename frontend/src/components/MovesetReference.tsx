@@ -25,7 +25,7 @@ export default function MovesetReference({ boss }: { boss: Boss }) {
   const { language, t } = useLanguage();
   const [target, setTarget] = useState<string | null>(null);
 
-  // a link to one move (a fight report's, /bosses/<boss>#move-<id>) scrolls to it and marks it for a moment
+  // a link to one move (a fight report's, /bosses/<boss>/moves#move-<id>) scrolls to it and marks it for a moment
   useEffect(() => {
     const id = decodeURIComponent(window.location.hash.replace(/^#/, ""));
     if (!id.startsWith("move-")) return;

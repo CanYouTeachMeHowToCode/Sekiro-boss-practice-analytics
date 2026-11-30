@@ -24,9 +24,14 @@ export function moveAnchor(moveId: string): string {
   return `move-${moveId}`;
 }
 
-/** Where a move is explained: the boss page's moveset, scrolled to the move. */
+/** Where a move is explained: the boss's moves-only page, scrolled to the move (not the boss page, whose
+ * hand-recorded attempts are not the companion app's fights). */
+export function movesetPath(bossId: string): string {
+  return `/bosses/${encodeURIComponent(bossId)}/moves`;
+}
+
 export function moveLink(bossId: string, moveId: string): string {
-  return `/bosses/${encodeURIComponent(bossId)}#${moveAnchor(moveId)}`;
+  return `${movesetPath(bossId)}#${moveAnchor(moveId)}`;
 }
 
 function findMove(boss: Boss | null, moveId: string): BossMove | null {

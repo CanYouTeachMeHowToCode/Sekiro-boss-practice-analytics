@@ -80,7 +80,7 @@ describe("FightSummaryPage", () => {
     expect(items).toHaveLength(2);
     expect(within(items[0]).getByRole("link", { name: "Hawk Shot" })).toHaveAttribute(
       "href",
-      "/bosses/genichiro-ashina#move-hawk-shot"
+      "/bosses/genichiro-ashina/moves#move-hawk-shot"
     );
     expect(within(items[0]).getByText("Deaths: 3 (60% of all)")).toBeInTheDocument();
     expect(within(items[0]).getByText("Came: 4 · Hit you: 3")).toBeInTheDocument();

@@ -181,7 +181,7 @@ describe("FightReportPage", () => {
     const table = screen.getByRole("table");
     expect(within(table).getByRole("link", { name: "Floating Passage" })).toHaveAttribute(
       "href",
-      "/bosses/genichiro-ashina#move-floating-passage"
+      "/bosses/genichiro-ashina/moves#move-floating-passage"
     );
   });
 

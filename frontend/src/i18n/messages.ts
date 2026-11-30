@@ -120,6 +120,7 @@ const en = {
   "progression.victory": "victory",
 
   "moveset.heading": "Boss Moveset",
+  "moveset.loadError": "The moveset could not be loaded.",
   "moveset.telegraph": "Telegraph: {text}",
   "moveset.counter": "Counter: {text}",
   "moveset.commonMistake": "Common mistake: {text}",
@@ -496,6 +497,7 @@ const zh: Record<MessageKey, string> = {
   "progression.victory": "胜利",
 
   "moveset.heading": "Boss 招式",
+  "moveset.loadError": "招式表加载失败。",
   "moveset.telegraph": "前摇：{text}",
   "moveset.counter": "应对：{text}",
   "moveset.commonMistake": "常见失误：{text}",
