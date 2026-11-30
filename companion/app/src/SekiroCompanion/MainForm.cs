@@ -1,81 +1,84 @@
 using System.Diagnostics;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
 using SekiroCompanion.Core;
 
 namespace SekiroCompanion;
 
-/// <summary>The app's one window: what it sees (game, recording, uploads), the connection to the site, and the recent
-/// fights. The recording and the uploads run in the background (Recorder, UploadQueue).</summary>
+/// <summary>The app's one window (0.2.0; tester feedback, 2026-11-30: one app for everything). The app's own status on
+/// top (game, recording, uploads, account), a row of shortcuts, and the site itself below in Microsoft Edge WebView2,
+/// where the user logs in, reads the reports and the summary, and uploads recordings. Logging in there connects the app:
+/// it asks the site for a connection token with that login (SiteLogin), so no code is copied. The recording and the
+/// uploads run in the background as before (Recorder, UploadQueue).</summary>
 internal sealed class MainForm : Form
 {
+    // the site's style B colours (frontend/src/index.css), so the window and the page look like one thing
+    private static readonly Color Bg = ColorTranslator.FromHtml("#0f1218");
+    private static readonly Color Surface = ColorTranslator.FromHtml("#161b24");
+    private static readonly Color Border = ColorTranslator.FromHtml("#2a3140");
+    private static readonly Color Ink = ColorTranslator.FromHtml("#e8e3d6");
+    private static readonly Color Gold = ColorTranslator.FromHtml("#d8b86e");
+    private static readonly Color Failed = ColorTranslator.FromHtml("#ee7a63");
+
+    /// <summary>The smallest window, at 100% scaling: it fits a 1280×720 screen, and below it the site's pages (860 px
+    /// wide) and the two bars no longer fit. The largest a new window opens at is Largest; the user may make it bigger.</summary>
+    private static readonly Size Smallest = new(960, 640), Largest = new(1440, 960);
+
+    private const string FirstPage = "/recordings";
+    private const string MovesetPage = "/bosses/genichiro-ashina";
+
     private readonly Settings _settings = Settings.Load();
     private readonly Recorder _recorder = new();
     private readonly UploadQueue _uploads;
-    private readonly Label _game = new(), _recording = new(), _upload = new(), _site = new();
-    private readonly TextBox _code = new() { PlaceholderText = "https://…#sbpa_…" };
-    private readonly Button _connect = new() { AutoSize = true };
-    private readonly ListBox _recent = new() { Height = 140, Dock = DockStyle.Fill, IntegralHeight = false };
-    private readonly Label _intro = new(), _gameLabel = new(), _recordingLabel = new(), _uploadLabel = new(),
-                           _siteLabel = new(), _recentLabel = new();
-    private readonly Button _language = new() { AutoSize = true, Anchor = AnchorStyles.Right };
+    private readonly WebView2 _web = new() { Dock = DockStyle.Fill };
+    private readonly Label _game = new(), _recording = new(), _upload = new(), _account = new();
+    private readonly FlowLayoutPanel _status = new();
+    private readonly LinkLabel _latest = new();
+    private readonly Button _reconnect = new(), _language = new();
+    private readonly Button _recordings = new(), _summary = new(), _uploadVideo = new(), _moveset = new(),
+                            _back = new(), _reload = new(), _browser = new(), _changeSite = new();
+    private readonly Panel _content = new() { Dock = DockStyle.Fill };
+    private readonly TableLayoutPanel _sitePanel = new();
+    private readonly Label _sitePrompt = new(), _siteError = new();
+    private readonly TextBox _siteBox = new();
+    private readonly Button _siteOpen = new();
+    private readonly System.Windows.Forms.Timer _connectTimer = new() { Interval = 5000 };
     private int _sent;
     private UploadQueue.State _uploadState = new(0, false, null);
+    private bool _webReady, _connecting, _passwordSent;
+    private string? _refusedSession;              // a login cookie the site said no to: not sent again
 
     public MainForm()
     {
         _uploads = new UploadQueue(_settings);
         if (_settings.Language is "en" or "zh") Strings.Chinese = _settings.Language == "zh";
+        // The sizes are worked out here for the screen's scaling; WinForms must not scale them again for the font (it
+        // grew the smallest window 1.6 times for Microsoft YaHei UI).
+        AutoScaleMode = AutoScaleMode.None;
         Font = new Font("Microsoft YaHei UI", 9f);
-        ClientSize = new Size(560, 440);
-        MinimumSize = new Size(420, 400);
+        BackColor = Bg;
+        ForeColor = Ink;
+        float scale = DeviceDpi / 96f;
+        var area = Screen.FromPoint(Cursor.Position).WorkingArea;
+        MinimumSize = new Size(Math.Min((int)(Smallest.Width * scale), area.Width),
+                               Math.Min((int)(Smallest.Height * scale), area.Height));
+        Size = new Size(Math.Clamp(area.Width * 9 / 10, MinimumSize.Width, Math.Max(MinimumSize.Width, (int)(Largest.Width * scale))),
+                        Math.Clamp(area.Height * 9 / 10, MinimumSize.Height, Math.Max(MinimumSize.Height, (int)(Largest.Height * scale))));
         StartPosition = FormStartPosition.CenterScreen;
+        _web.DefaultBackgroundColor = Bg;                   // no white flash before the first page
 
-        // Rows: the intro with the language button, four status lines, the connection, the recent fights. The first
-        // column holds only the short status labels; everything else takes the window's width and wraps.
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(12) };
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = Padding.Empty };
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        root.Controls.Add(StatusBar(), 0, 0);
+        root.Controls.Add(NavBar(), 0, 1);
+        root.Controls.Add(_content, 0, 2);
+        Controls.Add(root);
+        BuildSitePanel();
+        _content.Controls.Add(_web);
+        _content.Controls.Add(_sitePanel);
 
-        var header = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoSize = true, Margin = new Padding(0, 0, 0, 10) };
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        _intro.AutoSize = true;
-        _intro.Margin = new Padding(0, 0, 12, 0);
-        header.Controls.Add(_intro, 0, 0);
-        _language.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-        header.Controls.Add(_language, 1, 0);
-        layout.Controls.Add(header, 0, 0);
-        layout.SetColumnSpan(header, 2);
-
-        AddRow(layout, 1, _gameLabel, _game);
-        AddRow(layout, 2, _recordingLabel, _recording);
-        AddRow(layout, 3, _uploadLabel, _upload);
-        AddRow(layout, 4, _siteLabel, _site);
-
-        var connectRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoSize = true, Margin = new Padding(0, 2, 0, 0) };
-        connectRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        connectRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        _code.Width = 100;                                   // a minimum; the anchors stretch it to the column
-        _code.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-        connectRow.Controls.Add(_code, 0, 0);
-        _connect.Anchor = AnchorStyles.Right;
-        connectRow.Controls.Add(_connect, 1, 0);
-        layout.Controls.Add(connectRow, 0, 5);
-        layout.SetColumnSpan(connectRow, 2);
-
-        _recentLabel.AutoSize = true;
-        _recentLabel.Margin = new Padding(0, 10, 0, 4);
-        layout.Controls.Add(_recentLabel, 0, 6);
-        layout.SetColumnSpan(_recentLabel, 2);
-        layout.Controls.Add(_recent, 0, 7);
-        layout.SetColumnSpan(_recent, 2);
-        for (int i = 0; i < 7; i++) layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        Controls.Add(layout);
-        // labels wrap only up to a maximum width: keep it the room they have as the window is resized
-        Resize += (_, _) => FitLabels(layout);
-        Shown += (_, _) => FitLabels(layout);
-
-        _connect.Click += async (_, _) => await ToggleConnection();
         _language.Click += (_, _) =>
         {
             Strings.Chinese = !Strings.Chinese;
@@ -83,54 +86,190 @@ internal sealed class MainForm : Form
             _settings.Save();
             ApplyTexts();
         };
-        _recent.DoubleClick += (_, _) => OpenReport();
+        _recordings.Click += (_, _) => Go(FirstPage);
+        _summary.Click += (_, _) => Go("/fights/summary");
+        _uploadVideo.Click += (_, _) => Go("/recordings/upload");
+        _moveset.Click += (_, _) => Go(MovesetPage);
+        _back.Click += (_, _) => { if (_webReady && _web.CanGoBack) _web.GoBack(); };
+        _reload.Click += (_, _) => { if (_webReady) _web.Reload(); };
+        _browser.Click += (_, _) => { if (_webReady) OpenOutside(_web.Source.ToString()); };
+        _changeSite.Click += (_, _) => ShowSitePrompt();
+        _latest.LinkClicked += (_, _) => { if (_latest.Tag is string url) OpenInside(url); };
+        _reconnect.Click += (_, _) =>
+        {
+            _settings.ForgetToken();
+            _refusedSession = null;
+            ShowAccount();
+            _ = TryConnectAsync();
+        };
+        _connectTimer.Tick += (_, _) => _ = TryConnectAsync();
+
         _recorder.Changed += s => UI(() => ShowRecorder(s));
         _recorder.FightFinished += _ => _uploads.Wake();
-        _uploads.Changed += s => UI(() => { _uploadState = s; ShowUploads(); });
-        _uploads.Uploaded += f => UI(() => { _sent++; ShowRecent(); ShowUploads(); });
-        FormClosing += (_, _) => { _recorder.Dispose(); _uploads.Dispose(); };
+        _uploads.Changed += s => UI(() => { _uploadState = s; ShowUploads(); ShowAccount(); });
+        _uploads.Uploaded += f => UI(() => { _sent++; ShowLatest(f); ShowUploads(); RefreshFightPages(); });
+        FormClosing += (_, _) => { _connectTimer.Stop(); _recorder.Dispose(); _uploads.Dispose(); };
+        Shown += async (_, _) => await InitBrowserAsync();
 
         ApplyTexts();
-        FitLabels(layout);
-        ShowRecent();
+        if (_settings.Recent.FirstOrDefault() is { } last) ShowLatest(last);
         _recorder.Start();
         _uploads.Start();
-        _ = CheckVersion();
+    }
+
+    private Uri? Site => _settings.Site is string s ? SiteAddress.Parse(s) : null;
+
+    // ------------------------------------------------------------------------------------------------- the layout
+
+    private Control StatusBar()
+    {
+        var bar = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, ColumnCount = 2, AutoSize = true, BackColor = Surface,
+            Padding = new Padding(12, 6, 12, 6), Margin = Padding.Empty,
+        };
+        bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        // The items wrap when the window is narrow. A wrapping FlowLayoutPanel that sizes itself measures as if it had no
+        // width (one item a line), so its height is set from its real width instead (FitStatus).
+        var items = _status;
+        items.Dock = DockStyle.Fill;
+        items.WrapContents = true;
+        items.Margin = Padding.Empty;
+        bar.Resize += (_, _) => FitStatus();
+        foreach (var label in new[] { _game, _recording, _upload, _account })
+        {
+            label.AutoSize = true;
+            label.Margin = new Padding(0, 7, 24, 7);
+            items.Controls.Add(label);
+        }
+        _latest.AutoSize = true;
+        _latest.Margin = new Padding(0, 7, 12, 7);
+        _latest.LinkColor = Gold;
+        _latest.ActiveLinkColor = Ink;
+        _latest.VisitedLinkColor = Gold;
+        _latest.Visible = false;
+        items.Controls.Add(_latest);
+        Style(_reconnect);
+        _reconnect.Visible = false;
+        items.Controls.Add(_reconnect);
+        bar.Controls.Add(items, 0, 0);
+        Style(_language);
+        _language.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        bar.Controls.Add(_language, 1, 0);
+        return bar;
+    }
+
+    private Control NavBar()
+    {
+        var bar = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, ColumnCount = 2, AutoSize = true, Padding = new Padding(12, 8, 12, 8), Margin = Padding.Empty,
+        };
+        bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        bar.Controls.Add(Row(_recordings, _summary, _uploadVideo, _moveset), 0, 0);
+        bar.Controls.Add(Row(_back, _reload, _browser, _changeSite), 1, 0);
+        return bar;
+    }
+
+    private static FlowLayoutPanel Row(params Button[] buttons)
+    {
+        var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty, Dock = DockStyle.Fill };
+        foreach (var b in buttons)
+        {
+            Style(b);
+            row.Controls.Add(b);
+        }
+        return row;
+    }
+
+    private static void Style(Button b)
+    {
+        b.AutoSize = true;
+        b.FlatStyle = FlatStyle.Flat;
+        b.BackColor = Surface;
+        b.ForeColor = Ink;
+        b.UseVisualStyleBackColor = false;
+        b.FlatAppearance.BorderColor = Border;
+        b.FlatAppearance.MouseOverBackColor = Border;
+        b.Margin = new Padding(0, 0, 6, 0);
+        b.Padding = new Padding(6, 2, 6, 2);
+    }
+
+    /// <summary>The first run (or Change Site): the address from the invitation, in the middle of the window.</summary>
+    private void BuildSitePanel()
+    {
+        _sitePanel.Dock = DockStyle.Fill;
+        _sitePanel.ColumnCount = 3;
+        _sitePanel.RowCount = 3;
+        _sitePanel.Visible = false;
+        _sitePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        _sitePanel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        _sitePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        _sitePanel.RowStyles.Add(new RowStyle(SizeType.Percent, 35));
+        _sitePanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _sitePanel.RowStyles.Add(new RowStyle(SizeType.Percent, 65));
+
+        var box = new TableLayoutPanel { AutoSize = true, ColumnCount = 2 };
+        _sitePrompt.AutoSize = true;
+        _sitePrompt.MaximumSize = new Size(520, 0);
+        _sitePrompt.Margin = new Padding(0, 0, 0, 10);
+        box.Controls.Add(_sitePrompt, 0, 0);
+        box.SetColumnSpan(_sitePrompt, 2);
+        _siteBox.Width = 420;
+        _siteBox.PlaceholderText = "https://…";
+        _siteBox.BackColor = Surface;
+        _siteBox.ForeColor = Ink;
+        _siteBox.BorderStyle = BorderStyle.FixedSingle;
+        box.Controls.Add(_siteBox, 0, 1);
+        Style(_siteOpen);
+        _siteOpen.Margin = new Padding(8, 0, 0, 0);
+        box.Controls.Add(_siteOpen, 1, 1);
+        _siteError.AutoSize = true;
+        _siteError.ForeColor = Failed;
+        _siteError.MaximumSize = new Size(520, 0);
+        _siteError.Margin = new Padding(0, 8, 0, 0);
+        box.Controls.Add(_siteError, 0, 2);
+        box.SetColumnSpan(_siteError, 2);
+        _sitePanel.Controls.Add(box, 1, 1);
+
+        _siteOpen.Click += (_, _) => OpenTypedSite();
+        _siteBox.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode != Keys.Enter) return;
+            e.SuppressKeyPress = true;
+            OpenTypedSite();
+        };
     }
 
     /// <summary>Every text in the window, in the current language.</summary>
     private void ApplyTexts()
     {
         Text = $"{Strings.Title} {AppVersion.Current}";
-        _intro.Text = Strings.Intro;
         _language.Text = Strings.OtherLanguage;
-        _gameLabel.Text = Strings.GameLabel;
-        _recordingLabel.Text = Strings.RecordingLabel;
-        _uploadLabel.Text = Strings.UploadLabel;
-        _siteLabel.Text = Strings.SiteLabel;
-        _recentLabel.Text = Strings.Recent;
+        _recordings.Text = Strings.NavRecordings;
+        _summary.Text = Strings.NavSummary;
+        _uploadVideo.Text = Strings.NavUpload;
+        _moveset.Text = Strings.NavMoveset;
+        _back.Text = Strings.NavBack;
+        _reload.Text = Strings.NavReload;
+        _browser.Text = Strings.NavBrowser;
+        _changeSite.Text = Strings.NavChangeSite;
+        _reconnect.Text = Strings.Reconnect;
+        _sitePrompt.Text = Strings.SitePrompt;
+        _siteOpen.Text = Strings.SiteOpen;
+        if (_settings.Recent.FirstOrDefault() is { } last && _latest.Visible) ShowLatest(last);
         ShowRecorder(_recorder.Current);
-        ShowConnection();
         ShowUploads();
+        ShowAccount();
     }
 
-    private void FitLabels(TableLayoutPanel layout)
+    private void FitStatus()
     {
-        int full = Math.Max(100, ClientSize.Width - layout.Padding.Horizontal - layout.Margin.Horizontal);
-        _intro.MaximumSize = new Size(Math.Max(100, full - _language.Width - 24), 0);
-        int labels = new[] { _gameLabel, _recordingLabel, _uploadLabel, _siteLabel }.Max(l => l.PreferredWidth) + 12;
-        foreach (var v in new[] { _game, _recording, _upload, _site })
-            v.MaximumSize = new Size(Math.Max(80, full - labels - 4), 0);
-    }
-
-    private static void AddRow(TableLayoutPanel layout, int row, Label label, Label value)
-    {
-        label.AutoSize = true;
-        label.Margin = new Padding(0, 4, 12, 4);
-        layout.Controls.Add(label, 0, row);
-        value.AutoSize = true;
-        value.Margin = new Padding(0, 4, 0, 4);
-        layout.Controls.Add(value, 1, row);
+        if (_status.Width <= 0) return;
+        int height = _status.GetPreferredSize(new Size(_status.Width, 0)).Height;
+        if (_status.Height != height) _status.Height = height;
     }
 
     private void UI(Action a)
@@ -140,85 +279,237 @@ internal sealed class MainForm : Form
         else a();
     }
 
+    // ------------------------------------------------------------------------------------------------- the status
+
     private void ShowRecorder(Recorder.Status s)
     {
-        _game.Text = s.Game switch
+        _game.Text = Strings.Field(Strings.GameLabel, s.Game switch
         {
             Recorder.GameState.Supported => Strings.GameSupported,
             Recorder.GameState.UnsupportedVersion => Strings.GameUnsupportedVersion,
             Recorder.GameState.ModEngine => Strings.GameModEngine,
             Recorder.GameState.UnknownMod => Strings.GameUnknownMod,
             _ => Strings.GameNotRunning,
-        };
-        _recording.Text = s.Game != Recorder.GameState.Supported ? Strings.NotRecording
+        });
+        _recording.Text = Strings.Field(Strings.RecordingLabel,
+            s.Game != Recorder.GameState.Supported ? Strings.NotRecording
             : s.Recording ? Strings.Recording
             : s.UnsupportedFight ? Strings.UnsupportedFight
-            : Strings.Waiting;
+            : Strings.Waiting);
+        FitStatus();
     }
 
     private void ShowUploads()
     {
         int waiting = _uploadState.Waiting;
-        _upload.Text = _uploadState.Unauthorized ? Strings.Unauthorized
+        _upload.Text = Strings.Field(Strings.UploadLabel,
+            _uploadState.Unauthorized ? Strings.Unauthorized
             : _settings.Connection is null && waiting > 0 ? Strings.NotConnectedUploads(waiting)
             : waiting > 0 ? Strings.WaitingUploads(waiting)
             : _uploadState.LastRefusal is string code ? Strings.Refused(code)
-            : Strings.Uploaded(_sent);
+            : Strings.Uploaded(_sent));
+        FitStatus();
     }
 
-    private void ShowConnection()
+    private void ShowAccount()
     {
         var c = _settings.Connection;
-        _site.Text = c is null ? Strings.NotConnected : Strings.Connected(c.Site.Host);
-        _connect.Text = c is null ? Strings.Connect : Strings.Disconnect;
-        _code.Visible = c is null;
+        _account.Text = Strings.Field(Strings.ConnectionLabel,
+            c is not null ? Strings.Connected(c.Site.Host) : Site is null ? Strings.NoSite : Strings.LogInToConnect);
+        _reconnect.Visible = _uploadState.Unauthorized;
+        FitStatus();
     }
 
-    private void ShowRecent()
+    private void ShowLatest(Settings.RecentFight fight)
     {
-        _recent.Items.Clear();
-        foreach (var f in _settings.Recent) _recent.Items.Add(new RecentItem(f));
+        _latest.Text = Strings.LatestReport(fight.StartedAt.ToLocalTime().ToString("g", Strings.Culture));
+        _latest.Tag = fight.ReportUrl;
+        _latest.Visible = true;
+        FitStatus();
     }
 
-    private sealed record RecentItem(Settings.RecentFight Fight)
+    private void UpdateNav()
     {
-        public override string ToString() => Fight.StartedAt.ToLocalTime().ToString("g");
+        bool on = _webReady && Site is not null && _web.Visible;
+        foreach (var b in new[] { _recordings, _summary, _uploadVideo, _moveset, _reload, _browser }) b.Enabled = on;
+        _back.Enabled = on && _web.CanGoBack;
     }
 
-    private void OpenReport()
-    {
-        if (_recent.SelectedItem is RecentItem item)
-            Process.Start(new ProcessStartInfo(item.Fight.ReportUrl) { UseShellExecute = true });
-    }
+    // ------------------------------------------------------------------------------------------------- the site
 
-    private async Task ToggleConnection()
+    private async Task InitBrowserAsync()
     {
-        if (_settings.Connection is not null)
+        try
         {
-            _settings.Disconnect();
-            ShowConnection();
+            // the site's language for a visitor follows the app's (a logged-in user's own choice wins on the site)
+            var options = new CoreWebView2EnvironmentOptions { Language = Strings.Chinese ? "zh-CN" : "en-US" };
+            var env = await CoreWebView2Environment.CreateAsync(null, Settings.BrowserFolder, options);
+            await _web.EnsureCoreWebView2Async(env);
+        }
+        catch (WebView2RuntimeNotFoundException)
+        {
+            if (MessageBox.Show(this, Strings.WebViewMissing, Strings.Title, MessageBoxButtons.OKCancel,
+                                MessageBoxIcon.Warning) == DialogResult.OK)
+                OpenOutside("https://developer.microsoft.com/microsoft-edge/webview2/");
             return;
         }
-        var code = ConnectionCode.Parse(_code.Text);
-        if (code is null)
+        var core = _web.CoreWebView2;
+        core.Settings.UserAgent += $" SekiroCompanion/{AppVersion.Current}";
+        core.Settings.IsStatusBarEnabled = false;
+        core.BasicAuthenticationRequested += OnPasswordAsked;
+        core.NavigationStarting += OnNavigationStarting;
+        core.NewWindowRequested += OnNewWindow;
+        core.NavigationCompleted += (_, _) => { _passwordSent = false; UpdateNav(); _ = TryConnectAsync(); };
+        core.SourceChanged += (_, _) => { UpdateNav(); _ = TryConnectAsync(); };     // the site's own page changes
+        core.HistoryChanged += (_, _) => UpdateNav();
+        _webReady = true;
+        if (Site is not null) Go(FirstPage);
+        else ShowSitePrompt();
+        _connectTimer.Start();
+        _ = CheckVersion();
+    }
+
+    private void ShowSitePrompt()
+    {
+        _siteBox.Text = _settings.Site ?? "";
+        _siteError.Text = "";
+        _web.Visible = false;
+        _sitePanel.Visible = true;
+        _siteBox.Focus();
+        UpdateNav();
+    }
+
+    private void OpenTypedSite()
+    {
+        var site = SiteAddress.Parse(_siteBox.Text);
+        if (site is null)
         {
-            MessageBox.Show(this, Strings.BadCode, Strings.Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            _siteError.Text = Strings.BadSite;
             return;
         }
-        _connect.Enabled = false;
-        var version = await new SiteClient(code).GetVersionAsync();
-        _connect.Enabled = true;
-        if (version is null)
-        {
-            MessageBox.Show(this, Strings.SiteUnreachable, Strings.Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
-        _settings.Connect(code);
-        _code.Text = "";
-        ShowConnection();
+        _settings.SetSite(site);
+        _refusedSession = null;
+        ShowAccount();
         ShowUploads();
-        _uploads.Wake();
-        WarnIfTooOld(version);
+        Go(FirstPage);
+    }
+
+    private void Go(string path)
+    {
+        if (!_webReady || Site is not Uri site) return;
+        _sitePanel.Visible = false;
+        _web.Visible = true;
+        _web.CoreWebView2.Navigate(new Uri(site, path).ToString());
+        UpdateNav();
+    }
+
+    private void OpenInside(string url)
+    {
+        if (_webReady && Site is Uri site && SiteAddress.IsOn(site, url))
+        {
+            _sitePanel.Visible = false;
+            _web.Visible = true;
+            _web.CoreWebView2.Navigate(url);
+        }
+        else OpenOutside(url);
+    }
+
+    private static void OpenOutside(string url)
+    {
+        if (Uri.TryCreate(url, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp))
+            Process.Start(new ProcessStartInfo(u.ToString()) { UseShellExecute = true });
+    }
+
+    /// <summary>The window shows only the site: a link elsewhere (a wiki, GitHub) opens in the user's browser.</summary>
+    private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
+    {
+        if (Site is not Uri site || SiteAddress.IsOn(site, e.Uri)) return;
+        if (e.Uri.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+            e.Uri.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            e.Cancel = true;
+            OpenOutside(e.Uri);
+        }
+    }
+
+    private void OnNewWindow(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
+    {
+        e.Handled = true;
+        OpenInside(e.Uri);
+    }
+
+    /// <summary>The shared password in front of the private test: the kept one once per page, otherwise the dialog.</summary>
+    private void OnPasswordAsked(object? sender, CoreWebView2BasicAuthenticationRequestedEventArgs e)
+    {
+        if (Site is not Uri site || !SiteAddress.IsOn(site, e.Uri))
+        {
+            e.Cancel = true;
+            return;
+        }
+        var kept = _settings.SitePassword;
+        if (kept is not null && !_passwordSent)
+        {
+            _passwordSent = true;
+            e.Response.UserName = kept.Value.User;
+            e.Response.Password = kept.Value.Password;
+            return;
+        }
+        var deferral = e.GetDeferral();
+        BeginInvoke(() =>
+        {
+            try
+            {
+                using var dialog = new PasswordDialog(site.Host, kept?.User ?? "tester", Bg, Ink, Surface);
+                if (dialog.ShowDialog(this) != DialogResult.OK)
+                {
+                    e.Cancel = true;
+                    return;
+                }
+                e.Response.UserName = dialog.User;
+                e.Response.Password = dialog.Password;
+                _passwordSent = true;
+                if (dialog.Remember) _settings.KeepSitePassword(dialog.User, dialog.Password);
+                else _settings.ForgetSitePassword();
+            }
+            finally
+            {
+                deferral.Complete();
+            }
+        });
+    }
+
+    /// <summary>Connects the app to the account logged in on the page: with the page's login cookie, asks the site for a
+    /// connection token. Runs after every page change and every few seconds until it is connected.</summary>
+    private async Task TryConnectAsync()
+    {
+        if (!_webReady || _connecting || _settings.Connection is not null || Site is not Uri site) return;
+        _connecting = true;
+        try
+        {
+            var cookies = await _web.CoreWebView2.CookieManager.GetCookiesAsync(site.ToString());
+            string? session = cookies.FirstOrDefault(c => c.Name == SiteLogin.SessionCookie)?.Value;
+            if (session is null || session == _refusedSession) return;
+            var result = await SiteLogin.CreateTokenAsync(site, session);
+            if (result.NotLoggedIn) _refusedSession = session;
+            if (result.Token is null) return;
+            _settings.Connect(new ConnectionCode(site, result.Token));
+            ShowAccount();
+            ShowUploads();
+            _uploads.Wake();
+            _ = CheckVersion();
+        }
+        finally
+        {
+            _connecting = false;
+        }
+    }
+
+    /// <summary>A new fight's report: the pages that list fights show it.</summary>
+    private void RefreshFightPages()
+    {
+        if (!_webReady || !_web.Visible) return;
+        string path = _web.Source.AbsolutePath;
+        if (path is "/recordings" or "/fights/summary") _web.Reload();
     }
 
     private async Task CheckVersion()
@@ -234,6 +525,6 @@ internal sealed class MainForm : Form
         if (!AppVersion.Older(AppVersion.Current, version.MinVersion)) return;
         MessageBox.Show(this, Strings.TooOld(version.MinVersion), Strings.Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
         if (version.DownloadUrl is string url && Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps)
-            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            OpenOutside(url);
     }
 }

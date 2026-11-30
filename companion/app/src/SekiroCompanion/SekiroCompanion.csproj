@@ -2,6 +2,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\SekiroCompanion.Core\SekiroCompanion.Core.csproj" />
+    <!-- the site inside the window: Microsoft Edge WebView2 (its runtime comes with Windows 11 and current Windows 10) -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
   </ItemGroup>
 
   <PropertyGroup>
@@ -11,7 +13,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>SekiroCompanion</AssemblyName>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Product>Sekiro Practice Companion</Product>
     <!-- one exe the testers can run without installing .NET: self-contained, single file -->
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -20,6 +22,8 @@
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- only the exe: not the WebView2 package's API documentation -->
+    <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
   </PropertyGroup>
 
 </Project>

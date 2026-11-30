@@ -114,3 +114,97 @@ public class LogWriterTests : IDisposable
         Assert.Empty(Directory.GetFiles(_dir));
     }
 }
+
+public class SiteAddressTests
+{
+    [Theory]
+    [InlineData("https://site.example", "https://site.example/")]
+    [InlineData("  site.example  ", "https://site.example/")]                       // https added
+    [InlineData("https://site.example/recordings?x=1#y", "https://site.example/")]  // only the origin kept
+    [InlineData("https://site.example:8443", "https://site.example:8443/")]
+    [InlineData("http://localhost:5173", "http://localhost:5173/")]                 // plain http on this computer
+    public void TheOriginIsKept(string text, string site) => Assert.Equal(site, SiteAddress.Parse(text)!.ToString());
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("http://site.example")]                                              // a login never travels in clear
+    [InlineData("ftp://site.example")]
+    [InlineData("https://user:pass@site.example")]
+    [InlineData("not a site")]
+    public void AnythingElseIsRefused(string text) => Assert.Null(SiteAddress.Parse(text));
+
+    [Fact]
+    public void PagesOfTheSiteAreTold()
+    {
+        var site = new Uri("https://site.example/");
+        Assert.True(SiteAddress.IsOn(site, "https://SITE.example/fights/3"));
+        Assert.False(SiteAddress.IsOn(site, "https://site.example.evil/"));
+        Assert.False(SiteAddress.IsOn(site, "http://site.example/"));
+        Assert.False(SiteAddress.IsOn(site, "https://site.example:8443/"));
+    }
+}
+
+public class SiteLoginTests
+{
+    private const string Token = "sbpa_abcdefghijklmnopqrstuvwxyz0123456789-_AB";
+    private static readonly Uri Site = new("https://site.example/");
+
+    private sealed class FakeSite(HttpStatusCodeAndBody answer) : HttpMessageHandler
+    {
+        public HttpRequestMessage? Asked;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Asked = request;
+            if (answer.Throw) throw new HttpRequestException("no network");
+            return Task.FromResult(new HttpResponseMessage(answer.Code) { Content = new StringContent(answer.Body) });
+        }
+    }
+
+    public sealed record HttpStatusCodeAndBody(System.Net.HttpStatusCode Code, string Body = "", bool Throw = false);
+
+    private static async Task<(SiteLogin.TokenResult, HttpRequestMessage?)> Ask(HttpStatusCodeAndBody answer)
+    {
+        var fake = new FakeSite(answer);
+        var result = await SiteLogin.CreateTokenAsync(Site, "abc123", new HttpClient(fake));
+        return (result, fake.Asked);
+    }
+
+    [Fact]
+    public async Task ALoggedInUserGetsAToken()
+    {
+        var (result, asked) = await Ask(new(System.Net.HttpStatusCode.Created, $"{{\"id\":\"4\",\"token\":\"{Token}\"}}"));
+        Assert.Equal(Token, result.Token);
+        Assert.Equal("https://site.example/api/companion/tokens", asked!.RequestUri!.ToString());
+        Assert.Equal(HttpMethod.Post, asked.Method);
+        Assert.Equal("session=abc123", Assert.Single(asked.Headers.GetValues("Cookie")));
+    }
+
+    [Fact]
+    public async Task NoOneLoggedInIsNotAskedAgain()
+    {
+        var (result, _) = await Ask(new(System.Net.HttpStatusCode.Unauthorized));
+        Assert.Null(result.Token);
+        Assert.True(result.NotLoggedIn);
+    }
+
+    [Theory]
+    [InlineData(System.Net.HttpStatusCode.BadGateway, "", false)]
+    [InlineData(System.Net.HttpStatusCode.OK, "", true)]
+    [InlineData(System.Net.HttpStatusCode.Created, "{\"token\":\"not a token\"}", false)]
+    public async Task AnythingElseIsTriedAgainLater(System.Net.HttpStatusCode code, string body, bool fail)
+    {
+        var (result, _) = await Ask(new(code, body, fail));
+        Assert.Null(result.Token);
+        Assert.False(result.NotLoggedIn);
+    }
+
+    [Fact]
+    public async Task NoCookieGoesToAPlainHttpSite()
+    {
+        var fake = new FakeSite(new(System.Net.HttpStatusCode.Created, $"{{\"token\":\"{Token}\"}}"));
+        var result = await SiteLogin.CreateTokenAsync(new Uri("http://site.example/"), "abc123", new HttpClient(fake));
+        Assert.Null(result.Token);
+        Assert.Null(fake.Asked);
+    }
+}
