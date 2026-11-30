@@ -31,18 +31,20 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.db import models as db
 from app.models.fight import (
     CompanionToken,
     CompanionVersion,
+    FailureTypeCounts,
     Fight,
     FightFailure,
     FightOccurrence,
     FightReport,
     FightStatus,
+    FightSummary,
     MoveCount,
     NewCompanionToken,
     UploadedFight,
@@ -295,21 +297,70 @@ def build_report(row: db.Fight) -> FightReport:
                         hit=o.hit)
         for o in row.occurrences
     ]
-    counts = defaultdict(lambda: {"came": 0, "hit": 0, "damage": 0, "posture_break": 0, "death": 0})
-    for o in occurrences:
-        if o.move_id:
-            counts[o.move_id]["came"] += 1
-            counts[o.move_id]["hit"] += o.hit
-    for f in failures:
-        if f.sure and f.move_id:
-            counts[f.move_id][f.type.value] += 1
-    by_move = sorted((MoveCount(move_id=slug, **c) for slug, c in counts.items()),
-                     key=lambda m: (-(m.damage + m.posture_break + m.death), -m.hit, -m.came, m.move_id))
+    by_move, uncertain_occurrences, uncertain_failures = count_moves(
+        ((o.move_id, o.hit) for o in occurrences), ((f.move_id, f.sure, f.type.value) for f in failures))
     return FightReport(
         fight=to_schema(row), failures=failures, occurrences=occurrences, by_move=by_move,
-        uncertain_occurrences=sum(1 for o in occurrences if not o.move_id),
-        uncertain_failures=sum(1 for f in failures if not f.sure),
+        uncertain_occurrences=uncertain_occurrences,
+        uncertain_failures=uncertain_failures.damage + uncertain_failures.posture_break + uncertain_failures.death,
     )
+
+
+def count_moves(occurrences, failures) -> tuple[list[MoveCount], int, FailureTypeCounts]:
+    """How often each move came and hit, and the failures it caused by kind; the occurrences and failures whose move is
+    not certain are counted apart. A fight report and the summary of all fights count this same way.
+
+    occurrences: (move slug or None, hit); failures: (move slug or None, sure, type)."""
+    counts = defaultdict(lambda: {"came": 0, "hit": 0, "damage": 0, "posture_break": 0, "death": 0})
+    uncertain_occurrences = 0
+    uncertain_failures = {"damage": 0, "posture_break": 0, "death": 0}
+    for slug, hit in occurrences:
+        if slug:
+            counts[slug]["came"] += 1
+            counts[slug]["hit"] += hit
+        else:
+            uncertain_occurrences += 1
+    for slug, sure, kind in failures:
+        if not sure:
+            uncertain_failures[kind] += 1
+        elif slug:
+            counts[slug][kind] += 1
+    by_move = sorted((MoveCount(move_id=slug, **c) for slug, c in counts.items()),
+                     key=lambda m: (-(m.damage + m.posture_break + m.death), -m.hit, -m.came, m.move_id))
+    return by_move, uncertain_occurrences, FailureTypeCounts(**uncertain_failures)
+
+
+def summarize_fights(session: Session, user_id: int) -> list[FightSummary]:
+    """The user's analysed fights added up, one summary per boss. Fights still waiting, rejected or failed are left out,
+    as their reports have no numbers."""
+    done = (db.Fight.user_id == user_id) & (db.Fight.status == "done")
+    fights = session.execute(
+        select(db.Boss.slug, db.Fight.won, func.coalesce(db.Fight.started_at, db.Fight.created_at))
+        .join(db.Boss, db.Fight.boss_id == db.Boss.id).where(done)).all()
+    occurrences = session.execute(
+        select(db.Boss.slug, db.Move.slug, db.FightOccurrence.hit)
+        .select_from(db.FightOccurrence)
+        .join(db.Fight, db.FightOccurrence.fight_id == db.Fight.id)
+        .join(db.Boss, db.Fight.boss_id == db.Boss.id)
+        .outerjoin(db.Move, db.FightOccurrence.move_id == db.Move.id).where(done)).all()
+    failures = session.execute(
+        select(db.Boss.slug, db.Move.slug, db.FightFailure.sure, db.FightFailure.type)
+        .select_from(db.FightFailure)
+        .join(db.Fight, db.FightFailure.fight_id == db.Fight.id)
+        .join(db.Boss, db.Fight.boss_id == db.Boss.id)
+        .outerjoin(db.Move, db.FightFailure.move_id == db.Move.id).where(done)).all()
+    summaries = []
+    for boss in sorted({slug for slug, _, _ in fights}):
+        mine = [(won, at) for slug, won, at in fights if slug == boss]
+        by_move, uncertain_occurrences, uncertain_failures = count_moves(
+            ((move, hit) for slug, move, hit in occurrences if slug == boss),
+            ((move, sure, kind) for slug, move, sure, kind in failures if slug == boss))
+        times = [at for _, at in mine if at is not None]
+        summaries.append(FightSummary(
+            boss_id=boss, fights=len(mine), won=sum(1 for won, _ in mine if won),
+            first_at=min(times, default=None), last_at=max(times, default=None), by_move=by_move,
+            uncertain_occurrences=uncertain_occurrences, uncertain_failures=uncertain_failures))
+    return summaries
 
 
 def get_report(session: Session, user_id: int, fight_id: str) -> FightReport | None:

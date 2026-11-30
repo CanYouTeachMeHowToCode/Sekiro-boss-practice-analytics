@@ -73,6 +73,17 @@ export const genichiro: Boss = {
   ],
 };
 
+/** The same moveset where the moveset says how to deal with Hawk Shot (and with no other move). */
+export const genichiroWithCounter: Boss = {
+  ...genichiro,
+  phases: genichiro.phases.map((phase) => ({
+    ...phase,
+    moves: phase.moves.map((m) =>
+      m.id === "hawk-shot" ? { ...m, counter: "Interrupt it as it starts.", counter_zh: "在起手时打断。" } : m
+    ),
+  })),
+};
+
 /** Four failures: two sure ones of Floating Passage (a hit, and a hit that killed), one sure Hawk Shot, one unsure. */
 export function makeReport(recording: Partial<Recording> = {}): RecordingReport {
   return {

@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from app.auth import get_current_user
 from app.db import models
 from app.db.session import get_db
-from app.models.fight import Fight, FightReport
+from app.models.fight import Fight, FightReport, FightSummary
 from app.services import companion_service
 
 # The fights the companion app uploaded, on the site (V4 M5). Every endpoint requires login and only ever covers the
@@ -20,6 +20,12 @@ def _not_found() -> HTTPException:
 @router.get("", response_model=list[Fight])
 def list_fights(user: models.User = Depends(get_current_user), db: Session = Depends(get_db)):
     return companion_service.list_fights(db, user.id)
+
+
+@router.get("/summary", response_model=list[FightSummary])
+def summary(user: models.User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """All of the user's analysed fights added up, one entry per boss (declared before /{fight_id})."""
+    return companion_service.summarize_fights(db, user.id)
 
 
 @router.get("/{fight_id}", response_model=FightReport)

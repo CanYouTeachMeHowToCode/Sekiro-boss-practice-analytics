@@ -8,7 +8,7 @@ import * as bossesApi from "../api/bosses";
 import { ApiError } from "../api/client";
 import * as companionApi from "../api/companion";
 import { makeFightReport } from "../api/testFights";
-import { genichiro } from "../api/testRecordings";
+import { genichiro, genichiroWithCounter } from "../api/testRecordings";
 import { testUser, withAuth } from "../auth/testAuth";
 import type { AuthState } from "../auth/authContext";
 import { withLanguage } from "../i18n/testLanguage";
@@ -82,12 +82,13 @@ describe("FightReportPage", () => {
     expect(await screen.findByText("Defeated Genichiro")).toBeInTheDocument();
     await screen.findAllByText("Hawk Shot");        // the moveset names the moves once it has loaded
     expect(screen.getByText("Companion app 0.1.0")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "All Your Fights Together" })).toHaveAttribute("href", "/fights/summary");
     const table = screen.getByRole("table");
     const rows = within(table)
       .getAllByRole("row")
       .map((r) => Array.from(r.querySelectorAll("th, td")).map((c) => c.textContent));
     expect(rows).toEqual([
-      ["Move", "Came", "Hit you", "Hits", "Posture Breaks", "Deaths"],
+      ["Move", "Came", "Hit you", "Hits", "Posture Breaks", "Deaths▼"],
       ["Hawk Shot", "1", "1", "0", "0", "1"],
       ["Floating Passage", "2", "1", "1", "0", "0"],
     ]);
@@ -237,5 +238,65 @@ describe("FightReportPage", () => {
     expect(await screen.findByText("13 HP drops lined up, offset 106.22 s")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Play clip" })).toHaveLength(2);
     expect(screen.queryByText("Clips of Your Failures")).not.toBeInTheDocument();
+  });
+
+  it("says how to deal with a move that hit you, when the moveset says", async () => {
+    vi.mocked(bossesApi.getBossById).mockResolvedValue(genichiroWithCounter);
+    vi.mocked(companionApi.getFightReport).mockResolvedValue(makeFightReport());
+
+    renderReport();
+
+    expect(await screen.findByText("Counter: Interrupt it as it starts.")).toBeInTheDocument();
+    expect(screen.getAllByText(/^Counter:/)).toHaveLength(1);       // Floating Passage has none in this moveset
+  });
+
+  it("charts the deaths by move, and every failure on request", async () => {
+    const user = userEvent.setup();
+    vi.mocked(companionApi.getFightReport).mockResolvedValue(makeFightReport());
+
+    renderReport();
+
+    await screen.findAllByText("Hawk Shot");
+    const chart = screen.getByRole("figure");
+    const bars = () =>
+      within(chart)
+        .getAllByRole("listitem")
+        .map((li) => `${li.querySelector(".bar-name")!.textContent} ${li.querySelector(".bar-value")!.textContent}`);
+    expect(within(chart).getByRole("radio", { name: "Deaths" })).toHaveAttribute("aria-checked", "true");
+    expect(bars()).toEqual(["Hawk Shot 1 · 100%"]);
+
+    await user.click(within(chart).getByRole("radio", { name: "All failures" }));
+    expect(bars()).toEqual(["Hawk Shot 1 · 50%", "Floating Passage 1 · 50%"]);
+    expect(within(chart).getByText("All failures: 2 in all, most first. Every number is in the table of every move.")).toBeInTheDocument();
+    expect(within(chart).getAllByRole("listitem")[0]).toHaveAccessibleName(
+      "Hawk Shot: All failures 1 · 50%. Came: 1 · Hit you: 1"
+    );
+
+    await user.click(within(chart).getByRole("radio", { name: "Posture Breaks" }));
+    expect(within(chart).getByText("Posture Breaks: none.")).toBeInTheDocument();
+  });
+
+  it("sorts the moves by deaths, or by the column clicked", async () => {
+    const user = userEvent.setup();
+    vi.mocked(companionApi.getFightReport).mockResolvedValue(makeFightReport());
+
+    renderReport();
+
+    await screen.findAllByText("Hawk Shot");
+    const table = screen.getByRole("table");
+    const moves = () =>
+      within(table)
+        .getAllByRole("row")
+        .slice(1)
+        .map((r) => r.querySelector("td")!.textContent);
+    expect(moves()).toEqual(["Hawk Shot", "Floating Passage"]);
+    expect(within(table).getByRole("columnheader", { name: "Deaths" })).toHaveAttribute("aria-sort", "descending");
+
+    await user.click(within(table).getByRole("button", { name: "Came" }));
+    expect(moves()).toEqual(["Floating Passage", "Hawk Shot"]);
+    await user.click(within(table).getByRole("button", { name: "Came" }));
+    expect(moves()).toEqual(["Hawk Shot", "Floating Passage"]);
+    expect(within(table).getByRole("columnheader", { name: "Came" })).toHaveAttribute("aria-sort", "ascending");
+    expect(within(table).getByRole("columnheader", { name: "Deaths" })).toHaveAttribute("aria-sort", "none");
   });
 });

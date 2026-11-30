@@ -7,14 +7,17 @@ import { ApiError } from "../api/client";
 import { deleteFight, fightClipUrl, getFightReport, uploadFightRecording } from "../api/companion";
 import { UploadError, uploadProblem } from "../api/recordings";
 import { useAuth } from "../auth/authContext";
+import FailureBars from "../components/FailureBars";
 import FailureClip from "../components/FailureClip";
 import LoginPrompt from "../components/LoginPrompt";
+import MoveCountsTable from "../components/MoveCountsTable";
+import MoveName from "../components/MoveName";
 import { formatPhase, useLanguage } from "../i18n/language";
 import type { Language, MessageKey, Translate } from "../i18n/language";
 import type { AdminFightReport, Boss, Fight, FightFailure, FightOccurrence, FightReport } from "../types";
 import { clipMarks } from "../utils/clipMarks";
 import { fightChecks, fightName, fightRejectReason, isFightPending } from "../utils/fights";
-import { getMoveName, moveLink } from "../utils/moves";
+import { moveCounter, moveLabel } from "../utils/moves";
 import {
   REPORT_POLL_MS,
   alternatives,
@@ -29,10 +32,6 @@ import {
 const FAILURE_TYPES = ["damage", "posture_break", "death"] as const;
 
 type LoadState = "loading" | "error" | "not-found" | "ready";
-
-function moveLabel(boss: Boss | null, moveId: string, language: Language): string {
-  return (boss && getMoveName(boss, moveId, language)) ?? moveId;
-}
 
 function StatusMessage({ fight, t }: { fight: Fight; t: Translate }) {
   switch (fight.status) {
@@ -54,16 +53,6 @@ function StatusMessage({ fight, t }: { fight: Fight; t: Translate }) {
 
 /** A recording attached for clips that the worker has not finished with: the page checks again. */
 const VIDEO_PENDING = ["uploaded", "aligning"];
-
-function MoveName({ bossId, moveId, boss }: { bossId: string; moveId: string; boss: Boss | null }) {
-  const { language, t } = useLanguage();
-  const name = moveLabel(boss, moveId, language);
-  return (
-    <Link to={moveLink(bossId, moveId)} title={t("fight.moveLink", { move: name })}>
-      {name}
-    </Link>
-  );
-}
 
 function occurrenceMove(o: FightOccurrence, boss: Boss | null, language: Language, t: Translate): string {
   if (o.move_id) return moveLabel(boss, o.move_id, language);
@@ -94,6 +83,7 @@ function FailureItem({
 }) {
   const { language, t } = useLanguage();
   const [showClip, setShowClip] = useState(false);
+  const counter = failure.sure && failure.move_id ? moveCounter(boss, failure.move_id, language) : null;
   return (
     <li className={`failure-item ${failure.sure ? "sure" : "unsure"}`}>
       <p className="failure-heading">
@@ -108,6 +98,7 @@ function FailureItem({
           failureMove(failure, boss, language, t)
         )}
       </p>
+      {counter && <p className="move-counter">{t("moveset.counter", { text: counter })}</p>}
       {failure.events.length > 1 && (
         <p className="failure-events">
           {t("report.failure.events", {
@@ -231,6 +222,8 @@ function Report({ report, boss, clipSrc }: { report: FightReport; boss: Boss | n
   const { failures, occurrences, by_move: byMove } = report;
   const bossId = report.fight.boss_id;
   const count = (type: string) => failures.filter((f) => f.type === type).length;
+  const unsure = (type: string) => failures.filter((f) => !f.sure && f.type === type).length;
+  const uncertainFailures = { damage: unsure("damage"), posture_break: unsure("posture_break"), death: unsure("death") };
 
   return (
     <>
@@ -251,42 +244,20 @@ function Report({ report, boss, clipSrc }: { report: FightReport; boss: Boss | n
         </div>
       </div>
 
+      {failures.length > 0 && (
+        <section className="failures-chart">
+          <h2>{t("chart.heading")}</h2>
+          <FailureBars rows={byMove} uncertain={uncertainFailures} boss={boss} />
+        </section>
+      )}
+
       <section className="failures-by-move">
         <h2>{t("fight.byMove")}</h2>
         <p>{t("fight.byMove.intro")}</p>
         {byMove.length === 0 ? (
           <p>{t("fight.timeline.none")}</p>
         ) : (
-          <div className="table-scroll">
-            <table className="failure-breakdown">
-              <thead>
-                <tr>
-                  <th scope="col">{t("report.col.move")}</th>
-                  <th scope="col">{t("fight.col.came")}</th>
-                  <th scope="col">{t("fight.col.hit")}</th>
-                  {FAILURE_TYPES.map((type) => (
-                    <th key={type} scope="col">
-                      {t(`report.stat.${type}`)}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {byMove.map((m) => (
-                  <tr key={m.move_id}>
-                    <td>
-                      <MoveName bossId={bossId} moveId={m.move_id} boss={boss} />
-                    </td>
-                    <td>{m.came}</td>
-                    <td>{m.hit}</td>
-                    <td>{m.damage}</td>
-                    <td>{m.posture_break}</td>
-                    <td>{m.death}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <MoveCountsTable rows={byMove} bossId={bossId} boss={boss} />
         )}
         {report.uncertain_occurrences > 0 && (
           <p>{t("fight.byMove.uncertain", { count: report.uncertain_occurrences })}</p>
@@ -445,6 +416,11 @@ export default function FightReportPage({ admin = false }: { admin?: boolean }) 
         {back.label}
       </Link>
       <h1 className="recording-title">{fightName(fight, language, t)}</h1>
+      {!admin && fight.status === "done" && (
+        <p>
+          <Link to="/fights/summary">{t("fight.summaryLink")}</Link>
+        </p>
+      )}
       <dl className="comparison recording-details">
         {adminReport && (
           <>
