@@ -14,13 +14,16 @@ internal sealed class MainForm : Form
     private readonly TextBox _code = new() { PlaceholderText = "https://…#sbpa_…", Width = 300 };
     private readonly Button _connect = new() { AutoSize = true };
     private readonly ListBox _recent = new() { Height = 140, Dock = DockStyle.Fill, IntegralHeight = false };
+    private readonly Label _intro = new(), _gameLabel = new(), _recordingLabel = new(), _uploadLabel = new(),
+                           _siteLabel = new(), _recentLabel = new();
+    private readonly Button _language = new() { AutoSize = true, Anchor = AnchorStyles.Right };
     private int _sent;
     private UploadQueue.State _uploadState = new(0, false, null);
 
     public MainForm()
     {
         _uploads = new UploadQueue(_settings);
-        Text = $"{Strings.Title} {AppVersion.Current}";
+        if (_settings.Language is "en" or "zh") Strings.Chinese = _settings.Language == "zh";
         Font = new Font("Microsoft YaHei UI", 9f);
         ClientSize = new Size(520, 430);
         MinimumSize = new Size(480, 400);
@@ -29,27 +32,37 @@ internal sealed class MainForm : Form
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(12), AutoSize = false };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        var intro = new Label { Text = Strings.Intro, AutoSize = true, MaximumSize = new Size(490, 0), Margin = new Padding(0, 0, 0, 10) };
-        layout.Controls.Add(intro, 0, 0);
-        layout.SetColumnSpan(intro, 2);
-        AddRow(layout, 1, Strings.GameLabel, _game);
-        AddRow(layout, 2, Strings.RecordingLabel, _recording);
-        AddRow(layout, 3, Strings.UploadLabel, _upload);
-        AddRow(layout, 4, Strings.SiteLabel, _site);
+        _intro.AutoSize = true;
+        _intro.MaximumSize = new Size(400, 0);
+        _intro.Margin = new Padding(0, 0, 0, 10);
+        layout.Controls.Add(_intro, 0, 0);
+        layout.Controls.Add(_language, 1, 0);
+        AddRow(layout, 1, _gameLabel, _game);
+        AddRow(layout, 2, _recordingLabel, _recording);
+        AddRow(layout, 3, _uploadLabel, _upload);
+        AddRow(layout, 4, _siteLabel, _site);
 
         var connectRow = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
         connectRow.Controls.Add(_code);
         connectRow.Controls.Add(_connect);
         layout.Controls.Add(connectRow, 1, 5);
-        var recentLabel = new Label { Text = Strings.Recent, AutoSize = true, Margin = new Padding(0, 10, 0, 4) };
-        layout.Controls.Add(recentLabel, 0, 6);
-        layout.SetColumnSpan(recentLabel, 2);
+        _recentLabel.AutoSize = true;
+        _recentLabel.Margin = new Padding(0, 10, 0, 4);
+        layout.Controls.Add(_recentLabel, 0, 6);
+        layout.SetColumnSpan(_recentLabel, 2);
         layout.Controls.Add(_recent, 0, 7);
         layout.SetColumnSpan(_recent, 2);
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         Controls.Add(layout);
 
         _connect.Click += async (_, _) => await ToggleConnection();
+        _language.Click += (_, _) =>
+        {
+            Strings.Chinese = !Strings.Chinese;
+            _settings.Language = Strings.Chinese ? "zh" : "en";
+            _settings.Save();
+            ApplyTexts();
+        };
         _recent.DoubleClick += (_, _) => OpenReport();
         _recorder.Changed += s => UI(() => ShowRecorder(s));
         _recorder.FightFinished += _ => _uploads.Wake();
@@ -57,18 +70,34 @@ internal sealed class MainForm : Form
         _uploads.Uploaded += f => UI(() => { _sent++; ShowRecent(); ShowUploads(); });
         FormClosing += (_, _) => { _recorder.Dispose(); _uploads.Dispose(); };
 
-        ShowRecorder(_recorder.Current);
-        ShowConnection();
+        ApplyTexts();
         ShowRecent();
-        ShowUploads();
         _recorder.Start();
         _uploads.Start();
         _ = CheckVersion();
     }
 
-    private static void AddRow(TableLayoutPanel layout, int row, string label, Label value)
+    /// <summary>Every text in the window, in the current language.</summary>
+    private void ApplyTexts()
     {
-        layout.Controls.Add(new Label { Text = label, AutoSize = true, Margin = new Padding(0, 4, 12, 4) }, 0, row);
+        Text = $"{Strings.Title} {AppVersion.Current}";
+        _intro.Text = Strings.Intro;
+        _language.Text = Strings.OtherLanguage;
+        _gameLabel.Text = Strings.GameLabel;
+        _recordingLabel.Text = Strings.RecordingLabel;
+        _uploadLabel.Text = Strings.UploadLabel;
+        _siteLabel.Text = Strings.SiteLabel;
+        _recentLabel.Text = Strings.Recent;
+        ShowRecorder(_recorder.Current);
+        ShowConnection();
+        ShowUploads();
+    }
+
+    private static void AddRow(TableLayoutPanel layout, int row, Label label, Label value)
+    {
+        label.AutoSize = true;
+        label.Margin = new Padding(0, 4, 12, 4);
+        layout.Controls.Add(label, 0, row);
         value.AutoSize = true;
         value.Margin = new Padding(0, 4, 0, 4);
         layout.Controls.Add(value, 1, row);

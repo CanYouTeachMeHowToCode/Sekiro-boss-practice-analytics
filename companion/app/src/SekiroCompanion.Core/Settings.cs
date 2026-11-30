@@ -13,6 +13,8 @@ namespace SekiroCompanion.Core;
 public sealed class Settings
 {
     public string? Site { get; set; }
+    /// <summary>"en" or "zh" once the user picked a language in the window; null follows Windows.</summary>
+    public string? Language { get; set; }
     public string? ProtectedToken { get; set; }
     public List<RecentFight> Recent { get; set; } = [];
 

@@ -2,10 +2,13 @@ using System.Globalization;
 
 namespace SekiroCompanion;
 
-/// <summary>The window's text in English and Chinese; Chinese when Windows is set to Chinese.</summary>
+/// <summary>The window's text in English and Chinese: Windows's language at first, then the one the user picks.</summary>
 internal static class Strings
 {
-    public static bool Chinese { get; } = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh";
+    public static bool Chinese { get; set; } = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh";
+
+    /// <summary>The button that switches to the other language, named in that language.</summary>
+    public static string OtherLanguage => Chinese ? "English" : "中文";
 
     private static string T(string en, string zh) => Chinese ? zh : en;
 
