@@ -1,4 +1,5 @@
-import { apiRequest } from "./client";
+import { UNAUTHORIZED_EVENT, apiRequest, getBaseUrl } from "./client";
+import { UploadError } from "./recordings";
 import type { CompanionToken, CompanionVersion, Fight, FightReport, NewCompanionToken } from "../types";
 
 /** The oldest app version the site accepts, and where to download the app. */
@@ -34,4 +35,51 @@ export function getFightReport(fightId: string): Promise<FightReport> {
 
 export function deleteFight(fightId: string): Promise<void> {
   return apiRequest<void>(`/fights/${encodeURIComponent(fightId)}`, { method: "DELETE" });
+}
+
+/** A failure's clip from the recording attached to the fight, for a <video> element. */
+export function fightClipUrl(fightId: string, failureId: string): string {
+  return `${getBaseUrl()}/fights/${encodeURIComponent(fightId)}/failures/${encodeURIComponent(failureId)}/clip`;
+}
+
+/** Sends the recording of a fight for its clips, reporting the fraction sent (as uploadRecording does); resolves with
+ * the fight, its recording now waiting to be matched. Rejects with an UploadError (an upload's codes, plus busy and
+ * not_analysed). */
+export function uploadFightRecording(
+  fightId: string,
+  file: File,
+  onProgress: (fraction: number) => void,
+  signal?: AbortSignal
+): Promise<Fight> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new UploadError("aborted"));
+      return;
+    }
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${getBaseUrl()}/fights/${encodeURIComponent(fightId)}/recording?filename=${encodeURIComponent(file.name)}`);
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total);
+    };
+    xhr.onload = () => {
+      if (xhr.status === 202) {
+        resolve(JSON.parse(xhr.responseText) as Fight);
+        return;
+      }
+      if (xhr.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+      let code = xhr.status === 413 ? "too_large" : "unknown";
+      try {
+        const body = JSON.parse(xhr.responseText);
+        if (typeof body?.detail?.code === "string") code = body.detail.code;
+      } catch {
+        // not JSON
+      }
+      reject(new UploadError(code, xhr.status));
+    };
+    xhr.onerror = () => reject(new UploadError("network"));
+    xhr.onabort = () => reject(new UploadError("aborted"));
+    signal?.addEventListener("abort", () => xhr.abort(), { once: true });
+    xhr.send(file);
+  });
 }

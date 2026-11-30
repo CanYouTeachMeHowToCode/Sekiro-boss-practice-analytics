@@ -56,6 +56,10 @@ class Fight(BaseModel):
     analysis_version: str | None = None
     created_at: datetime
     processed_at: datetime | None = None
+    # the recording the player attached for clips: uploaded, aligning, attached, rejected (video_reject_code: its
+    # format, or not_this_fight / too_few_hits) or failed; None when there is none
+    video_status: str | None = None
+    video_reject_code: str | None = None
 
 
 class FightFailure(BaseModel):
@@ -68,6 +72,9 @@ class FightFailure(BaseModel):
     move_id: str | None = None
     candidates: list[MoveCandidate] = []
     events: list[FailureEvent] = []
+    # a clip cut from the attached recording, and where it starts in fight time
+    has_clip: bool = False
+    clip_start_s: float | None = None
 
 
 class FightOccurrence(BaseModel):
@@ -126,6 +133,10 @@ class AdminFight(Fight):
     cut_plays: int | None = None
     reversals: int | None = None
     chain_mismatches: int | None = None
+    # the attached recording: where the fight is in it, how many HP drops lined up, the worker's error
+    video_offset_s: float | None = None
+    video_matched: int | None = None
+    video_error: str | None = None
 
 
 class AdminFightReport(FightReport):
@@ -134,3 +145,6 @@ class AdminFightReport(FightReport):
     cut_plays: int | None = None
     reversals: int | None = None
     chain_mismatches: int | None = None
+    video_offset_s: float | None = None
+    video_matched: int | None = None
+    video_error: str | None = None

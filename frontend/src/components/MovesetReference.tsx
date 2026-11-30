@@ -1,6 +1,8 @@
+import { useEffect, useState } from "react";
 import { moveName, moveText, phaseName } from "../i18n/content";
 import { useLanguage } from "../i18n/language";
 import type { Boss, BossMove } from "../types";
+import { moveAnchor } from "../utils/moves";
 
 function MoveTitle({ move }: { move: BossMove }) {
   const { language, t } = useLanguage();
@@ -21,6 +23,21 @@ function MoveTitle({ move }: { move: BossMove }) {
 
 export default function MovesetReference({ boss }: { boss: Boss }) {
   const { language, t } = useLanguage();
+  const [target, setTarget] = useState<string | null>(null);
+
+  // a link to one move (a fight report's, /bosses/<boss>#move-<id>) scrolls to it and marks it for a moment
+  useEffect(() => {
+    const id = decodeURIComponent(window.location.hash.replace(/^#/, ""));
+    if (!id.startsWith("move-")) return;
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.scrollIntoView?.({ block: "start" });
+    setTarget(id);
+    const timer = window.setTimeout(() => setTarget(null), 3000);
+    return () => window.clearTimeout(timer);
+  }, [boss]);
+
+  const anchored = new Set<string>();
 
   return (
     <section className="moveset-reference">
@@ -37,7 +54,11 @@ export default function MovesetReference({ boss }: { boss: Boss }) {
               const counter = moveText(move, "counter", language);
               const mistakes = moveText(move, "common_mistakes", language);
               return (
-                <li key={move.id}>
+                <li
+                  key={move.id}
+                  id={anchored.has(move.id) ? undefined : (anchored.add(move.id), moveAnchor(move.id))}
+                  className={target === moveAnchor(move.id) ? "moveset-target" : undefined}
+                >
                   <MoveTitle move={move} />
                   {description && <p>{description}</p>}
                   {telegraph && <p className="telegraph">{t("moveset.telegraph", { text: telegraph })}</p>}

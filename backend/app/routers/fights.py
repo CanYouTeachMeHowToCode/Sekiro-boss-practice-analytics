@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.auth import get_current_user
@@ -34,3 +35,43 @@ def delete_fight(fight_id: str, user: models.User = Depends(get_current_user), d
     if not companion_service.delete_fight(db, user.id, fight_id):
         raise _not_found()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/{fight_id}/recording", response_model=Fight, status_code=status.HTTP_202_ACCEPTED)
+async def attach_recording(
+    fight_id: str,
+    request: Request,
+    filename: str = Query(..., description="The video's file name; its extension says the format."),
+    user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """The recording of this fight, for a clip of each failure (owner decision, 2026-11-30). The body is the video
+    itself, streamed to disk; the worker checks it is this fight, cuts the clips and deletes the video."""
+    declared = request.headers.get("content-length")
+    try:
+        upload = companion_service.FightVideoUpload(db, user.id, fight_id, filename,
+                                                    int(declared) if declared and declared.isdigit() else None)
+    except LookupError:
+        raise _not_found() from None
+    except companion_service.UploadError as exc:
+        code = 413 if exc.code == "too_large" else 409 if exc.code in ("busy", "not_analysed") else 400
+        raise HTTPException(status_code=code, detail={"code": exc.code, "message": str(exc)}) from exc
+    try:
+        async for chunk in request.stream():
+            upload.write(chunk)
+        return upload.finish(db)
+    except companion_service.UploadError as exc:
+        code = 413 if exc.code == "too_large" else 400
+        raise HTTPException(status_code=code, detail={"code": exc.code, "message": str(exc)}) from exc
+    except Exception:
+        upload.abort()
+        raise
+
+
+@router.get("/{fight_id}/failures/{failure_id}/clip")
+def get_clip(fight_id: str, failure_id: str, user: models.User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The failure's clip from the attached recording; Range requests are supported, so the browser can seek."""
+    path = companion_service.clip_path(db, user.id, fight_id, failure_id)
+    if path is None:
+        raise HTTPException(status_code=404, detail="Clip not found")
+    return FileResponse(path, media_type="video/mp4")

@@ -319,3 +319,139 @@ def test_a_fight_left_half_done_goes_back_to_the_queue(client, seeded_session):
     seeded_session.commit()
     jobs.recover_interrupted(seeded_session)
     assert row.status == "queued" and row.failures == []
+
+
+# --- a recording attached to a fight for clips ------------------------------------------------------------------------
+
+from sekiro_analysis.gamelog.align import Alignment  # noqa: E402
+
+from app.worker import checks, media  # noqa: E402
+
+VIDEO = b"\x00\x00\x00\x18ftypmp42" + bytes(range(256)) * 4
+
+
+def analysed_fight(client, seeded_session):
+    fight_id = upload(app_client(new_token(client))).json()["id"]
+    jobs.process_next_fight(seeded_session, GameLogAnalyzer())
+    return fight_id
+
+
+def attach(client, fight_id, body=VIDEO, filename="fight.mp4"):
+    return client.post(f"/api/fights/{fight_id}/recording?filename={filename}", content=body)
+
+
+class FakeAligner:
+    def __init__(self, result=(Alignment(offset_s=5.0, matched=6, considered=6), None), error=None):
+        self.result, self.error, self.calls = result, error, []
+
+    def align(self, log, video):
+        self.calls.append((log, video))
+        if self.error:
+            raise self.error
+        return self.result
+
+
+@pytest.fixture()
+def fake_media(monkeypatch):
+    """ffprobe and the clip cutter, without ffmpeg: a 60 s 1080p60 video, and clips that are small files."""
+    cut = []
+    monkeypatch.setattr(media, "probe", lambda path: media.VideoInfo(1920, 1080, 60.0, 60.0))
+    monkeypatch.setattr(checks, "format_problem", lambda info: None)
+
+    def cut_clip(video, start, end, out):
+        cut.append((round(start, 3), round(end, 3)))
+        out.write_bytes(b"clip")
+    monkeypatch.setattr(media, "cut_clip", cut_clip)
+    return cut
+
+
+def test_a_recording_goes_only_to_the_users_own_analysed_fight(client, other_client, seeded_session, recordings_dir):
+    queued = upload(app_client(new_token(client))).json()["id"]
+    assert attach(client, queued).json()["detail"]["code"] == "not_analysed"
+    jobs.process_next_fight(seeded_session, GameLogAnalyzer())
+    assert attach(other_client, queued).status_code == 404
+    assert attach(client, queued, filename="fight.txt").json()["detail"]["code"] == "unsupported_type"
+    resp = attach(client, queued)
+    assert resp.status_code == 202 and resp.json()["video_status"] == "uploaded"
+    row = seeded_session.get(db.Fight, int(queued))
+    assert (recordings_dir / row.video_path).read_bytes() == VIDEO
+    assert attach(client, queued).status_code == 409                  # one at a time
+    assert client.get(f"/api/fights/{queued}").json()["fight"]["video_status"] == "uploaded"
+
+
+def test_the_worker_cuts_a_clip_of_each_failure_and_keeps_only_the_clips(client, other_client, seeded_session,
+                                                                          recordings_dir, fake_media):
+    fight_id = analysed_fight(client, seeded_session)
+    attach(client, fight_id)
+    aligner = FakeAligner()
+    row = jobs.align_next_video(seeded_session, aligner)
+    assert row.video_status == "attached" and row.video_offset_s == 5.0 and row.video_matched == 6
+    assert row.video_path is None and not list((recordings_dir / "fights").rglob("*-video-*"))   # the video is gone
+    # the failures at 22.22 s and 34.63 s: video time = fight time + 5, from 3 s before to 2 s after
+    assert fake_media == [(24.22, 29.22), (36.63, 41.63)]
+    report = client.get(f"/api/fights/{fight_id}").json()
+    assert [(f["has_clip"], f["clip_start_s"]) for f in report["failures"]] == [(True, 19.22), (True, 31.63)]
+    failure_id = report["failures"][0]["id"]
+    assert client.get(f"/api/fights/{fight_id}/failures/{failure_id}/clip").content == b"clip"
+    assert other_client.get(f"/api/fights/{fight_id}/failures/{failure_id}/clip").status_code == 404
+
+
+def test_a_recording_of_something_else_is_turned_away(client, seeded_session, recordings_dir, fake_media):
+    fight_id = analysed_fight(client, seeded_session)
+    attach(client, fight_id)
+    row = jobs.align_next_video(seeded_session, FakeAligner(result=(None, "not_this_fight")))
+    assert row.video_status == "rejected" and row.video_reject_code == "not_this_fight"
+    assert row.video_path is None and fake_media == [] and not list((recordings_dir / "fights").rglob("*-video-*"))
+    assert all(not f["has_clip"] for f in client.get(f"/api/fights/{fight_id}").json()["failures"])
+    # another try is allowed
+    assert attach(client, fight_id).status_code == 202
+
+
+def test_a_recording_in_an_unsupported_format_is_turned_away_before_lining_up(client, seeded_session, monkeypatch):
+    fight_id = analysed_fight(client, seeded_session)
+    attach(client, fight_id)
+    monkeypatch.setattr(media, "probe", lambda path: media.VideoInfo(1920, 1080, 60.0, 900.0))
+    aligner = FakeAligner()
+    row = jobs.align_next_video(seeded_session, aligner)
+    assert row.video_status == "rejected" and row.video_reject_code == "too_long" and aligner.calls == []
+
+
+def test_a_failed_alignment_keeps_nothing(client, seeded_session, recordings_dir, fake_media):
+    fight_id = analysed_fight(client, seeded_session)
+    attach(client, fight_id)
+    row = jobs.align_next_video(seeded_session, FakeAligner(error=RuntimeError("boom")))
+    assert row.video_status == "failed" and "boom" in row.video_error and row.video_path is None
+    assert not list((recordings_dir / "fights").rglob("*-video-*"))
+    assert all(f.clip_path is None for f in row.failures)
+
+
+def test_a_new_recording_replaces_the_clips_and_deleting_the_fight_removes_them(client, seeded_session, recordings_dir,
+                                                                               fake_media):
+    fight_id = analysed_fight(client, seeded_session)
+    attach(client, fight_id)
+    jobs.align_next_video(seeded_session, FakeAligner())
+    clips = list((recordings_dir / "fights").rglob("*-clips/*.mp4"))
+    assert len(clips) == 2
+    attach(client, fight_id)
+    assert not any(c.exists() for c in clips)
+    assert all(not f["has_clip"] for f in client.get(f"/api/fights/{fight_id}").json()["failures"])
+    jobs.align_next_video(seeded_session, FakeAligner())
+    assert client.delete(f"/api/fights/{fight_id}").status_code == 204
+    assert [p for p in (recordings_dir / "fights").rglob("*") if p.is_file()] == []    # log, clips: all gone
+
+
+def test_a_recording_left_half_done_goes_back(client, seeded_session):
+    fight_id = analysed_fight(client, seeded_session)
+    attach(client, fight_id)
+    row = seeded_session.get(db.Fight, int(fight_id))
+    row.video_status = "aligning"
+    seeded_session.commit()
+    jobs.recover_interrupted(seeded_session)
+    assert row.video_status == "uploaded"
+
+
+def test_recordings_wait_without_an_aligner(client, seeded_session):
+    fight_id = analysed_fight(client, seeded_session)
+    attach(client, fight_id)
+    assert jobs.run_once(seeded_session, None, GameLogAnalyzer(), None) is False
+    assert seeded_session.get(db.Fight, int(fight_id)).video_status == "uploaded"

@@ -153,4 +153,12 @@ describe("MovesetReference", () => {
       "https://sekiro-shadows-die-twice.fandom.com/wiki/Example"
     );
   });
+
+  it("gives each move an anchor at its first appearance, for the fight report's links", () => {
+    const { container } = render(withLanguage(<MovesetReference boss={boss} />, "en"));
+    const anchored = Array.from(container.querySelectorAll("li[id]")).map((li) => li.id);
+    expect(new Set(anchored).size).toBe(anchored.length);
+    expect(anchored.length).toBeGreaterThan(0);
+    expect(anchored.every((id) => id.startsWith("move-"))).toBe(true);
+  });
 });

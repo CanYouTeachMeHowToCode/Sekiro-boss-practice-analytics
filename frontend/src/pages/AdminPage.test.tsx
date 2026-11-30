@@ -26,7 +26,7 @@ function adminRecording(overrides: Partial<AdminRecording> = {}): AdminRecording
 
 function adminFight(overrides: Partial<AdminFight> = {}): AdminFight {
   return { ...makeFight(), owner: "tester_a", error: null, size_bytes: 900_000, cut_plays: 4, reversals: 3,
-           chain_mismatches: 0, ...overrides };
+           chain_mismatches: 0, video_offset_s: null, video_matched: null, video_error: null, ...overrides };
 }
 
 function renderAdmin(language: Language = "en", auth: Partial<AuthState> = { user: admin }) {

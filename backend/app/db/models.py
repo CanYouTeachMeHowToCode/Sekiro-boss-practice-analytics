@@ -252,6 +252,9 @@ class RecordingFailure(Base):
     move: Mapped[Move | None] = relationship()
 
 FIGHT_STATUSES = ("queued", "processing", "rejected", "done", "failed")
+# a recording attached to a fight for clips (owner decision, 2026-11-30): uploaded -> aligning -> attached (clips cut,
+# the video deleted) or rejected (video_reject_code: its format, or not this fight) or failed
+FIGHT_VIDEO_STATUSES = ("uploaded", "aligning", "attached", "rejected", "failed")
 
 
 class CompanionToken(Base):
@@ -287,6 +290,12 @@ class Fight(Base):
         ),
         CheckConstraint("status = 'rejected' OR reject_code IS NULL", name="ck_fights_reject_code_only_if_rejected"),
         CheckConstraint("phase_reached IS NULL OR phase_reached BETWEEN 1 AND 3", name="ck_fights_phase_reached"),
+        CheckConstraint(
+            "video_status IS NULL OR video_status IN (" + ", ".join(f"'{s}'" for s in FIGHT_VIDEO_STATUSES) + ")",
+            name="ck_fights_video_status",
+        ),
+        CheckConstraint("video_status = 'rejected' OR video_reject_code IS NULL",
+                        name="ck_fights_video_reject_code_only_if_rejected"),
         # the app retries an upload that did not get through: the same fight is stored once
         UniqueConstraint("user_id", "client_fight_id", name="uq_fights_user_id_client_fight_id"),
         Index("ix_fights_user_id_created_at", "user_id", "created_at"),
@@ -327,6 +336,14 @@ class Fight(Base):
     analysis_version: Mapped[str | None] = mapped_column(String(40))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # the recording the player attached for clips: kept only until its clips are cut (video_path, relative to
+    # RECORDINGS_DIR); video time = fight time + video_offset_s, found by lining up video_matched of Wolf's HP drops
+    video_status: Mapped[str | None] = mapped_column(String(20))
+    video_reject_code: Mapped[str | None] = mapped_column(String(40))
+    video_path: Mapped[str | None] = mapped_column(Text)
+    video_offset_s: Mapped[float | None] = mapped_column(Float)
+    video_matched: Mapped[int | None] = mapped_column(Integer)
+    video_error: Mapped[str | None] = mapped_column(Text)
 
     user: Mapped["User"] = relationship()
     boss: Mapped[Boss] = relationship()
@@ -385,6 +402,9 @@ class FightFailure(Base):
     candidates: Mapped[list] = mapped_column(JSON, default=list)
     # the events merged into this failure: [{"type": ..., "time_s": ...}, ...]
     events: Mapped[list] = mapped_column(JSON, default=list)
+    # the clip cut from the attached recording (relative to RECORDINGS_DIR) and where it starts, in fight time
+    clip_path: Mapped[str | None] = mapped_column(Text)
+    clip_start_s: Mapped[float | None] = mapped_column(Float)
 
     fight: Mapped[Fight] = relationship(back_populates="failures")
     move: Mapped[Move | None] = relationship()

@@ -69,7 +69,8 @@ ACTIVE_FIGHTS = ("queued", "processing")
 
 def _checks(row: db.Fight) -> dict:
     return {"error": row.error, "cut_plays": row.cut_plays, "reversals": row.reversals,
-            "chain_mismatches": row.chain_mismatches}
+            "chain_mismatches": row.chain_mismatches, "video_offset_s": row.video_offset_s,
+            "video_matched": row.video_matched, "video_error": row.video_error}
 
 
 def list_fights(session: Session) -> list[AdminFight]:
@@ -93,3 +94,9 @@ def get_fight_report(session: Session, fight_id: str) -> AdminFightReport | None
     if row is None:
         return None
     return AdminFightReport(**companion_service.build_report(row).model_dump(), owner=row.user.username, **_checks(row))
+
+
+def fight_clip_path(session: Session, fight_id: str, failure_id: str) -> Path | None:
+    """The clip of one failure of any user's fight, or None."""
+    row = session.get(db.Fight, int(fight_id)) if fight_id.isdigit() else None
+    return companion_service.failure_clip(session, row, failure_id)

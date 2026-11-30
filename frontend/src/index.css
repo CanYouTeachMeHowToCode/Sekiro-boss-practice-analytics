@@ -1082,3 +1082,9 @@ a:hover {
 .admin-check-warn {
   color: var(--color-failed);
 }
+
+.moveset-target {
+  outline: 2px solid var(--color-gold);
+  outline-offset: 4px;
+  border-radius: var(--radius-control);
+}

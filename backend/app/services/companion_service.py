@@ -11,6 +11,11 @@ kept: it must be gzip, decompress to at most MAX_LOG_TEXT_BYTES (a fight of an h
 worker's memory against a crafted file), and start with the columns the analysis reads (LOG_COLUMNS). The worker then
 analyses it (app/worker/jobs.py).
 
+Recordings for clips (owner decision, 2026-11-30): once a fight is analysed, its owner may attach the recording of
+it. The worker checks the video's format, lines its HP bar up with Wolf's HP drops in the log (a video of another
+attempt, another boss or anything else is turned away), cuts a clip around each failure and deletes the video, so only
+the clips stay. The moves and failures always come from the log.
+
 Every function that looks up fights takes the current user's id and only ever reads or changes that user's fights:
 another user's fight behaves exactly like one that does not exist.
 """
@@ -19,6 +24,7 @@ import hashlib
 import os
 import re
 import secrets
+import shutil
 import uuid
 import zlib
 from collections import defaultdict
@@ -42,7 +48,7 @@ from app.models.fight import (
     UploadedFight,
 )
 from app.models.recording import FailureEvent, FailureType, MoveCandidate
-from app.services.recording_service import BOSS_SLUG, recordings_dir
+from app.services.recording_service import BOSS_SLUG, VIDEO_SUFFIXES, max_upload_bytes, recordings_dir
 
 TOKEN_PREFIX = "sbpa_"
 MAX_LOG_BYTES = 50 * 1024**2             # compressed; a 7-minute fight is about 1 MB
@@ -246,6 +252,7 @@ def to_schema(row: db.Fight) -> Fight:
         started_at=row.started_at, duration_s=row.duration_s, won=row.won, phase_reached=row.phase_reached,
         from_log_start=row.from_log_start, app_version=row.app_version, game_version=row.game_version,
         analysis_version=row.analysis_version, created_at=row.created_at, processed_at=row.processed_at,
+        video_status=row.video_status, video_reject_code=row.video_reject_code,
     )
 
 
@@ -278,6 +285,7 @@ def build_report(row: db.Fight) -> FightReport:
             move_id=f.move.slug if f.move else None,
             candidates=[MoveCandidate(move_id=c["move"], score=c["score"]) for c in f.candidates],
             events=[FailureEvent(type=FailureType(e["type"]), time_s=e["time_s"]) for e in f.events],
+            has_clip=f.clip_path is not None, clip_start_s=f.clip_start_s,
         )
         for f in row.failures
     ]
@@ -316,7 +324,97 @@ def delete_fight(session: Session, user_id: int, fight_id: str) -> bool:
     if row is None:
         return False
     path = recordings_dir() / row.storage_path
+    video = recordings_dir() / row.video_path if row.video_path else None
+    clips = fight_clips_dir(row)
     session.delete(row)
     session.commit()
     path.unlink(missing_ok=True)
+    if video:
+        video.unlink(missing_ok=True)
+    shutil.rmtree(clips, ignore_errors=True)
     return True
+
+
+# ------------------------------------------------------------------------------------------ a recording for clips
+
+
+def fight_clips_dir(row: db.Fight) -> Path:
+    """Where a fight's clips go: RECORDINGS_DIR/fights/<user>/<fight>-clips/."""
+    return recordings_dir() / "fights" / str(row.user_id) / f"{row.id}-clips"
+
+
+def remove_clips(row: db.Fight) -> None:
+    for f in row.failures:
+        f.clip_path, f.clip_start_s = None, None
+    shutil.rmtree(fight_clips_dir(row), ignore_errors=True)
+
+
+class FightVideoUpload:
+    """The recording of one of the user's analysed fights being written to disk, as a recording upload is (streamed to
+    a .part file, the same formats and size limit); `finish` hands it to the worker. A new recording replaces the
+    clips of the one before."""
+
+    BUSY = ("uploaded", "aligning")
+
+    def __init__(self, session: Session, user_id: int, fight_id: str, filename: str, declared_size: int | None):
+        row = _own(session, user_id, fight_id)
+        if row is None:
+            raise LookupError(fight_id)
+        if row.status != "done":
+            raise UploadError("not_analysed", "The fight is not analysed yet")
+        if row.video_status in self.BUSY:
+            raise UploadError("busy", "A recording of this fight is already being matched")
+        suffix = Path(Path(filename or "").name).suffix.lower()
+        if suffix not in VIDEO_SUFFIXES:
+            raise UploadError("unsupported_type", f"Only {', '.join(sorted(VIDEO_SUFFIXES))} files can be uploaded")
+        if declared_size is not None and declared_size > max_upload_bytes():
+            raise UploadError("too_large", "The recording is larger than the upload limit")
+        self.row = row
+        self.relative = Path("fights") / str(user_id) / f"{row.id}-video-{uuid.uuid4().hex}{suffix}"
+        self.path = recordings_dir() / self.relative
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.part = self.path.with_name(self.path.name + ".part")
+        self.file = open(self.part, "wb")
+        self.size = 0
+
+    def write(self, chunk: bytes) -> None:
+        self.size += len(chunk)
+        if self.size > max_upload_bytes():
+            self.abort()
+            raise UploadError("too_large", "The recording is larger than the upload limit")
+        self.file.write(chunk)
+
+    def abort(self) -> None:
+        self.file.close()
+        self.part.unlink(missing_ok=True)
+
+    def finish(self, session: Session) -> Fight:
+        self.file.close()
+        if self.size == 0:
+            self.part.unlink(missing_ok=True)
+            raise UploadError("empty", "The upload is empty")
+        os.replace(self.part, self.path)
+        row = self.row
+        if row.video_path:
+            (recordings_dir() / row.video_path).unlink(missing_ok=True)
+        remove_clips(row)
+        row.video_path, row.video_status = self.relative.as_posix(), "uploaded"
+        row.video_reject_code = row.video_offset_s = row.video_matched = row.video_error = None
+        session.commit()
+        return to_schema(row)
+
+
+def failure_clip(session: Session, row: db.Fight | None, failure_id: str) -> Path | None:
+    """The clip of one failure of `row`, or None (no such failure in this fight, or no clip)."""
+    if row is None or not failure_id.isdigit():
+        return None
+    failure = session.scalar(select(db.FightFailure).where(db.FightFailure.id == int(failure_id),
+                                                           db.FightFailure.fight_id == row.id))
+    if failure is None or failure.clip_path is None:
+        return None
+    path = recordings_dir() / failure.clip_path
+    return path if path.exists() else None
+
+
+def clip_path(session: Session, user_id: int, fight_id: str, failure_id: str) -> Path | None:
+    return failure_clip(session, _own(session, user_id, fight_id), failure_id)

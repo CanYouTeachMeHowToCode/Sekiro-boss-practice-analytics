@@ -1,4 +1,5 @@
 import { act, cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import FightReportPage from "./FightReportPage";
@@ -18,6 +19,7 @@ vi.mock("../api/companion", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/companion")>()),
   getFightReport: vi.fn(),
   deleteFight: vi.fn(),
+  uploadFightRecording: vi.fn(),
 }));
 
 vi.mock("../api/admin", async (importOriginal) => ({
@@ -149,6 +151,7 @@ describe("FightReportPage", () => {
   it("shows any user's fight to an admin, read-only, with its owner and the analysis's checks", async () => {
     vi.mocked(adminApi.getAdminFightReport).mockResolvedValue({
       ...makeFightReport(), owner: "tester_a", error: null, cut_plays: 4, reversals: 3, chain_mismatches: 0,
+      video_offset_s: 106.2, video_matched: 13, video_error: null,
     });
 
     renderAdminReport();
@@ -166,5 +169,73 @@ describe("FightReportPage", () => {
 
     expect(screen.getByRole("alert")).toHaveTextContent("Page not found.");
     expect(adminApi.getAdminFightReport).not.toHaveBeenCalled();
+  });
+
+  it("links each move to how to handle it in the moveset", async () => {
+    vi.mocked(companionApi.getFightReport).mockResolvedValue(makeFightReport());
+
+    renderReport();
+
+    await screen.findAllByText("Hawk Shot");
+    const table = screen.getByRole("table");
+    expect(within(table).getByRole("link", { name: "Floating Passage" })).toHaveAttribute(
+      "href",
+      "/bosses/genichiro-ashina#move-floating-passage"
+    );
+  });
+
+  it("takes the recording of the fight and shows the clips once it is matched", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const withClips = makeFightReport({ video_status: "attached" });
+    withClips.failures = withClips.failures.map((f) => ({ ...f, has_clip: true, clip_start_s: f.time_s - 3 }));
+    vi.mocked(companionApi.getFightReport)
+      .mockResolvedValueOnce(makeFightReport())
+      .mockResolvedValueOnce(makeFightReport({ video_status: "aligning" }))
+      .mockResolvedValue(withClips);
+    vi.mocked(companionApi.uploadFightRecording).mockImplementation(async (_id, _file, onProgress) => {
+      onProgress(1);
+      return makeFightReport({ video_status: "uploaded" }).fight;
+    });
+
+    renderReport();
+
+    expect(await screen.findByText("Clips of Your Failures")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Play clip" })).not.toBeInTheDocument();
+    const file = new File([new Uint8Array(1024)], "attempt.mp4", { type: "video/mp4" });
+    await user.upload(screen.getByLabelText("Recording"), file);
+    await user.click(screen.getByRole("button", { name: "Add the recording" }));
+
+    expect(companionApi.uploadFightRecording).toHaveBeenCalledWith("3", file, expect.any(Function), expect.anything());
+    expect(await screen.findByText("Matching the recording to this fight…")).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(REPORT_POLL_MS));
+    expect(await screen.findByText("Clips from your recording are under each failure.")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Play clip" })).toHaveLength(2);
+  });
+
+  it("says when a recording is not of this fight", async () => {
+    vi.mocked(companionApi.getFightReport).mockResolvedValue(
+      makeFightReport({ video_status: "rejected", video_reject_code: "not_this_fight" })
+    );
+
+    renderReport("zh");
+
+    expect(await screen.findByText("它和这一场对不上：录像里血条掉的时刻和这一场不一样。请上传这一次挑战的录像。")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "上传录像" })).toBeInTheDocument();
+  });
+
+  it("shows an admin the clips and how the recording lined up, with no upload", async () => {
+    const report = makeFightReport({ video_status: "attached" });
+    report.failures = report.failures.map((f) => ({ ...f, has_clip: true, clip_start_s: f.time_s - 3 }));
+    vi.mocked(adminApi.getAdminFightReport).mockResolvedValue({
+      ...report, owner: "tester_a", error: null, cut_plays: 4, reversals: 3, chain_mismatches: 0,
+      video_offset_s: 106.219, video_matched: 13, video_error: null,
+    });
+
+    renderAdminReport();
+
+    expect(await screen.findByText("13 HP drops lined up, offset 106.22 s")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Play clip" })).toHaveLength(2);
+    expect(screen.queryByText("Clips of Your Failures")).not.toBeInTheDocument();
   });
 });

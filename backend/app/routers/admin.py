@@ -55,3 +55,14 @@ def get_fight_report(fight_id: str, admin: models.User = Depends(get_admin_user)
         raise not_found()
     log.info("admin %s viewed the report of fight %s (owner %s)", admin.username, fight_id, report.owner)
     return report
+
+
+@router.get("/fights/{fight_id}/failures/{failure_id}/clip")
+def get_fight_clip(
+    fight_id: str, failure_id: str, admin: models.User = Depends(get_admin_user), db: Session = Depends(get_db)
+):
+    path = admin_service.fight_clip_path(db, fight_id, failure_id)
+    if path is None:
+        raise not_found()
+    log.info("admin %s viewed clip %s of fight %s", admin.username, failure_id, fight_id)
+    return FileResponse(path, media_type="video/mp4")

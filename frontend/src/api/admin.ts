@@ -23,3 +23,8 @@ export function listAdminFights(): Promise<AdminFight[]> {
 export function getAdminFightReport(fightId: string): Promise<AdminFightReport> {
   return apiRequest<AdminFightReport>(`/admin/fights/${encodeURIComponent(fightId)}`);
 }
+
+/** A failure's clip of any user's fight, for a <video> element. */
+export function adminFightClipUrl(fightId: string, failureId: string): string {
+  return `${getBaseUrl()}/admin/fights/${encodeURIComponent(fightId)}/failures/${encodeURIComponent(failureId)}/clip`;
+}

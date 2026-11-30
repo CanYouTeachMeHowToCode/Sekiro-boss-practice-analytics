@@ -491,7 +491,19 @@ describe("frontend calling the real backend", () => {
       for (const [name, value] of firstUserCookies) cookieJar.set(name, value);
     }
 
+    // the recording of the fight, for clips: taken and waiting to be matched (no worker runs here)
+    const attached = await fetch(`${API_BASE_URL}/fights/${uploaded.id}/recording?filename=attempt.mp4`, {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: new Uint8Array(4096),
+    });
+    expect(attached.status).toBe(202);
+    expect((await getFightReport(uploaded.id)).fight).toMatchObject({ video_status: "uploaded", video_reject_code: null });
+    expect((await getFightReport(uploaded.id)).failures.every((f) => !f.has_clip && f.clip_start_s === null)).toBe(true);
+
     // the admin view (made admin in the case above) shows it read-only, with its owner and the analysis's checks
+    const ownReportNow = await getFightReport(uploaded.id);
+    const getFightReportAsOwner = async () => ownReportNow;
     const { login } = await import("../src/api/auth");
     const { getAdminFightReport, listAdminFights } = await import("../src/api/admin");
     cookieJar.clear();
@@ -501,7 +513,8 @@ describe("frontend calling the real backend", () => {
         owner: "integration_wolf", status: "done", chain_mismatches: 0, error: null,
       });
       expect(await getAdminFightReport(uploaded.id)).toEqual({
-        ...report, owner: "integration_wolf", error: null, cut_plays: 4, reversals: 3, chain_mismatches: 0,
+        ...(await getFightReportAsOwner()), owner: "integration_wolf", error: null, cut_plays: 4, reversals: 3,
+        chain_mismatches: 0, video_offset_s: null, video_matched: null, video_error: null,
       });
     } finally {
       cookieJar.clear();

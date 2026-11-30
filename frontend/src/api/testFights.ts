@@ -17,6 +17,8 @@ export function makeFight(overrides: Partial<Fight> = {}): Fight {
     analysis_version: "log-v1",
     created_at: "2026-11-30T02:35:20Z",
     processed_at: "2026-11-30T02:35:23Z",
+    video_status: null,
+    video_reject_code: null,
     ...overrides,
   };
 }
@@ -29,11 +31,13 @@ export function makeFightReport(fight: Partial<Fight> = {}): FightReport {
       {
         id: "1", time_s: 31.4, type: "damage", phase: 1, sure: true, move_id: "floating-passage",
         candidates: [{ move_id: "floating-passage", score: 1 }], events: [{ type: "damage", time_s: 31.4 }],
+        has_clip: false, clip_start_s: null,
       },
       {
         id: "2", time_s: 95.2, type: "death", phase: 2, sure: true, move_id: "hawk-shot",
         candidates: [{ move_id: "hawk-shot", score: 1 }],
         events: [{ type: "damage", time_s: 95.2 }, { type: "death", time_s: 95.2 }],
+        has_clip: false, clip_start_s: null,
       },
     ],
     occurrences: [

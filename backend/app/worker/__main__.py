@@ -15,7 +15,7 @@ from sqlalchemy.exc import OperationalError, ProgrammingError
 
 from app.db.session import get_sessionmaker
 from app.worker import jobs, media
-from app.worker.analyzer import load_analyzer, load_log_analyzer
+from app.worker.analyzer import load_analyzer, load_log_analyzer, load_video_aligner
 
 log = logging.getLogger("app.worker")
 
@@ -30,6 +30,8 @@ def main() -> None:
              else "none installed; queued recordings wait")
     log_analyzer = load_log_analyzer()
     log.info("fight log analysis: %s", log_analyzer.version if log_analyzer else "none installed; fight logs wait")
+    aligner = load_video_aligner()
+    log.info("recordings attached to fights: %s", "lined up and cut into clips" if aligner else "wait (no aligner)")
     sessions = get_sessionmaker()
     recovered = False
     while True:
@@ -40,7 +42,7 @@ def main() -> None:
                     if count := jobs.recover_interrupted(session):
                         log.info("put back %d recording(s) left half done", count)
                     recovered = True
-                busy = jobs.run_once(session, analyzer, log_analyzer)
+                busy = jobs.run_once(session, analyzer, log_analyzer, aligner)
         except (OperationalError, ProgrammingError) as exc:
             log.warning("database not ready (%s); trying again", type(exc).__name__)
         if not busy:

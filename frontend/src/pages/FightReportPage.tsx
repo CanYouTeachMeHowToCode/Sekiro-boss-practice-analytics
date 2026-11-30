@@ -1,17 +1,30 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { getAdminFightReport } from "../api/admin";
+import { adminFightClipUrl, getAdminFightReport } from "../api/admin";
 import { getBossById } from "../api/bosses";
 import { ApiError } from "../api/client";
-import { deleteFight, getFightReport } from "../api/companion";
+import { deleteFight, fightClipUrl, getFightReport, uploadFightRecording } from "../api/companion";
+import { UploadError, uploadProblem } from "../api/recordings";
 import { useAuth } from "../auth/authContext";
+import FailureClip from "../components/FailureClip";
 import LoginPrompt from "../components/LoginPrompt";
 import { formatPhase, useLanguage } from "../i18n/language";
 import type { Language, MessageKey, Translate } from "../i18n/language";
 import type { AdminFightReport, Boss, Fight, FightFailure, FightOccurrence, FightReport } from "../types";
+import { clipMarks } from "../utils/clipMarks";
 import { fightChecks, fightName, fightRejectReason, isFightPending } from "../utils/fights";
-import { getMoveName } from "../utils/moves";
-import { REPORT_POLL_MS, alternatives, formatClock, formatDuration, formatUploadTime } from "../utils/recordings";
+import { getMoveName, moveLink } from "../utils/moves";
+import {
+  REPORT_POLL_MS,
+  alternatives,
+  formatClock,
+  formatDuration,
+  formatUploadTime,
+  percent,
+  rejectReason,
+  uploadErrorMessage,
+} from "../utils/recordings";
 
 const FAILURE_TYPES = ["damage", "posture_break", "death"] as const;
 
@@ -39,6 +52,19 @@ function StatusMessage({ fight, t }: { fight: Fight; t: Translate }) {
   }
 }
 
+/** A recording attached for clips that the worker has not finished with: the page checks again. */
+const VIDEO_PENDING = ["uploaded", "aligning"];
+
+function MoveName({ bossId, moveId, boss }: { bossId: string; moveId: string; boss: Boss | null }) {
+  const { language, t } = useLanguage();
+  const name = moveLabel(boss, moveId, language);
+  return (
+    <Link to={moveLink(bossId, moveId)} title={t("fight.moveLink", { move: name })}>
+      {name}
+    </Link>
+  );
+}
+
 function occurrenceMove(o: FightOccurrence, boss: Boss | null, language: Language, t: Translate): string {
   if (o.move_id) return moveLabel(boss, o.move_id, language);
   const names = o.candidates.map((c) => moveLabel(boss, c, language));
@@ -51,9 +77,159 @@ function failureMove(f: FightFailure, boss: Boss | null, language: Language, t: 
   return names.length > 0 ? t("report.failure.unsure", { moves: alternatives(names, t) }) : t("report.failure.unsureNoCandidates");
 }
 
-function Report({ report, boss }: { report: FightReport; boss: Boss | null }) {
+type ClipSource = (failureId: string) => string;
+
+function FailureItem({
+  failure,
+  failures,
+  bossId,
+  boss,
+  clipSrc,
+}: {
+  failure: FightFailure;
+  failures: FightFailure[];
+  bossId: string;
+  boss: Boss | null;
+  clipSrc: ClipSource;
+}) {
+  const { language, t } = useLanguage();
+  const [showClip, setShowClip] = useState(false);
+  return (
+    <li className={`failure-item ${failure.sure ? "sure" : "unsure"}`}>
+      <p className="failure-heading">
+        <span className="failure-time">{formatClock(failure.time_s)}</span>
+        <span>{formatPhase(failure.phase, language)}</span>
+        <span>{t(`failureType.${failure.type}`)}</span>
+      </p>
+      <p className="failure-move">
+        {failure.sure && failure.move_id ? (
+          <MoveName bossId={bossId} moveId={failure.move_id} boss={boss} />
+        ) : (
+          failureMove(failure, boss, language, t)
+        )}
+      </p>
+      {failure.events.length > 1 && (
+        <p className="failure-events">
+          {t("report.failure.events", {
+            events: failure.events
+              .map((e) => `${t(`failureType.${e.type}`)} ${formatClock(e.time_s)}`)
+              .join(t("listSeparator")),
+          })}
+        </p>
+      )}
+      {failure.has_clip && failure.clip_start_s !== null && (
+        <>
+          <button type="button" className="btn btn-small" onClick={() => setShowClip((v) => !v)}>
+            {showClip ? t("report.hideClip") : t("report.playClip")}
+          </button>
+          {showClip && (
+            <FailureClip
+              src={clipSrc(failure.id)}
+              start={failure.clip_start_s}
+              marks={clipMarks(failure, failures)}
+              legend="fight.clip.legend"
+            />
+          )}
+        </>
+      )}
+    </li>
+  );
+}
+
+/** Attaching the recording of this fight for clips: the upload, then where the worker is with it. */
+function RecordingSection({ fight, onUploaded }: { fight: Fight; onUploaded: (fight: Fight) => void }) {
+  const { t } = useLanguage();
+  const [file, setFile] = useState<File | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [replacing, setReplacing] = useState(false);
+  const abort = useRef<AbortController | null>(null);
+  useEffect(() => () => abort.current?.abort(), []);
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (!file) return;
+    const problem = uploadProblem(file);
+    if (problem) {
+      setError(uploadErrorMessage(problem, t));
+      return;
+    }
+    setError(null);
+    setProgress(0);
+    abort.current = new AbortController();
+    try {
+      const updated = await uploadFightRecording(fight.id, file, setProgress, abort.current.signal);
+      setReplacing(false);
+      setFile(null);
+      onUploaded(updated);
+    } catch (err) {
+      const code = err instanceof UploadError ? err.code : "unknown";
+      if (code !== "aborted") setError(uploadErrorMessage(code, t));
+    } finally {
+      setProgress(null);
+    }
+  }
+
+  const status = fight.video_status;
+  const canUpload = replacing || status === null || status === "rejected" || status === "failed";
+  return (
+    <section className="fight-clips">
+      <h2>{t("fight.clips.heading")}</h2>
+      {status === "attached" && !replacing && (
+        <p>
+          {t("fight.clips.attached")}{" "}
+          <button type="button" className="btn btn-small" onClick={() => setReplacing(true)}>
+            {t("fight.clips.replace")}
+          </button>
+        </p>
+      )}
+      {status !== null && VIDEO_PENDING.includes(status) && <p className="recording-waiting">{t("fight.clips.aligning")}</p>}
+      {status === "rejected" && (
+        <div className="recording-rejected" role="alert">
+          <p>{t("fight.clips.rejected")}</p>
+          <p>
+            {fight.video_reject_code === "not_this_fight" || fight.video_reject_code === "too_few_hits"
+              ? t(`fightVideoReject.${fight.video_reject_code}`)
+              : rejectReason(fight.video_reject_code, t)}
+          </p>
+        </div>
+      )}
+      {status === "failed" && <p role="alert">{t("fight.clips.failed")}</p>}
+      {canUpload && (
+        <form className="upload-form" onSubmit={handleSubmit}>
+          <p>{t("fight.clips.intro")}</p>
+          <p className="recording-meta">{t("fight.clips.requirements")}</p>
+          <label>
+            {t("fight.clips.file")}{" "}
+            <input
+              type="file"
+              accept=".mp4,.mkv,.mov,video/mp4,video/x-matroska,video/quicktime"
+              onChange={(e) => setFile(e.currentTarget.files?.[0] ?? null)}
+              disabled={progress !== null}
+            />
+          </label>
+          {progress !== null && (
+            <div className="upload-progress">
+              <progress max={1} value={progress} />
+              <p>{t("fight.clips.uploading", { percent: percent(progress) })}</p>
+            </div>
+          )}
+          {error && <p role="alert">{error}</p>}
+          <div className="form-actions">
+            <button type="submit" className="btn btn-primary" disabled={!file || progress !== null}>
+              {t("fight.clips.upload")}
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}
+
+function Report({ report, boss, clipSrc }: { report: FightReport; boss: Boss | null; clipSrc: ClipSource }) {
   const { language, t } = useLanguage();
   const { failures, occurrences, by_move: byMove } = report;
+  const bossId = report.fight.boss_id;
   const count = (type: string) => failures.filter((f) => f.type === type).length;
 
   return (
@@ -98,7 +274,9 @@ function Report({ report, boss }: { report: FightReport; boss: Boss | null }) {
               <tbody>
                 {byMove.map((m) => (
                   <tr key={m.move_id}>
-                    <td>{moveLabel(boss, m.move_id, language)}</td>
+                    <td>
+                      <MoveName bossId={bossId} moveId={m.move_id} boss={boss} />
+                    </td>
                     <td>{m.came}</td>
                     <td>{m.hit}</td>
                     <td>{m.damage}</td>
@@ -122,23 +300,7 @@ function Report({ report, boss }: { report: FightReport; boss: Boss | null }) {
         ) : (
           <ol>
             {failures.map((f) => (
-              <li key={f.id} className={`failure-item ${f.sure ? "sure" : "unsure"}`}>
-                <p className="failure-heading">
-                  <span className="failure-time">{formatClock(f.time_s)}</span>
-                  <span>{formatPhase(f.phase, language)}</span>
-                  <span>{t(`failureType.${f.type}`)}</span>
-                </p>
-                <p className="failure-move">{failureMove(f, boss, language, t)}</p>
-                {f.events.length > 1 && (
-                  <p className="failure-events">
-                    {t("report.failure.events", {
-                      events: f.events
-                        .map((e) => `${t(`failureType.${e.type}`)} ${formatClock(e.time_s)}`)
-                        .join(t("listSeparator")),
-                    })}
-                  </p>
-                )}
-              </li>
+              <FailureItem key={f.id} failure={f} failures={failures} bossId={bossId} boss={boss} clipSrc={clipSrc} />
             ))}
           </ol>
         )}
@@ -178,6 +340,7 @@ export default function FightReportPage({ admin = false }: { admin?: boolean }) 
   const [boss, setBoss] = useState<Boss | null>(null);
   const [state, setState] = useState<LoadState>("loading");
   const [deleteFailed, setDeleteFailed] = useState(false);
+  const [reload, setReload] = useState(0);
   const bossId = report?.fight.boss_id;
   const allowed = admin ? user?.is_admin === true : user !== null;
 
@@ -195,7 +358,8 @@ export default function FightReportPage({ admin = false }: { admin?: boolean }) 
           loaded = true;
           setReport(data);
           setState("ready");
-          if (isFightPending(data.fight.status)) timer = window.setTimeout(load, REPORT_POLL_MS);
+          const videoPending = data.fight.video_status !== null && VIDEO_PENDING.includes(data.fight.video_status);
+          if (isFightPending(data.fight.status) || videoPending) timer = window.setTimeout(load, REPORT_POLL_MS);
         })
         .catch((err) => {
           if (cancelled) return;
@@ -209,7 +373,7 @@ export default function FightReportPage({ admin = false }: { admin?: boolean }) 
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [allowed, admin, fightId]);
+  }, [allowed, admin, fightId, reload]);
 
   // the boss's moveset names the moves; without it the report still shows, with the moves' ids
   useEffect(() => {
@@ -298,6 +462,18 @@ export default function FightReportPage({ admin = false }: { admin?: boolean }) 
                 <dd>{adminReport.error}</dd>
               </>
             )}
+            {(adminReport.video_matched !== null || adminReport.video_error) && (
+              <>
+                <dt>{t("admin.fight.video")}</dt>
+                <dd>
+                  {adminReport.video_error ??
+                    t("admin.fight.videoValue", {
+                      matched: adminReport.video_matched ?? 0,
+                      offset: (adminReport.video_offset_s ?? 0).toFixed(2),
+                    })}
+                </dd>
+              </>
+            )}
           </>
         )}
         {fight.started_at && (
@@ -326,7 +502,22 @@ export default function FightReportPage({ admin = false }: { admin?: boolean }) 
 
       <StatusMessage fight={fight} t={t} />
       {fight.from_log_start && fight.status === "done" && <p className="notice">{t("fight.fromLogStart")}</p>}
-      {fight.status === "done" && <Report report={report} boss={boss} />}
+      {fight.status === "done" && (
+        <Report
+          report={report}
+          boss={boss}
+          clipSrc={(failureId) => (admin ? adminFightClipUrl : fightClipUrl)(fight.id, failureId)}
+        />
+      )}
+      {fight.status === "done" && !admin && (
+        <RecordingSection
+          fight={fight}
+          onUploaded={(updated) => {
+            setReport((r) => (r ? { ...r, fight: updated } : r));
+            setReload((n) => n + 1);
+          }}
+        />
+      )}
 
       {!admin && (
         <>

@@ -425,6 +425,9 @@ class Fight:
     cut_plays: int                                  # plays stopped before their first damage window (not counted)
     chain_mismatches: int                           # 对不上 in the chain check: a sign something was misread
     reversals: int                                  # lightning reversals that cost HP (not failures)
+    # every time Wolf's HP went down, as the HP bar shows it (hits and the HP lightning reversals cost): (seconds into
+    # the fight, HP before, HP after); align.py matches a recording of the fight against them
+    hp_drops: tuple[tuple[float, int, int], ...] = ()
 
 
 def analyze(path):
@@ -456,5 +459,8 @@ def analyze(path):
             start_s=round(t0, 3), duration_s=round(sub[-1][0] - t0, 3), from_log_start=f["from_log_start"],
             won=any(b.get("c7110", (None, 1))[1] == 0 for _, _, b in sub), phase_reached=max(ov.phase),
             failures=tuple(failures), occurrences=occurrences, cut_plays=len(cut),
-            chain_mismatches=sum(r["verdict"] == "对不上" for r in ov.chain_rows), reversals=len(ov.reversals)))
+            chain_mismatches=sum(r["verdict"] == "对不上" for r in ov.chain_rows), reversals=len(ov.reversals),
+            hp_drops=tuple(sorted([(round(e["t"] - t0, 3), e["hp_before"], e["hp_after"])
+                                   for e in events if e["type"] == "damage"]
+                                  + [(round(t - t0, 3), a, b) for t, a, b in ov.reversals]))))
     return out

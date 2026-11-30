@@ -33,13 +33,16 @@ it with `gamelog.fights.analyze()`. It needs only the standard library and no da
 | `gamelog/chains.py` | the catalog's AI chains and the chain check of a fight's animations |
 | `gamelog/attribution.py` | which attack hit Wolf, which product move it was, the owner's merge rules, how sure |
 | `gamelog/fights.py` | reading a log, splitting it into fights, Wolf's events (damage, death, posture break, lightning reversal), the move occurrences; `analyze()` |
+| `gamelog/align.py` | whether a video is the recording of a logged fight, and where the fight is in it: one offset must line up Wolf's HP drops from the log with the HP bar's (for the clips of a fight report; owner decision, 2026-11-30) |
 | `gamelog/tables/` | copies of the owner-approved research tables (identifiers and timings); the backend's tests check they equal `research/ground_truth` |
 
 The rules are the dev-menu overlay answers' (`research/failure_attribution/scripts/failure_answers.py` and
 `research/ground_truth/scripts/ai/chain_check.py` now call `attribution.py` and `chains.py`) plus the log's own rules
 the owner approved. Version `log-v1` is the analysis frozen at cbb688c and measured in step 3 of the companion plan
 (owner confirmed, 2026-11-30): on 4 new fights all 28 failures found with no false ones and 40 of 40 sampled move
-occurrences right. Moving it here changed no output: the chain check, the answers of the 6 dev-menu recordings and
+occurrences right. A recording attached to a fight is checked against its log with `align.py`: on the owner's
+recordings each fight lined up with its own recording (all of its HP drops, 7 to 17) and every other attempt at castle
+Genichiro was turned away. Moving it here changed no output: the chain check, the answers of the 6 dev-menu recordings and
 the log outputs of the 5 logs are byte for byte the same.
 
 ## The data folder

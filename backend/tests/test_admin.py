@@ -255,7 +255,8 @@ def test_admin_opens_any_users_fight_report(admin_client, client, seeded_session
         report = admin_client.get(f"/api/admin/fights/{fight_id}").json()
     assert report["owner"] == "tester" and report["chain_mismatches"] == 0
     assert report == {**client.get(f"/api/fights/{fight_id}").json(), "owner": "tester", "error": None,
-                      "cut_plays": 4, "reversals": 3, "chain_mismatches": 0}
+                      "cut_plays": 4, "reversals": 3, "chain_mismatches": 0, "video_offset_s": None,
+                      "video_matched": None, "video_error": None}
     assert [r.getMessage() for r in caplog.records if r.name == "app.admin"] == [
         f"admin chief viewed the report of fight {fight_id} (owner tester)"]
 

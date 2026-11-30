@@ -284,7 +284,13 @@ export interface Fight {
   analysis_version: string | null;
   created_at: string;
   processed_at: string | null;
+  /** The recording attached for clips: being matched, attached (clips cut), rejected or failed; null when none. */
+  video_status: FightVideoStatus | null;
+  /** Why it was rejected: its format (as a recording upload's reject codes), not_this_fight or too_few_hits. */
+  video_reject_code: string | null;
 }
+
+export type FightVideoStatus = "uploaded" | "aligning" | "attached" | "rejected" | "failed";
 
 export interface FightFailure {
   id: string;
@@ -296,6 +302,9 @@ export interface FightFailure {
   move_id: string | null;
   candidates: MoveCandidate[];
   events: { type: RecordingFailureType; time_s: number }[];
+  /** A clip cut from the attached recording, and where it starts in fight time. */
+  has_clip: boolean;
+  clip_start_s: number | null;
 }
 
 /** One time a move came (it reached its damage window): its move when certain, else the moves it could be. */
@@ -337,6 +346,10 @@ interface FightChecks {
   cut_plays: number | null;
   reversals: number | null;
   chain_mismatches: number | null;
+  /** The attached recording: video time = fight time + offset; how many HP drops lined up; the worker's error. */
+  video_offset_s: number | null;
+  video_matched: number | null;
+  video_error: string | null;
 }
 
 /** A fight in the read-only admin view: whose it is and the analysis's checks. */
