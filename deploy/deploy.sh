@@ -24,22 +24,25 @@ if [ -n "$(docker compose ps --status running -q postgres)" ]; then
     fi
 fi
 
-caddyfile_before=$(sha256sum deploy/Caddyfile | cut -d' ' -f1)
 git pull --ff-only
 docker compose up -d --build --remove-orphans
 docker image prune -f >/dev/null
 
-# Caddy reads deploy/Caddyfile through a single-file mount: git pull replaces the file, the running container keeps the
-# old one, and compose does not recreate Caddy for it (2026-11-30: the companion app's endpoints stayed behind the
-# password). When the file changed, check the new one in a fresh container first, since a broken one would take the
-# site down, then recreate Caddy; its certificate stays in its volume.
-if [ "$(sha256sum deploy/Caddyfile | cut -d' ' -f1)" != "$caddyfile_before" ]; then
-    if ! out=$(docker compose run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile 2>&1); then
+# Caddy reads deploy/Caddyfile through a single-file mount: on Linux, once git pull replaces the file, the running
+# container keeps the old one, and compose does not recreate Caddy for it (2026-11-30: the companion app's endpoints stayed behind the
+# password). So compare the file Caddy is running with the repository's, whoever pulled (also a pull by hand before
+# this script, or an earlier deploy that stopped) and when Caddy is not running (no hash). When they differ, check the
+# new file in a fresh container first, since a broken one would take the site down, then recreate Caddy; its
+# certificate stays in its volume. No docker command here reads stdin, so the script also runs from `ssh ... bash -s`.
+running=$(docker compose exec -T caddy sha256sum /etc/caddy/Caddyfile </dev/null 2>/dev/null | cut -d' ' -f1 || true)
+if [ "$running" != "$(sha256sum deploy/Caddyfile | cut -d' ' -f1)" ]; then
+    validate="caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile"
+    if ! out=$(docker compose run -T --rm --no-deps caddy $validate </dev/null 2>&1); then
         echo "$out"
         echo "the new deploy/Caddyfile is not valid: Caddy keeps running the old one"
         exit 1
     fi
-    docker compose up -d --force-recreate --no-deps caddy
+    docker compose up -d --force-recreate --no-deps caddy </dev/null
     echo "caddy: recreated with the new Caddyfile"
 fi
 

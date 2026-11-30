@@ -77,8 +77,9 @@ gcloud compute ssh sekiro-test --zone=$ZONE --command "/srv/sekiro/app/deploy/de
 ```
 
 It pulls the branch and rebuilds what changed: 2–3 minutes for code, 5–10 for the worker's dependencies, with
-10–30 seconds of downtime. When the pull changed `Caddyfile`, it checks the new one and recreates Caddy (the running
-container would keep the old file); a file that does not validate stops the deploy with the old one still running.
+10–30 seconds of downtime. When the `Caddyfile` Caddy is running differs from the repository's (whoever pulled), it
+checks the new one and recreates Caddy, since the running container would keep the old file; a file that does not
+validate stops the deploy with the old one still running.
 It ends by checking that `/` asks for the shared password (401) and `/api/companion/version` does not (200). It refuses while recordings wait or are being analysed (`--force` overrides). After a new
 version of the analysis data, upload the folder again and run `docker compose restart worker` in `/srv/sekiro/app`.
 
