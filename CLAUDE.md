@@ -1354,7 +1354,7 @@ The order of 6–8 changed (owner decision, 2026-11-28). Counting occurrences an
 - **Feasibility passed** (2026-11-29; branch `feature/game-state-spike`). In a 13.8-minute dev-menu fight, the boss's newest-started animation agreed with the overlay in 94.7% of the frames once the overlay's own misreads (3 read as 8) were left out; 10 hand-checked frames all matched, within 1–2 frames of animation time. The remaining frames are the overlay's blend display: during a blend its line 1 is the outgoing animation. Without the debug menu a whole fight read the same: every ID is in Genichiro's TAE lists, c7100's in phases 1–2 and c7110's in phase 3.
 - **Not found yet**: Wolf's animation, and the full list of animations playing during a blend (the boss's record keeps only the last five frames).
 
-The app's plan is `companion/plan.md` (approved by the owner, 2026-11-29, every decision as recommended): reader completion, analysis from the log, a frozen measurement under the M2 protocol, the site's part, the app, then the second tester batch.
+The app's plan is `companion/plan.md` (approved by the owner, 2026-11-29, every decision as recommended): reader completion, analysis from the log, a frozen measurement under the M2 protocol, the site's part, the app, then the second tester batch. Steps 1–3 are done; the measurement passed (owner confirmed, 2026-11-30; `research/game_state/README.md`): the analysis frozen at cbb688c, run once on 4 new fights without the overlay, found all 28 failures with no false ones, sure of every move and right on 26 as labelled blind (28 after the owner rechecked the two disagreements and found them labelling slips), and 40 of 40 sampled move occurrences right. The rules it adds to the overlay answers (a posture break and a lightning reversal are judged by Wolf's own animation, read from his behavior graph) are owner-approved. Steps 4 (the site) and 5 (the app) are current.
 
 At first the system proposes move candidates and a person confirms them. Recordings made with the dev-menu overlay are labelled reference data; mask the overlay when training or evaluating.
 
@@ -1701,7 +1701,7 @@ V3 and V3.1 are released. V4 order (section 38):
 3. Video upload and failure report (V4 Milestone 3) — done (2026-11-18)
 4. Private test (V4 Milestone 4) — running until 2027-02-17 (deploy/plan_m4.md); the public launch is deferred (owner, 2026-11-28)
 5. Rendered-reference experiment — done (2026-11-29): grey renders do not work as references (research/ground_truth/scripts/render/README.md)
-6. Whole-fight move detection (V4 Milestone 5) — current, now from the game state through a companion app (owner, 2026-11-29; section 38); the video-based detection is paused (research/failure_attribution/plan_m5.md); skeleton comparison was tried and stopped (2026-11-29)
+6. Whole-fight move detection (V4 Milestone 5) — current, now from the game state through a companion app (owner, 2026-11-29; section 38); its analysis passed the frozen measurement (owner confirmed, 2026-11-30), the site and the app are being built; the video-based detection is paused (research/failure_attribution/plan_m5.md); skeleton comparison was tried and stopped (2026-11-29)
 7. Per-move counts in the report (V4 Milestone 6)
 8. Recommendations (V4 Milestone 7)
 9. Player-response detection (V4 Milestone 8)
