@@ -28,6 +28,7 @@ export default function App() {
         <Route path="/fights/:fightId" element={<FightReportPage />} />
         <Route path="/admin" element={<AdminPage />} />
         <Route path="/admin/recordings/:recordingId" element={<RecordingReportPage admin />} />
+        <Route path="/admin/fights/:fightId" element={<FightReportPage admin />} />
       </Routes>
     </>
   );

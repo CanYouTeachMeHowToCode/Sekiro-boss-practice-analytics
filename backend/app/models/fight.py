@@ -113,3 +113,24 @@ class UploadedFight(BaseModel):
     status: FightStatus
     # the report page on the site, relative to its root
     report_path: str
+
+
+class AdminFight(Fight):
+    """A fight in the read-only admin view (as AdminRecording): whose it is, the worker's error, and the analysis's
+    own checks (plays cut before their damage window, lightning reversals that cost HP, chain-check mismatches, a sign
+    something was misread)."""
+
+    owner: str
+    error: str | None = None
+    size_bytes: int
+    cut_plays: int | None = None
+    reversals: int | None = None
+    chain_mismatches: int | None = None
+
+
+class AdminFightReport(FightReport):
+    owner: str
+    error: str | None = None
+    cut_plays: int | None = None
+    reversals: int | None = None
+    chain_mismatches: int | None = None

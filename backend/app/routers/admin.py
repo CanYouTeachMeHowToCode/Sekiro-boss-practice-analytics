@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.auth import get_admin_user, not_found
 from app.db import models
 from app.db.session import get_db
+from app.models.fight import AdminFight, AdminFightReport
 from app.models.recording import AdminRecording, AdminRecordingReport
 from app.services import admin_service
 
@@ -40,3 +41,17 @@ def get_clip(
         raise not_found()
     log.info("admin %s viewed clip %s of recording %s", admin.username, failure_id, recording_id)
     return FileResponse(path, media_type="video/mp4")
+
+
+@router.get("/fights", response_model=list[AdminFight])
+def list_fights(admin: models.User = Depends(get_admin_user), db: Session = Depends(get_db)):
+    return admin_service.list_fights(db)
+
+
+@router.get("/fights/{fight_id}", response_model=AdminFightReport)
+def get_fight_report(fight_id: str, admin: models.User = Depends(get_admin_user), db: Session = Depends(get_db)):
+    report = admin_service.get_fight_report(db, fight_id)
+    if report is None:
+        raise not_found()
+    log.info("admin %s viewed the report of fight %s (owner %s)", admin.username, fight_id, report.owner)
+    return report

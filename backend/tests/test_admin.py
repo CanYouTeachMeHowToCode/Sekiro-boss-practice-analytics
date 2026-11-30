@@ -211,3 +211,77 @@ def test_an_admin_who_is_no_longer_one_loses_the_view(admin_client, seeded_sessi
     assert admin_client.get("/api/admin/recordings").status_code == 200
     set_admin(seeded_session, "chief", admin=False)
     assert admin_client.get("/api/admin/recordings").json() == NOT_FOUND
+
+
+# --- the companion app's fights (V4 M5) -----------------------------------------------------------------------------
+
+LOG = __import__("pathlib").Path(__file__).parent / "data" / "companion_phase3_lightning.csv.gz"
+GAME = "637aca527538c0ec6e1f136c8ed66046e95dfbdbb1f51926e134d9916398b856"
+
+
+def upload_fight(user_client, client_fight_id="fight-0001"):
+    """A fight sent by the companion app with a connection token of `user_client`'s user."""
+    token = user_client.post("/api/companion/tokens").json()["token"]
+    app_client = TestClient(app)
+    app_client.headers["Authorization"] = f"Bearer {token}"
+    resp = app_client.post("/api/companion/fights", content=LOG.read_bytes(),
+                           params={"client_fight_id": client_fight_id, "app_version": "0.1.0", "game_sha256": GAME})
+    assert resp.status_code == 201, resp.text
+    return resp.json()["id"]
+
+
+def test_admin_lists_every_users_fights_waiting_ones_first(admin_client, client, other_client, seeded_session):
+    from app.worker import jobs
+    from app.worker.analyzer import GameLogAnalyzer
+
+    first = upload_fight(client, "fight-first-01")
+    jobs.process_next_fight(seeded_session, GameLogAnalyzer())          # done
+    waiting = upload_fight(other_client, "fight-other-01")             # still queued
+    rows = admin_client.get("/api/admin/fights").json()
+    assert [(r["id"], r["owner"], r["status"]) for r in rows] == [(waiting, "other", "queued"), (first, "tester", "done")]
+    done = rows[1]
+    assert done["chain_mismatches"] == 0 and done["reversals"] == 3 and done["cut_plays"] == 4 and done["error"] is None
+    assert done["size_bytes"] == LOG.stat().st_size
+
+
+def test_admin_opens_any_users_fight_report(admin_client, client, seeded_session, caplog, monkeypatch):
+    from app.worker import jobs
+    from app.worker.analyzer import GameLogAnalyzer
+
+    monkeypatch.setattr(logging.getLogger("app.admin"), "disabled", False)
+    fight_id = upload_fight(client)
+    jobs.process_next_fight(seeded_session, GameLogAnalyzer())
+    with caplog.at_level(logging.INFO, logger="app.admin"):
+        report = admin_client.get(f"/api/admin/fights/{fight_id}").json()
+    assert report["owner"] == "tester" and report["chain_mismatches"] == 0
+    assert report == {**client.get(f"/api/fights/{fight_id}").json(), "owner": "tester", "error": None,
+                      "cut_plays": 4, "reversals": 3, "chain_mismatches": 0}
+    assert [r.getMessage() for r in caplog.records if r.name == "app.admin"] == [
+        f"admin chief viewed the report of fight {fight_id} (owner tester)"]
+
+
+def test_the_admin_fight_view_changes_nothing_and_shows_a_failure(admin_client, client, seeded_session):
+    fight_id = upload_fight(client)
+    for method in ("delete", "patch", "put", "post"):
+        assert getattr(admin_client, method)(f"/api/admin/fights/{fight_id}").status_code == 405
+    assert admin_client.get(f"/api/fights/{fight_id}").status_code == 404      # the owners' API: not the admin's fight
+    assert admin_client.delete(f"/api/fights/{fight_id}").status_code == 404
+    row = seeded_session.get(db.Fight, int(fight_id))
+    row.status, row.error = "failed", "ValueError: boom"
+    seeded_session.flush()
+    assert admin_client.get(f"/api/admin/fights/{fight_id}").json()["error"] == "ValueError: boom"
+    assert "error" not in client.get(f"/api/fights/{fight_id}").json()["fight"]
+
+
+@pytest.mark.parametrize("bad_id", ["999999", "abc", "-1"])
+def test_unknown_fights_are_not_found_for_the_admin(admin_client, bad_id):
+    assert admin_client.get(f"/api/admin/fights/{bad_id}").json() == NOT_FOUND
+
+
+def test_the_admin_fight_view_does_not_exist_for_anyone_else(client, anon_client, seeded_session):
+    fight_id = upload_fight(client)
+    logged_out = TestClient(app)
+    for who in (client, logged_out):
+        for path in ("/api/admin/fights", f"/api/admin/fights/{fight_id}"):
+            resp = who.get(path)
+            assert (resp.status_code, resp.json()) == (404, NOT_FOUND), (path, resp.text)

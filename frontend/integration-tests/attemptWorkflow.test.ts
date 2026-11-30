@@ -491,6 +491,23 @@ describe("frontend calling the real backend", () => {
       for (const [name, value] of firstUserCookies) cookieJar.set(name, value);
     }
 
+    // the admin view (made admin in the case above) shows it read-only, with its owner and the analysis's checks
+    const { login } = await import("../src/api/auth");
+    const { getAdminFightReport, listAdminFights } = await import("../src/api/admin");
+    cookieJar.clear();
+    try {
+      await login({ username: "integration_admin", password: "kusabimaru" });
+      expect((await listAdminFights()).find((f) => f.id === uploaded.id)).toMatchObject({
+        owner: "integration_wolf", status: "done", chain_mismatches: 0, error: null,
+      });
+      expect(await getAdminFightReport(uploaded.id)).toEqual({
+        ...report, owner: "integration_wolf", error: null, cut_plays: 4, reversals: 3, chain_mismatches: 0,
+      });
+    } finally {
+      cookieJar.clear();
+      for (const [name, value] of firstUserCookies) cookieJar.set(name, value);
+    }
+
     await revokeCompanionToken(created.id);
     expect((await upload(created.token)).status).toBe(401);
     await deleteFight(uploaded.id);

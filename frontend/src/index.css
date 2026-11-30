@@ -1074,3 +1074,11 @@ a:hover {
   font-size: 0.8rem;
   color: var(--color-failed);
 }
+
+.admin-fights {
+  margin-top: 2rem;
+}
+
+.admin-check-warn {
+  color: var(--color-failed);
+}

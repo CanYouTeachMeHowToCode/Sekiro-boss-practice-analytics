@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { getAdminFightReport } from "../api/admin";
 import { getBossById } from "../api/bosses";
 import { ApiError } from "../api/client";
 import { deleteFight, getFightReport } from "../api/companion";
@@ -7,8 +8,8 @@ import { useAuth } from "../auth/authContext";
 import LoginPrompt from "../components/LoginPrompt";
 import { formatPhase, useLanguage } from "../i18n/language";
 import type { Language, MessageKey, Translate } from "../i18n/language";
-import type { Boss, Fight, FightFailure, FightOccurrence, FightReport } from "../types";
-import { fightName, fightRejectReason, isFightPending } from "../utils/fights";
+import type { AdminFightReport, Boss, Fight, FightFailure, FightOccurrence, FightReport } from "../types";
+import { fightChecks, fightName, fightRejectReason, isFightPending } from "../utils/fights";
 import { getMoveName } from "../utils/moves";
 import { REPORT_POLL_MS, alternatives, formatClock, formatDuration, formatUploadTime } from "../utils/recordings";
 
@@ -165,26 +166,30 @@ function Report({ report, boss }: { report: FightReport; boss: Boss | null }) {
   );
 }
 
-/** One fight the companion app sent: where it is in the analysis, and once analysed, its report. */
-export default function FightReportPage() {
+/** One fight the companion app sent: where it is in the analysis, and once analysed, its report. With `admin`, the
+ * read-only admin view of any user's fight: its owner and the analysis's checks, no delete, a link back to the admin
+ * page, and a page that does not exist for anyone but an admin. */
+export default function FightReportPage({ admin = false }: { admin?: boolean }) {
   const { fightId } = useParams<{ fightId: string }>();
   const { status: authStatus, user } = useAuth();
   const { language, t } = useLanguage();
   const navigate = useNavigate();
-  const [report, setReport] = useState<FightReport | null>(null);
+  const [report, setReport] = useState<FightReport | AdminFightReport | null>(null);
   const [boss, setBoss] = useState<Boss | null>(null);
   const [state, setState] = useState<LoadState>("loading");
   const [deleteFailed, setDeleteFailed] = useState(false);
   const bossId = report?.fight.boss_id;
+  const allowed = admin ? user?.is_admin === true : user !== null;
 
   useEffect(() => {
-    if (!user || !fightId) return;
+    if (!allowed || !fightId) return;
     let cancelled = false;
     let timer: number | undefined;
     let loaded = false;
     setState("loading");
+    const fetchReport = admin ? getAdminFightReport : getFightReport;
     const load = () => {
-      getFightReport(fightId)
+      fetchReport(fightId)
         .then((data) => {
           if (cancelled) return;
           loaded = true;
@@ -204,7 +209,7 @@ export default function FightReportPage() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [user, fightId]);
+  }, [allowed, admin, fightId]);
 
   // the boss's moveset names the moves; without it the report still shows, with the moves' ids
   useEffect(() => {
@@ -231,6 +236,14 @@ export default function FightReportPage() {
     }
   }
 
+  if (authStatus !== "loading" && admin && !allowed) {
+    return (
+      <main className="page">
+        <p role="alert">{t("admin.notFound")}</p>
+      </main>
+    );
+  }
+
   if (authStatus === "loading" || (user && state === "loading")) {
     return (
       <main className="page">
@@ -247,11 +260,13 @@ export default function FightReportPage() {
     );
   }
 
+  const back = admin ? { to: "/admin", label: t("admin.back") } : { to: "/recordings", label: t("report.back") };
+
   if (state === "not-found" || state === "error" || !report) {
     return (
       <main className="page">
-        <Link to="/recordings" className="back-link">
-          {t("report.back")}
+        <Link to={back.to} className="back-link">
+          {back.label}
         </Link>
         <p role="alert">{state === "not-found" ? t("fight.notFound") : t("fight.loadError")}</p>
       </main>
@@ -259,13 +274,32 @@ export default function FightReportPage() {
   }
 
   const { fight } = report;
+  const adminReport = "owner" in report ? report : null;
   return (
     <main className="page">
-      <Link to="/recordings" className="back-link">
-        {t("report.back")}
+      <Link to={back.to} className="back-link">
+        {back.label}
       </Link>
       <h1 className="recording-title">{fightName(fight, language, t)}</h1>
       <dl className="comparison recording-details">
+        {adminReport && (
+          <>
+            <dt>{t("admin.owner")}</dt>
+            <dd>{adminReport.owner}</dd>
+            {adminReport.chain_mismatches !== null && (
+              <>
+                <dt>{t("admin.fight.checks")}</dt>
+                <dd>{fightChecks(adminReport, t)}</dd>
+              </>
+            )}
+            {adminReport.error && (
+              <>
+                <dt>{t("admin.fight.error")}</dt>
+                <dd>{adminReport.error}</dd>
+              </>
+            )}
+          </>
+        )}
         {fight.started_at && (
           <>
             <dt>{t("fight.started")}</dt>
@@ -294,12 +328,16 @@ export default function FightReportPage() {
       {fight.from_log_start && fight.status === "done" && <p className="notice">{t("fight.fromLogStart")}</p>}
       {fight.status === "done" && <Report report={report} boss={boss} />}
 
-      {deleteFailed && <p role="alert">{t("fight.deleteError")}</p>}
-      <div className="form-actions">
-        <button type="button" className="btn" onClick={() => handleDelete(fight)}>
-          {t("recordings.delete")}
-        </button>
-      </div>
+      {!admin && (
+        <>
+          {deleteFailed && <p role="alert">{t("fight.deleteError")}</p>}
+          <div className="form-actions">
+            <button type="button" className="btn" onClick={() => handleDelete(fight)}>
+              {t("recordings.delete")}
+            </button>
+          </div>
+        </>
+      )}
     </main>
   );
 }

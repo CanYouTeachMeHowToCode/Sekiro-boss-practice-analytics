@@ -2,12 +2,14 @@ import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import FightReportPage from "./FightReportPage";
+import * as adminApi from "../api/admin";
 import * as bossesApi from "../api/bosses";
 import { ApiError } from "../api/client";
 import * as companionApi from "../api/companion";
 import { makeFightReport } from "../api/testFights";
 import { genichiro } from "../api/testRecordings";
-import { withAuth } from "../auth/testAuth";
+import { testUser, withAuth } from "../auth/testAuth";
+import type { AuthState } from "../auth/authContext";
 import { withLanguage } from "../i18n/testLanguage";
 import type { Language } from "../i18n/language";
 import { REPORT_POLL_MS } from "../utils/recordings";
@@ -16,6 +18,11 @@ vi.mock("../api/companion", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/companion")>()),
   getFightReport: vi.fn(),
   deleteFight: vi.fn(),
+}));
+
+vi.mock("../api/admin", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api/admin")>()),
+  getAdminFightReport: vi.fn(),
 }));
 
 vi.mock("../api/bosses", async (importOriginal) => ({
@@ -34,6 +41,22 @@ function renderReport(language: Language = "en") {
         </MemoryRouter>,
         language
       )
+    )
+  );
+}
+
+function renderAdminReport(auth: Partial<AuthState> = { user: { ...testUser, username: "chief", is_admin: true } }) {
+  return render(
+    withAuth(
+      withLanguage(
+        <MemoryRouter initialEntries={["/admin/fights/3"]}>
+          <Routes>
+            <Route path="/admin/fights/:fightId" element={<FightReportPage admin />} />
+          </Routes>
+        </MemoryRouter>,
+        "en"
+      ),
+      auth
     )
   );
 }
@@ -121,5 +144,27 @@ describe("FightReportPage", () => {
     renderReport();
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Fight not found.");
+  });
+
+  it("shows any user's fight to an admin, read-only, with its owner and the analysis's checks", async () => {
+    vi.mocked(adminApi.getAdminFightReport).mockResolvedValue({
+      ...makeFightReport(), owner: "tester_a", error: null, cut_plays: 4, reversals: 3, chain_mismatches: 0,
+    });
+
+    renderAdminReport();
+
+    expect(await screen.findByText("tester_a")).toBeInTheDocument();
+    expect(screen.getByText("0 mismatches · 4 cut · 3 reversals")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "← All recordings" })).toHaveAttribute("href", "/admin");
+    expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+    expect(adminApi.getAdminFightReport).toHaveBeenCalledWith("3");
+    expect(companionApi.getFightReport).not.toHaveBeenCalled();
+  });
+
+  it("is a page that does not exist for anyone but an admin", async () => {
+    renderAdminReport({ user: testUser });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Page not found.");
+    expect(adminApi.getAdminFightReport).not.toHaveBeenCalled();
   });
 });

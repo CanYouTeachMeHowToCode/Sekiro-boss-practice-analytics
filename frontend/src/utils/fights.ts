@@ -30,3 +30,12 @@ export function fightRejectReason(code: string | null, t: Translate): string {
   const key = `fightReject.${code}`;
   return t(key in messages.en ? (key as MessageKey) : "fightReject.unknown");
 }
+
+/** The analysis's own checks of a fight, once analysed, for the admin view: "0 mismatches · 4 cut · 3 reversals". */
+export function fightChecks(
+  f: { chain_mismatches: number | null; cut_plays: number | null; reversals: number | null },
+  t: Translate
+): string {
+  if (f.chain_mismatches === null) return "";
+  return t("admin.checks", { mismatches: f.chain_mismatches, cut: f.cut_plays ?? 0, reversals: f.reversals ?? 0 });
+}

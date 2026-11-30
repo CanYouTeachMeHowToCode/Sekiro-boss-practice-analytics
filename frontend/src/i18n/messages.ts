@@ -325,6 +325,16 @@ const en = {
   "fight.noFailures": "No failures in this fight.",
   "fight.deleteConfirm": "Delete this fight and its report? This cannot be undone.",
   "fight.deleteError": "Failed to delete the fight.",
+  "admin.fights.heading": "Fights from the Companion App",
+  "admin.fights.intro": "Every user's fights sent by the companion app, read-only. The checks are the analysis's own: chain-check mismatches (should be 0; more is a sign something was misread), plays cut before they could hit, and lightning reversals that cost HP.",
+  "admin.fights.empty": "No fights yet.",
+  "admin.fights.loadError": "Failed to load the fights.",
+  "admin.col.fight": "Fight",
+  "admin.col.result": "Result",
+  "admin.col.checks": "Checks",
+  "admin.checks": "{mismatches} mismatches · {cut} cut · {reversals} reversals",
+  "admin.fight.checks": "Analysis checks",
+  "admin.fight.error": "Worker error",
 };
 
 export type MessageKey = keyof typeof en;
@@ -651,6 +661,16 @@ const zh: Record<MessageKey, string> = {
   "fight.noFailures": "这一场没有失败。",
   "fight.deleteConfirm": "删除这一场和它的报告？删除后无法恢复。",
   "fight.deleteError": "删除这一场失败。",
+  "admin.fights.heading": "辅助程序的战斗",
+  "admin.fights.intro": "所有用户用辅助程序传来的战斗，只能查看。核对是分析自己的：链核对对不上的次数（应该是 0，多了说明可能读错了）、攻击判定前被打断的出招、扣了血的雷反。",
+  "admin.fights.empty": "还没有战斗。",
+  "admin.fights.loadError": "加载战斗失败。",
+  "admin.col.fight": "战斗",
+  "admin.col.result": "结果",
+  "admin.col.checks": "核对",
+  "admin.checks": "对不上 {mismatches} · 打断 {cut} · 雷反 {reversals}",
+  "admin.fight.checks": "分析核对",
+  "admin.fight.error": "worker 错误",
 };
 
 export type Language = "en" | "zh";

@@ -1,25 +1,32 @@
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AdminPage from "./AdminPage";
 import * as adminApi from "../api/admin";
+import { makeFight } from "../api/testFights";
 import { makeRecording } from "../api/testRecordings";
 import { testUser, withAuth } from "../auth/testAuth";
 import type { AuthState } from "../auth/authContext";
 import { withLanguage } from "../i18n/testLanguage";
 import type { Language } from "../i18n/language";
-import type { AdminRecording } from "../types";
+import type { AdminFight, AdminRecording } from "../types";
 import { LIST_POLL_MS } from "../utils/recordings";
 
 vi.mock("../api/admin", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/admin")>()),
   listAdminRecordings: vi.fn(),
+  listAdminFights: vi.fn(),
 }));
 
 const admin = { ...testUser, username: "chief", is_admin: true };
 
 function adminRecording(overrides: Partial<AdminRecording> = {}): AdminRecording {
   return { ...makeRecording(), owner: "tester_a", error: null, fps: 59.94, ...overrides };
+}
+
+function adminFight(overrides: Partial<AdminFight> = {}): AdminFight {
+  return { ...makeFight(), owner: "tester_a", error: null, size_bytes: 900_000, cut_plays: 4, reversals: 3,
+           chain_mismatches: 0, ...overrides };
 }
 
 function renderAdmin(language: Language = "en", auth: Partial<AuthState> = { user: admin }) {
@@ -37,6 +44,10 @@ function renderAdmin(language: Language = "en", auth: Partial<AuthState> = { use
 }
 
 describe("AdminPage", () => {
+  beforeEach(() => {
+    vi.mocked(adminApi.listAdminFights).mockResolvedValue([]);
+  });
+
   afterEach(() => {
     vi.useRealTimers();
     // unmount first: a pending effect that calls a mocked API must run before the mocks are restored
@@ -100,5 +111,30 @@ describe("AdminPage", () => {
     renderAdmin();
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Failed to load the recordings.");
+  });
+
+  it("lists every user's fights from the companion app with the analysis's checks", async () => {
+    vi.mocked(adminApi.listAdminRecordings).mockResolvedValue([]);
+    vi.mocked(adminApi.listAdminFights).mockResolvedValue([
+      adminFight({ id: "5", status: "queued", owner: "wolf", duration_s: null, won: null, phase_reached: null,
+                   chain_mismatches: null, cut_plays: null, reversals: null }),
+      adminFight({ id: "4", status: "failed", error: "ValueError: the log holds 2 fights, not one" }),
+      adminFight({ id: "3", chain_mismatches: 2 }),
+    ]);
+
+    renderAdmin();
+
+    expect(await screen.findByRole("heading", { name: "Fights from the Companion App" })).toBeInTheDocument();
+    const rows = within(screen.getByRole("table")).getAllByRole("row").slice(1);
+    expect(rows.map((row) => within(row).getByRole("link").getAttribute("href"))).toEqual([
+      "/admin/fights/5",
+      "/admin/fights/4",
+      "/admin/fights/3",
+    ]);
+    expect(within(rows[0]).getByText("wolf")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("Waiting to be analysed")).toBeInTheDocument();
+    expect(within(rows[1]).getByText("ValueError: the log holds 2 fights, not one")).toBeInTheDocument();
+    expect(within(rows[2]).getByText("2 mismatches · 4 cut · 3 reversals")).toHaveClass("admin-check-warn");
+    expect(within(rows[2]).getByText("3:57 · defeated him")).toBeInTheDocument();
   });
 });

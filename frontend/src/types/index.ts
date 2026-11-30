@@ -329,3 +329,22 @@ export interface FightReport {
   uncertain_occurrences: number;
   uncertain_failures: number;
 }
+
+/** The analysis's own checks of a fight, for the admin view: plays cut before their damage window, lightning reversals
+ * that cost HP (not failures), and chain-check mismatches (a sign something was misread). */
+interface FightChecks {
+  error: string | null;
+  cut_plays: number | null;
+  reversals: number | null;
+  chain_mismatches: number | null;
+}
+
+/** A fight in the read-only admin view: whose it is and the analysis's checks. */
+export interface AdminFight extends Fight, FightChecks {
+  owner: string;
+  size_bytes: number;
+}
+
+export interface AdminFightReport extends FightReport, FightChecks {
+  owner: string;
+}
