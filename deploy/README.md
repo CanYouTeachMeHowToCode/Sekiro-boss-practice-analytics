@@ -7,7 +7,7 @@ shared password for the whole site, so only invited testers reach the app. Nothi
 | File | Use |
 |---|---|
 | `compose.server.yml` | the server's additions to `docker-compose.yml` |
-| `Caddyfile` | HTTPS, the shared password, the proxy to the frontend |
+| `Caddyfile` | HTTPS, the shared password (not for the companion app's endpoints), the proxy to the frontend |
 | `env.server.example` | the shape of the server's `.env` (`setup.sh` writes the real one) |
 | `setup.sh` | once, on a fresh Ubuntu 24.04 server: Docker, the repository, `.env`, the daily backup |
 | `deploy.sh` | every update: pull, build, restart, check |
@@ -80,6 +80,16 @@ It pulls the branch and rebuilds what changed: 2–3 minutes for code, 5–10 fo
 10–30 seconds of downtime. It refuses while recordings wait or are being analysed (`--force` overrides). After a new
 version of the analysis data, upload the folder again and run `docker compose restart worker` in `/srv/sekiro/app`.
 
+## The companion app
+
+The app's endpoints (`/api/companion/*`) skip the shared password in the `Caddyfile`: the app cannot send it, and they
+have their own protection (uploading needs the app's token; creating or revoking a token needs a logged-in session).
+
+The Companion App page's download button points to `COMPANION_DOWNLOAD_URL` in the server's `.env`, the exe of a
+GitHub release (`companion/app/README.md`, Releasing). After changing it or `COMPANION_MIN_VERSION`, run
+`docker compose up -d backend` in `/srv/sekiro/app`. Before sending the app to testers, check by hand: download it from
+the site, connect it with a code from the Companion App page, play a fight, and see its report and the summary.
+
 ## Backups
 
 `backup.sh` dumps the database every day at 08:15 UTC into `/srv/sekiro/backups` and keeps 7 dumps. Videos and clips
@@ -91,7 +101,8 @@ gunzip -c /srv/sekiro/backups/sekiro-<date>.sql.gz | docker compose exec -T post
 
 ## End of the test
 
-Testers' recordings are all deleted when the test ends (`plan_m4.md`). If the server is not kept:
+Testers' recordings, the companion app's fight logs and every report are deleted when the test ends
+(`plan_m4.md`). If the server is not kept:
 
 ```bash
 gcloud compute instances delete sekiro-test --zone=$ZONE

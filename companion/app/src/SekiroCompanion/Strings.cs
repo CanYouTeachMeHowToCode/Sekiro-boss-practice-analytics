@@ -43,8 +43,8 @@ internal static class Strings
     public static string NotConnected => T("not connected", "没有连接");
     public static string Connect => T("Connect", "连接");
     public static string Disconnect => T("Disconnect", "断开");
-    public static string CodePrompt => T("Connection code from the site's account page:", "网站账号页上的连接码：");
-    public static string BadCode => T("That is not a connection code. Copy it again from the account page.", "这不是连接码。请从账号页重新复制。");
+    public static string CodePrompt => T("Connection code from the site's Companion App page:", "网站「辅助程序」页上的连接码：");
+    public static string BadCode => T("That is not a connection code. Copy it again from the site's Companion App page.", "这不是连接码。请从网站「辅助程序」页重新复制。");
     public static string SiteUnreachable => T("Could not reach the site. Check the code and your connection.", "连不上网站。请检查连接码和网络。");
     public static string TooOld(string min) => T($"This app is too old; the site needs version {min} or newer. Download the new one from the site.", $"这个版本太旧了，网站需要 {min} 或更新的版本。请到网站下载新版。");
 
