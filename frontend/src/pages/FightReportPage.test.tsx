@@ -250,7 +250,7 @@ describe("FightReportPage", () => {
     expect(screen.getAllByText(/^Counter:/)).toHaveLength(1);       // Floating Passage has none in this moveset
   });
 
-  it("charts the deaths by move, and every failure on request", async () => {
+  it("charts every failure by move, and one kind on request", async () => {
     const user = userEvent.setup();
     vi.mocked(companionApi.getFightReport).mockResolvedValue(makeFightReport());
 
@@ -262,16 +262,18 @@ describe("FightReportPage", () => {
       within(chart)
         .getAllByRole("listitem")
         .map((li) => `${li.querySelector(".bar-name")!.textContent} ${li.querySelector(".bar-value")!.textContent}`);
-    expect(within(chart).getByRole("radio", { name: "Deaths" })).toHaveAttribute("aria-checked", "true");
-    expect(bars()).toEqual(["Hawk Shot 1 · 100%"]);
-
-    await user.click(within(chart).getByRole("radio", { name: "All failures" }));
+    expect(within(chart).getAllByRole("radio").map((r) => r.textContent)).toEqual([
+      "All failures", "Deaths", "Posture Breaks", "Hits",
+    ]);
+    expect(within(chart).getByRole("radio", { name: "All failures" })).toHaveAttribute("aria-checked", "true");
     expect(bars()).toEqual(["Hawk Shot 1 · 50%", "Floating Passage 1 · 50%"]);
     expect(within(chart).getByText("All failures: 2 in all, most first. Every number is in the table of every move.")).toBeInTheDocument();
     expect(within(chart).getAllByRole("listitem")[0]).toHaveAccessibleName(
       "Hawk Shot: All failures 1 · 50%. Came: 1 · Hit you: 1"
     );
 
+    await user.click(within(chart).getByRole("radio", { name: "Deaths" }));
+    expect(bars()).toEqual(["Hawk Shot 1 · 100%"]);
     await user.click(within(chart).getByRole("radio", { name: "Posture Breaks" }));
     expect(within(chart).getByText("Posture Breaks: none.")).toBeInTheDocument();
   });
