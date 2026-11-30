@@ -421,7 +421,8 @@ describe("frontend calling the real backend", () => {
 
   it("connects the companion app, takes a fight from it by token, and shows the analysed report", async () => {
     const { register } = await import("../src/api/auth");
-    const { createCompanionToken, deleteFight, getFightReport, listCompanionTokens, listFights, revokeCompanionToken } =
+    const { createCompanionToken, deleteFight, getFightReport, getFightSummary, listCompanionTokens, listFights,
+            revokeCompanionToken } =
       await import("../src/api/companion");
 
     const created = await createCompanionToken();
@@ -479,12 +480,18 @@ describe("frontend calling the real backend", () => {
     ]);
     expect(report.occurrences).toHaveLength(13);
     expect(report.by_move.find((m) => m.move_id === "lightning-of-tomoe-smash")).toMatchObject({ hit: 1, damage: 1 });
+    // the summary of all fights counts this one fight as its report does
+    const [summary] = await getFightSummary();
+    expect(summary).toMatchObject({ boss_id: "genichiro-ashina", fights: 1, won: 0,
+                                    uncertain_occurrences: report.uncertain_occurrences });
+    expect(summary.by_move).toEqual(report.by_move);
 
     const firstUserCookies = new Map(cookieJar);
     cookieJar.clear();
     try {
       await register({ username: "integration_genichiro", password: "kusabimaru" });
       expect(await listFights()).toEqual([]);
+      expect(await getFightSummary()).toEqual([]);
       await expect(getFightReport(uploaded.id)).rejects.toMatchObject({ status: 404 });
     } finally {
       cookieJar.clear();

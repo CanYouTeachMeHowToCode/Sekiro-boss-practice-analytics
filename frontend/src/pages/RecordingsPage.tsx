@@ -100,6 +100,11 @@ export default function RecordingsPage() {
             <Link to="/companion" className="btn">
               {t("recordings.companionLink")}
             </Link>
+            {items?.some((item) => item.kind === "fight" && item.fight.status === "done") && (
+              <Link to="/fights/summary" className="btn">
+                {t("fight.summaryLink")}
+              </Link>
+            )}
           </div>
           {deleteFailed && <p role="alert">{t("recordings.deleteError")}</p>}
           {loadFailed ? (

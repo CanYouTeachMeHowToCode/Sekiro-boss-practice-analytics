@@ -1,6 +1,6 @@
 import { UNAUTHORIZED_EVENT, apiRequest, getBaseUrl } from "./client";
 import { UploadError } from "./recordings";
-import type { CompanionToken, CompanionVersion, Fight, FightReport, NewCompanionToken } from "../types";
+import type { CompanionToken, CompanionVersion, Fight, FightReport, FightSummary, NewCompanionToken } from "../types";
 
 /** The oldest app version the site accepts, and where to download the app. */
 export function getCompanionVersion(): Promise<CompanionVersion> {
@@ -27,6 +27,11 @@ export function connectionCode(token: string, origin: string = window.location.o
 
 export function listFights(): Promise<Fight[]> {
   return apiRequest<Fight[]>("/fights");
+}
+
+/** All of the user's analysed fights added up, one entry per boss. */
+export function getFightSummary(): Promise<FightSummary[]> {
+  return apiRequest<FightSummary[]>("/fights/summary");
 }
 
 export function getFightReport(fightId: string): Promise<FightReport> {

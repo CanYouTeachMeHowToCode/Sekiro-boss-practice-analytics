@@ -339,6 +339,25 @@ export interface FightReport {
   uncertain_failures: number;
 }
 
+export interface FailureTypeCounts {
+  damage: number;
+  posture_break: number;
+  death: number;
+}
+
+/** All of the user's analysed fights against one boss, added up the way a fight report counts one fight. */
+export interface FightSummary {
+  boss_id: string;
+  fights: number;
+  won: number;
+  first_at: string | null;
+  last_at: string | null;
+  by_move: MoveCount[];
+  uncertain_occurrences: number;
+  // failures whose move is not certain, by kind
+  uncertain_failures: FailureTypeCounts;
+}
+
 /** The analysis's own checks of a fight, for the admin view: plays cut before their damage window, lightning reversals
  * that cost HP (not failures), and chain-check mismatches (a sign something was misread). */
 interface FightChecks {

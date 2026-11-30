@@ -113,6 +113,28 @@ class FightReport(BaseModel):
     uncertain_failures: int
 
 
+class FailureTypeCounts(BaseModel):
+    damage: int
+    posture_break: int
+    death: int
+
+
+class FightSummary(BaseModel):
+    """All of a user's analysed fights against one boss, added up the way a fight report counts one fight (owner,
+    2026-11-30: which moves kill the player most, across fights)."""
+
+    boss_id: str
+    fights: int
+    won: int
+    # when the first and the last of these fights started (the upload time when the app did not say)
+    first_at: datetime | None
+    last_at: datetime | None
+    by_move: list[MoveCount]
+    uncertain_occurrences: int
+    # failures whose move is not certain, by kind
+    uncertain_failures: FailureTypeCounts
+
+
 class UploadedFight(BaseModel):
     """What the app gets back for an upload."""
 

@@ -1,6 +1,6 @@
-import { moveName } from "../i18n/content";
+import { moveName, moveText } from "../i18n/content";
 import type { Language, Translate } from "../i18n/language";
-import type { Attempt, Boss } from "../types";
+import type { Attempt, Boss, BossMove } from "../types";
 
 export function getMoveName(boss: Boss, moveId: string | null, language: Language = "en"): string | null {
   if (!moveId) return null;
@@ -27,4 +27,23 @@ export function moveAnchor(moveId: string): string {
 /** Where a move is explained: the boss page's moveset, scrolled to the move. */
 export function moveLink(bossId: string, moveId: string): string {
   return `/bosses/${encodeURIComponent(bossId)}#${moveAnchor(moveId)}`;
+}
+
+function findMove(boss: Boss | null, moveId: string): BossMove | null {
+  for (const phase of boss?.phases ?? []) {
+    const move = phase.moves.find((m) => m.id === moveId);
+    if (move) return move;
+  }
+  return null;
+}
+
+/** A move's name in the language, or its id while the boss is not loaded. */
+export function moveLabel(boss: Boss | null, moveId: string, language: Language): string {
+  return (boss && getMoveName(boss, moveId, language)) ?? moveId;
+}
+
+/** How to deal with a move, as the boss's moveset says it (owner-reviewed content); null when the moveset has none. */
+export function moveCounter(boss: Boss | null, moveId: string, language: Language): string | null {
+  const move = findMove(boss, moveId);
+  return move ? moveText(move, "counter", language) : null;
 }

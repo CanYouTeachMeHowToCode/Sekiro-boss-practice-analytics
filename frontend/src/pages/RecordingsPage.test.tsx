@@ -138,6 +138,7 @@ describe("RecordingsPage", () => {
     expect(within(items[2]).getByText("Companion app · 3:57 · reached phase 2")).toBeInTheDocument();
     expect(within(items[2]).getByText("Not analysed")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Or record with the companion app" })).toHaveAttribute("href", "/companion");
+    expect(screen.getByRole("link", { name: "All Your Fights Together" })).toHaveAttribute("href", "/fights/summary");
   });
 
   it("checks again while a fight is being analysed and deletes a fight after confirmation", async () => {

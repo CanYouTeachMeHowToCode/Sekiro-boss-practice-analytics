@@ -455,3 +455,59 @@ def test_recordings_wait_without_an_aligner(client, seeded_session):
     attach(client, fight_id)
     assert jobs.run_once(seeded_session, None, GameLogAnalyzer(), None) is False
     assert seeded_session.get(db.Fight, int(fight_id)).video_status == "uploaded"
+
+
+# --- the summary of all fights (owner, 2026-11-30) ------------------------------------------------------------------
+
+COUNTS = ("came", "hit", "damage", "posture_break", "death")
+
+
+def test_moves_are_counted_only_when_certain():
+    by_move, uncertain_occurrences, uncertain_failures = companion_service.count_moves(
+        [("a", True), ("a", False), (None, True)],
+        [("a", True, "death"), ("a", False, "damage"), (None, False, "posture_break")])
+    assert [(m.move_id, m.came, m.hit, m.damage, m.posture_break, m.death) for m in by_move] == [("a", 2, 1, 0, 0, 1)]
+    assert uncertain_occurrences == 1
+    assert uncertain_failures.model_dump() == {"damage": 1, "posture_break": 1, "death": 0}
+
+
+def test_the_summary_adds_up_the_users_analysed_fights(client, other_client, seeded_session):
+    mine = app_client(new_token(client))
+    ids = [upload(mine, client_fight_id=f"fight-000{n}", started_at=f"2026-11-30T0{n}:00:00Z").json()["id"]
+           for n in (1, 2)]
+    upload(app_client(new_token(other_client)), client_fight_id="fight-other-01")
+    upload(mine, client_fight_id="fight-0003")  # left waiting: not in the summary
+    for _ in range(3):
+        jobs.process_next_fight(seeded_session, GameLogAnalyzer())
+
+    [summary] = client.get("/api/fights/summary").json()
+    assert summary["boss_id"] == "genichiro-ashina" and summary["fights"] == 2 and summary["won"] == 0
+    assert summary["first_at"].startswith("2026-11-30T01:00") and summary["last_at"].startswith("2026-11-30T02:00")
+
+    # the same numbers as the two reports added together
+    reports = [client.get(f"/api/fights/{i}").json() for i in ids]
+    expected: dict[str, dict[str, int]] = {}
+    for report in reports:
+        for m in report["by_move"]:
+            row = expected.setdefault(m["move_id"], dict.fromkeys(COUNTS, 0))
+            for key in COUNTS:
+                row[key] += m[key]
+    assert {m["move_id"]: {key: m[key] for key in COUNTS} for m in summary["by_move"]} == expected
+    assert summary["uncertain_occurrences"] == sum(r["uncertain_occurrences"] for r in reports)
+    assert sum(summary["uncertain_failures"].values()) == sum(r["uncertain_failures"] for r in reports)
+    by_move = {m["move_id"]: m for m in summary["by_move"]}
+    assert by_move["slash-combo"]["death"] == 2 and by_move["lightning-of-tomoe-smash"]["damage"] == 2
+
+    # the other user sees only their own fight
+    [theirs] = other_client.get("/api/fights/summary").json()
+    assert theirs["fights"] == 1
+
+
+def test_the_summary_is_empty_without_analysed_fights(client):
+    upload(app_client(new_token(client)))
+    assert client.get("/api/fights/summary").json() == []
+
+
+def test_the_summary_needs_the_users_session(client):
+    assert app_client(None).get("/api/fights/summary").status_code == 401       # no session
+    assert app_client(new_token(client)).get("/api/fights/summary").status_code == 401
