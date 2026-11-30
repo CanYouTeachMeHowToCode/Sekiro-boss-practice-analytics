@@ -28,6 +28,24 @@ git pull --ff-only
 docker compose up -d --build --remove-orphans
 docker image prune -f >/dev/null
 
+# Caddy reads deploy/Caddyfile through a single-file mount: on Linux, once git pull replaces the file, the running
+# container keeps the old one, and compose does not recreate Caddy for it (2026-11-30: the companion app's endpoints stayed behind the
+# password). So compare the file Caddy is running with the repository's, whoever pulled (also a pull by hand before
+# this script, or an earlier deploy that stopped) and when Caddy is not running (no hash). When they differ, check the
+# new file in a fresh container first, since a broken one would take the site down, then recreate Caddy; its
+# certificate stays in its volume. No docker command here reads stdin, so the script also runs from `ssh ... bash -s`.
+running=$(docker compose exec -T caddy sha256sum /etc/caddy/Caddyfile </dev/null 2>/dev/null | cut -d' ' -f1 || true)
+if [ "$running" != "$(sha256sum deploy/Caddyfile | cut -d' ' -f1)" ]; then
+    validate="caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile"
+    if ! out=$(docker compose run -T --rm --no-deps caddy $validate </dev/null 2>&1); then
+        echo "$out"
+        echo "the new deploy/Caddyfile is not valid: Caddy keeps running the old one"
+        exit 1
+    fi
+    docker compose up -d --force-recreate --no-deps caddy </dev/null
+    echo "caddy: recreated with the new Caddyfile"
+fi
+
 # the backend applies the migrations on start
 for i in $(seq 90); do
     if docker compose exec -T backend python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')" 2>/dev/null; then
@@ -57,4 +75,6 @@ echo "${line:-the worker has not logged its pipeline within a minute: docker com
 site=$(grep '^SITE_ADDRESS=' .env | cut -d= -f2)
 code=$(curl -s -o /dev/null -w '%{http_code}' "https://$site/" || true)
 echo "https://$site/: $code (401 expected without the shared password)"
+code=$(curl -s -o /dev/null -w '%{http_code}' "https://$site/api/companion/version" || true)
+echo "https://$site/api/companion/version: $code (200 expected: the companion app's endpoints skip the password)"
 git log --oneline -1
