@@ -66,6 +66,37 @@ class PipelineAnalyzer:
                              candidates=f.candidates, events=f.events) for f in found]
 
 
+class LogAnalyzer(Protocol):
+    """The analysis of the companion app's fight logs (sekiro_analysis.gamelog, V4 M5): no data folder, no video."""
+
+    version: str
+
+    def analyze(self, log: Path) -> list:
+        """The castle Genichiro fights in the log (gamelog.fights.Fight), in order."""
+        ...
+
+
+class GameLogAnalyzer:
+    def __init__(self):
+        from sekiro_analysis import gamelog
+        from sekiro_analysis.gamelog import fights
+
+        self._fights = fights
+        self.version = gamelog.VERSION
+
+    def analyze(self, log: Path) -> list:
+        return self._fights.analyze(log)
+
+
+def load_log_analyzer() -> LogAnalyzer | None:
+    """The installed log analysis, or None (and why, in the log) when the analysis package is not installed."""
+    try:
+        return GameLogAnalyzer()
+    except ImportError as exc:
+        log.warning("the analysis package's gamelog is not installed (%s): fight logs wait", exc)
+        return None
+
+
 def load_analyzer() -> Analyzer | None:
     """The installed pipeline, or None (and why, in the log) while the package or its data folder is missing or the
     decoding is not the research's."""

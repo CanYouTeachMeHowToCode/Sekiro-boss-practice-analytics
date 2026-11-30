@@ -1,0 +1,115 @@
+"""The companion app's connection tokens and the fights it uploads (V4 M5, companion/plan.md)."""
+
+from datetime import datetime
+from enum import Enum
+
+from pydantic import BaseModel
+
+from app.models.recording import FailureEvent, FailureType, MoveCandidate
+
+
+class CompanionToken(BaseModel):
+    """A connection token as the account page lists it: never the token itself."""
+
+    id: str
+    created_at: datetime
+    last_used_at: datetime | None = None
+    revoked: bool
+
+
+class NewCompanionToken(CompanionToken):
+    """A token just created: the only time the token itself is shown."""
+
+    token: str
+
+
+class CompanionVersion(BaseModel):
+    """What the app asks when it starts: the oldest version the site accepts, and where to get the current one."""
+
+    min_version: str
+    download_url: str | None = None
+
+
+class FightStatus(str, Enum):
+    QUEUED = "queued"
+    PROCESSING = "processing"
+    REJECTED = "rejected"
+    DONE = "done"
+    FAILED = "failed"
+
+
+class Fight(BaseModel):
+    id: str
+    boss_id: str
+    status: FightStatus
+    # why it was rejected, as a code the frontend translates
+    reject_code: str | None = None
+    # when the fight started, by the player's clock
+    started_at: datetime | None = None
+    duration_s: float | None = None
+    won: bool | None = None
+    phase_reached: int | None = None
+    # the app was started after the fight had begun, so its start is missing from the report
+    from_log_start: bool | None = None
+    app_version: str
+    game_version: str
+    analysis_version: str | None = None
+    created_at: datetime
+    processed_at: datetime | None = None
+
+
+class FightFailure(BaseModel):
+    id: str
+    time_s: float
+    type: FailureType
+    phase: int
+    # the move is given only when the analysis is sure of it; otherwise the candidates say what it might be
+    sure: bool
+    move_id: str | None = None
+    candidates: list[MoveCandidate] = []
+    events: list[FailureEvent] = []
+
+
+class FightOccurrence(BaseModel):
+    """One time a move came: it reached its damage window. move_id when the move is certain, else candidates."""
+
+    id: str
+    start_s: float
+    end_s: float
+    first_damage_s: float
+    phase: int
+    move_id: str | None = None
+    candidates: list[str] = []
+    hit: bool
+
+
+class MoveCount(BaseModel):
+    """How often a move came in the fight and how often it hit the player, from the occurrences whose move is certain,
+    and the failures it caused. Both counts are observed in the game's memory, so hit / came is a real rate (CLAUDE.md
+    section 40); it is not a success rate of the player's responses, which are not observed yet."""
+
+    move_id: str
+    came: int
+    hit: int
+    damage: int
+    posture_break: int
+    death: int
+
+
+class FightReport(BaseModel):
+    fight: Fight
+    failures: list[FightFailure]
+    occurrences: list[FightOccurrence]
+    by_move: list[MoveCount]
+    # occurrences and failures whose move is not certain
+    uncertain_occurrences: int
+    uncertain_failures: int
+
+
+class UploadedFight(BaseModel):
+    """What the app gets back for an upload."""
+
+    id: str
+    status: FightStatus
+    # the report page on the site, relative to its root
+    report_path: str

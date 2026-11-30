@@ -12,6 +12,12 @@ check is the first part of processing.
 A step claims the oldest recording in a status with SELECT ... FOR UPDATE SKIP LOCKED and moves it on in the same
 transaction, so two workers never take the same recording. M3 runs one worker: when it starts, it puts back what it
 was doing when it last stopped (recover_interrupted).
+
+The companion app's fights (V4 M5) go first: a log takes seconds, so it never waits behind a 25-minute video.
+
+    queued -> processing -> rejected (reject_code: no castle Genichiro fight in the log)
+                         -> done
+                         -> failed (error says why)
 """
 
 import logging
@@ -25,18 +31,18 @@ from sqlalchemy.orm import Session
 from app.db import models as db
 from app.services.recording_service import CLIP_AFTER_S, CLIP_BEFORE_S, clips_dir, recordings_dir
 from app.worker import checks, media
-from app.worker.analyzer import Analyzer
+from app.worker.analyzer import Analyzer, LogAnalyzer
 
 log = logging.getLogger(__name__)
 
 PROGRESS_STEP = 0.01          # save the progress at most once per percent
 
 
-def claim(session: Session, from_status: str, to_status: str) -> db.Recording | None:
+def claim(session: Session, from_status: str, to_status: str, model=db.Recording):
     row = session.scalar(
-        select(db.Recording)
-        .where(db.Recording.status == from_status)
-        .order_by(db.Recording.created_at, db.Recording.id)
+        select(model)
+        .where(model.status == from_status)
+        .order_by(model.created_at, model.id)
         .limit(1)
         .with_for_update(skip_locked=True)
     )
@@ -59,8 +65,13 @@ def recover_interrupted(session: Session) -> int:
             shutil.rmtree(clips_dir(recordings_dir() / row.storage_path), ignore_errors=True)
         else:
             row.status = "uploaded"
+    fights = list(session.scalars(select(db.Fight).where(db.Fight.status == "processing")))
+    for row in fights:
+        row.failures.clear()
+        row.occurrences.clear()
+        row.status = "queued"
     session.commit()
-    return len(rows)
+    return len(rows) + len(fights)
 
 
 def check_next(session: Session) -> db.Recording | None:
@@ -144,9 +155,64 @@ def process_next(session: Session, analyzer: Analyzer) -> db.Recording | None:
     return row
 
 
-def run_once(session: Session, analyzer: Analyzer | None) -> bool:
-    """One step of work: check an upload, else process a queued recording if a pipeline is installed. False when
-    there was nothing to do."""
+def process_next_fight(session: Session, analyzer: LogAnalyzer) -> db.Fight | None:
+    """Analyses the oldest queued fight log: done with its failures and move occurrences, rejected when the log holds
+    no castle Genichiro fight, or failed with the error, keeping none of its partial results."""
+    row = claim(session, "queued", "processing", db.Fight)
+    if row is None:
+        return None
+    fight_id = row.id
+    try:
+        found = analyzer.analyze(recordings_dir() / row.storage_path)
+        if not found:
+            row.status, row.reject_code = "rejected", "not_genichiro"
+            session.commit()
+            log.info("fight %s rejected: no castle Genichiro fight in the log", fight_id)
+            return row
+        if len(found) > 1:
+            # the app uploads one fight per log; more means the app and the analysis split the log differently
+            raise ValueError(f"the log holds {len(found)} fights, not one")
+        fight = found[0]
+        moves = {m.slug: m for m in session.scalars(select(db.Move).where(db.Move.boss_id == row.boss_id))}
+
+        def move(slug):
+            if slug not in moves:
+                raise ValueError(f"the analysis named a move this boss does not have: {slug!r}")
+            return moves[slug]
+        for f in fight.failures:
+            row.failures.append(db.FightFailure(
+                time_s=f.time_s, type=f.type, phase=f.phase, sure=f.sure, move=move(f.move) if f.sure else None,
+                candidates=[{"move": move(slug).slug, "score": score} for slug, score in f.candidates],
+                events=[{"type": kind, "time_s": t} for kind, t in f.events],
+            ))
+        for o in fight.occurrences:
+            row.occurrences.append(db.FightOccurrence(
+                start_s=o.start_s, end_s=o.end_s, first_damage_s=o.first_damage_s, phase=o.phase,
+                move=move(o.moves[0]) if len(o.moves) == 1 else None,
+                candidates=[move(slug).slug for slug in o.moves] if len(o.moves) != 1 else [],
+                animations=list(o.animations), hit=o.hit,
+            ))
+        row.duration_s, row.won, row.phase_reached = fight.duration_s, fight.won, fight.phase_reached
+        row.from_log_start, row.cut_plays = fight.from_log_start, fight.cut_plays
+        row.reversals, row.chain_mismatches = fight.reversals, fight.chain_mismatches
+        row.status, row.analysis_version = "done", analyzer.version
+        row.processed_at = datetime.now(timezone.utc)
+        session.commit()
+        log.info("fight %s done: %d failures, %d move occurrences", fight_id, len(row.failures), len(row.occurrences))
+    except Exception as exc:  # noqa: BLE001 - any error fails this fight, not the worker
+        session.rollback()
+        row = session.get(db.Fight, fight_id)
+        row.status, row.error = "failed", f"{type(exc).__name__}: {exc}"[:2000]
+        session.commit()
+        log.exception("fight %s failed", fight_id)
+    return row
+
+
+def run_once(session: Session, analyzer: Analyzer | None, log_analyzer: LogAnalyzer | None = None) -> bool:
+    """One step of work: analyse a fight log, else check an upload, else process a queued recording if a pipeline is
+    installed. False when there was nothing to do."""
+    if log_analyzer is not None and process_next_fight(session, log_analyzer) is not None:
+        return True
     if check_next(session) is not None:
         return True
     return analyzer is not None and process_next(session, analyzer) is not None
