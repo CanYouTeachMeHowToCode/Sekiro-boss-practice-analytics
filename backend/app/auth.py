@@ -2,7 +2,7 @@
 
 import os
 
-from fastapi import Cookie, Depends, HTTPException, Response, status
+from fastapi import Cookie, Depends, Header, HTTPException, Response, status
 from sqlalchemy.orm import Session
 
 from app.db.models import User
@@ -42,6 +42,24 @@ def get_current_user(
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not logged in")
     return user
+
+
+def get_companion_token(
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    """The companion app's connection token (Authorization: Bearer <token>) and so its user. Only the app's upload
+    and list endpoints take it; a session cookie is not accepted there, and the token is accepted nowhere else."""
+    from app.services import companion_service
+
+    scheme, _, token = (authorization or "").partition(" ")
+    row = companion_service.token_owner(db, token.strip()) if scheme.lower() == "bearer" and token else None
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Unknown or revoked connection token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return row
 
 
 def not_found() -> HTTPException:

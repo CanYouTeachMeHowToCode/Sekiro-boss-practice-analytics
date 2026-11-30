@@ -1,17 +1,20 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { listAdminRecordings } from "../api/admin";
+import { listAdminFights, listAdminRecordings } from "../api/admin";
 import { useAuth } from "../auth/authContext";
 import { useLanguage } from "../i18n/language";
-import type { AdminRecording } from "../types";
+import type { AdminFight, AdminRecording } from "../types";
+import { fightChecks, fightName, fightOutcome, fightRejectReason, fightStatusLabel } from "../utils/fights";
 import { LIST_POLL_MS, formatDuration, formatUploadTime, rejectReason, statusLabel } from "../utils/recordings";
 
-/** The read-only admin view of every user's recordings (owner decision, 2026-11-18). It checks for new uploads
- * and progress every few seconds. For anyone but an admin it is a page that does not exist. */
+/** The read-only admin view of every user's recordings (owner decision, 2026-11-18) and of the fights the companion
+ * app sent (2026-11-30). It checks for new uploads and progress every few seconds. For anyone but an admin it is a
+ * page that does not exist. */
 export default function AdminPage() {
   const { status: authStatus, user } = useAuth();
   const { language, t } = useLanguage();
   const [recordings, setRecordings] = useState<AdminRecording[] | null>(null);
+  const [fights, setFights] = useState<AdminFight[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const isAdmin = user?.is_admin === true;
 
@@ -21,17 +24,18 @@ export default function AdminPage() {
     let timer: number | undefined;
     let loaded = false;
     const load = () => {
-      listAdminRecordings()
-        .then((rows) => {
+      Promise.all([listAdminRecordings(), listAdminFights()])
+        .then(([recordingRows, fightRows]) => {
           if (cancelled) return;
           loaded = true;
-          setRecordings(rows);
+          setRecordings(recordingRows);
+          setFights(fightRows);
           setLoadFailed(false);
           timer = window.setTimeout(load, LIST_POLL_MS);
         })
         .catch(() => {
           if (cancelled) return;
-          // a failed refresh keeps the list it has and tries again; a failed first load is an error
+          // a failed refresh keeps the lists it has and tries again; a failed first load is an error
           if (loaded) timer = window.setTimeout(load, LIST_POLL_MS);
           else setLoadFailed(true);
         });
@@ -72,6 +76,12 @@ export default function AdminPage() {
   function problem(r: AdminRecording): string {
     if (r.status === "rejected") return rejectReason(r.reject_code, t);
     if (r.status === "failed") return r.error ?? "";
+    return "";
+  }
+
+  function fightProblem(f: AdminFight): string {
+    if (f.status === "rejected") return fightRejectReason(f.reject_code, t);
+    if (f.status === "failed") return f.error ?? "";
     return "";
   }
 
@@ -116,6 +126,53 @@ export default function AdminPage() {
             </tbody>
           </table>
         </div>
+      )}
+
+      {!loadFailed && fights !== null && (
+        <section className="admin-fights">
+          <h2>{t("admin.fights.heading")}</h2>
+          <p>{t("admin.fights.intro")}</p>
+          {fights.length === 0 ? (
+            <p>{t("admin.fights.empty")}</p>
+          ) : (
+            <div className="table-scroll">
+              <table className="admin-recordings">
+                <thead>
+                  <tr>
+                    <th scope="col">{t("admin.col.owner")}</th>
+                    <th scope="col">{t("admin.col.fight")}</th>
+                    <th scope="col">{t("admin.col.status")}</th>
+                    <th scope="col">{t("admin.col.result")}</th>
+                    <th scope="col">{t("admin.col.uploaded")}</th>
+                    <th scope="col">{t("admin.col.finished")}</th>
+                    <th scope="col">{t("admin.col.checks")}</th>
+                    <th scope="col">{t("admin.col.problem")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {fights.map((f) => (
+                    <tr key={f.id} className={`status-${f.status}`}>
+                      <td>{f.owner}</td>
+                      <td>
+                        <Link to={`/admin/fights/${f.id}`}>{fightName(f, language, t)}</Link>
+                      </td>
+                      <td>{fightStatusLabel(f, t)}</td>
+                      <td>
+                        {[f.duration_s !== null ? formatDuration(f.duration_s) : null, fightOutcome(f, t)]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </td>
+                      <td>{formatUploadTime(f.created_at, language)}</td>
+                      <td>{f.processed_at ? formatUploadTime(f.processed_at, language) : ""}</td>
+                      <td className={f.chain_mismatches ? "admin-check-warn" : undefined}>{fightChecks(f, t)}</td>
+                      <td>{fightProblem(f)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
       )}
     </main>
   );

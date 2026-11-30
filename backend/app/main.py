@@ -2,7 +2,7 @@ import logging
 
 from fastapi import FastAPI
 
-from app.routers import admin, attempts, auth, bosses, recordings, sekiro
+from app.routers import admin, attempts, auth, bosses, companion, fights, recordings, sekiro
 
 # The app's own log lines (such as the admin view's), next to uvicorn's: uvicorn sets up only its own loggers.
 _log = logging.getLogger("app")
@@ -19,6 +19,8 @@ app.include_router(bosses.router)
 app.include_router(attempts.router)
 app.include_router(sekiro.router)
 app.include_router(recordings.router)
+app.include_router(companion.router)
+app.include_router(fights.router)
 app.include_router(admin.router)
 
 
