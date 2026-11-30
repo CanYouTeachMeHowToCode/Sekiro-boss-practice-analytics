@@ -34,11 +34,17 @@ The events come from Wolf's HP in the log instead of the HUD:
     BREAK_FROM or less (a break while knocked down plays when he gets up: 3030 hit at 132.07 s, StandDamageBreakDown
     at 132.77 s in the 2026-11-28 log). Proposed rule, for the owner to approve.
   - lightning reversal (the owner's rule of 2026-11-13, as in analysis/sekiro_analysis/reversal.py): Wolf can take a
-    little damage when he catches the lightning in the air and sends it back; that is not a failure. In the video the
-    sign is the 打雷 glyph over Genichiro; in the log it is Genichiro himself losing REVERSAL_HP or more in one frame in
-    phase 3, to more than 1 HP (3612-4128 in the logs, with his stagger 8210 / 8510; a drop to 1 is a deathblow, and
-    the drop in the first PLACEHOLDER_S of c7110 is his placeholder HP being set). A damage event followed by that
-    within REVERSAL_WINDOW is a reversal, unless it killed Wolf. Proposed, for the owner to approve.
+    little damage when he catches the lightning in the air and sends it back; that is not a failure. Judged by Wolf's
+    own states (the owner's choice, 2026-11-30): an HP loss is a reversal when Wolf starts one of CHARGE_ANIMS (caught
+    in the air) within CHARGE_AFTER of it and then one of SEND_ANIMS (sent back) within SEND_WITHIN, unless it killed
+    him. Lightning that hits him on the ground (GroundDamageElectricShock*) or that he does not send back stays a
+    failure. In the 2026-11-30 lightning log: three jump reversals, each -81 HP, the charge one frame after the loss
+    and the send 0.73 s after the charge; a reversal with the Sakura Dance combat art takes no HP and has none of these
+    states; a jump started too late was hit on the ground (-81 knocked back, -496 shock), one failure. Check, printed:
+    the reversed lightning striking Genichiro, seen as c7110 losing REVERSAL_HP or more in one frame to more than 1 HP
+    (3612-4128 in the logs; a drop to 1 is a deathblow, and the drop in the first PLACEHOLDER_S of c7110 is his
+    placeholder HP being set); it came 0.95-0.97 s after each reversal's HP loss. The video version's sign, the 打雷
+    glyph over Genichiro, is that strike.
 Phase: c7100 is phase 1 until his first deathblow (his HP refills from 1), phase 2 after; c7110 is phase 3.
 
 Move occurrences (the whole-fight timeline, M5), by the rules of occurrence_truth.py (M5 step 1, branch
@@ -94,7 +100,11 @@ BREAK_BLOW_ANIMS = {
     102800: "AirDamageBreakSpecialLargeBlowStart_F", 102801: "AirDamageBreakSpecialLargeBlowStart_B",
 }
 NOT_A_BREAK = {50190500: "HardDeflectStagger_F", 50190501: "HardDeflectStagger_L", 50190502: "HardDeflectStagger_R"}
-REVERSAL_HP, REVERSAL_WINDOW, PLACEHOLDER_S = 3000, (0.3, 3.0), 3.0   # the window as reversal.WINDOW
+# Lightning: Wolf's states for it (behavior graph). Genichiro's lightning used the Weak pair in the 2026-11-30 log.
+CHARGE_ANIMS = {102900: "AirDamageElectroChargeStart", 102930: "AirDamageElectroChargeWeakStart"}
+SEND_ANIMS = {50308900: "AirElectroReceiveAttack", 50308910: "AirWeakElectroReceiveAttack"}
+CHARGE_AFTER, SEND_WITHIN = 0.1, 2.0
+REVERSAL_HP, REVERSAL_WINDOW, PLACEHOLDER_S = 3000, (0.3, 3.0), 3.0   # the check: Genichiro struck by the lightning
 BREAK_AFTER_HIT = 1.0  # a hit can break the posture when its hit reaction ends (2026-11-28 log 132.07 -> 132.80 s)
 GONE = 3.0             # the boss not seen for this long: the fight is over
 REFILL = 500           # an HP rise of more than this on c7100 is the refill after a deathblow
@@ -337,7 +347,12 @@ def wolf_events(frames, ov, start, end):
     fight's frames)."""
     events, prev, quiet_until, reversals = [], None, -1.0, []
     breaks = {k: (a, refilled) for k, a, refilled in break_starts(frames, start, end)}
-    struck = reversal_times(frames, start, end)
+    lightning = wolf_starts(frames, start, end, CHARGE_ANIMS.keys() | SEND_ANIMS.keys())
+    charged = [frames[k][0] for k, a in lightning if a in CHARGE_ANIMS]
+    sent = [frames[k][0] for k, a in lightning if a in SEND_ANIMS]
+
+    def reversed_at(t):
+        return any(0 <= c - t <= CHARGE_AFTER and any(0 < s - c <= SEND_WITHIN for s in sent) for c in charged)
     for k in range(start, end):
         t, wolf, bosses = frames[k]
         if wolf is None:
@@ -366,7 +381,7 @@ def wolf_events(frames, ov, start, end):
                         break
             elif hp < prev and t > quiet_until:
                 i = k - start
-                if hp > 0 and any(REVERSAL_WINDOW[0] <= x - t <= REVERSAL_WINDOW[1] for x in struck):
+                if hp > 0 and reversed_at(t):
                     reversals.append((t, prev, hp))
                     prev = hp
                     continue
@@ -380,6 +395,7 @@ def wolf_events(frames, ov, start, end):
                                    "note": "not resurrected"})
         prev = hp
     ov.reversals = reversals
+    ov.struck = reversal_times(frames, start, end)
     return events
 
 
@@ -445,6 +461,12 @@ def main():
             print(f"  posture breaks: {brk}")
         if ov.reversals:
             print(f"  lightning reversals that cost HP (not failures): {[f'{t:.2f}s {a}->{b}' for t, a, b in ov.reversals]}")
+        if ov.struck or ov.reversals:
+            lone = [f"{t:.2f}s" for t, _, _ in ov.reversals
+                    if not any(REVERSAL_WINDOW[0] <= x - t <= REVERSAL_WINDOW[1] for x in ov.struck)]
+            print(f"  check: Genichiro struck by reversed lightning {len(ov.struck)} times "
+                  f"({', '.join(f'{x:.2f}s' for x in ov.struck)})"
+                  + (f"; WARNING, no strike after the reversal at {lone}" if lone else ""))
         print(f"  {len(occs)} move occurrences, {sum(bool(o['failures']) for o in occs)} of them hit you; "
               f"{len(cut)} plays cut before any damage window")
     zh = {m["slug"]: m["zh"] for m in fa.MOVES}
