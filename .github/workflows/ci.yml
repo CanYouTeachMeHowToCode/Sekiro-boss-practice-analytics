@@ -1,7 +1,7 @@
 name: CI
 
 # Every job runs on every push and pull request, with no path filters, so all
-# four checks always report and can be marked as required for merging.
+# five checks always report and can be marked as required for merging.
 on:
   push:
     branches: [main, dev]
@@ -240,3 +240,27 @@ jobs:
       - name: Stop the stack
         if: always()
         run: docker compose down -v
+
+  # The companion app (companion/app, V4 M5): an app that does not build, or reads its recorded bytes, writes its
+  # numbers or splits fights differently from the Python reader and the site's analysis, never ships
+  # (companion/plan.md, decision 7).
+  companion-app:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: companion/app
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Build and test
+        run: dotnet test SekiroCompanion.slnx -c Release
+
+      - name: Publish the single exe
+        run: dotnet publish src/SekiroCompanion -c Release -o publish
