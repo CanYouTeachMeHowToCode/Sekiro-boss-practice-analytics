@@ -6,6 +6,8 @@ Reads, from research/ground_truth:
     semantic/genichiro_catalog.csv                         the owner-approved chains (the chain column)
     engine/genichiro_castle_tae_classes.csv, deferred/...  the class of every TAE entry (reactions, movement...)
     observations/vanilla/genichiro/*-castle/occurrences.csv every verified occurrence, with its frames
+The chains and the check are in analysis/sekiro_analysis/gamelog/chains.py (with copies of the first two tables, which
+the backend's tests compare with these); this script runs it on the recordings and writes the report.
 
 Each chain is turned into, per phase, the animations it can start with, the ones it can end with, and every
 "a can be followed by b" step; the only phase condition in the chains (剩余忍杀数 ≤ 1, true in phase 2 only) is
@@ -26,145 +28,20 @@ otherwise "中途停下" (an AI condition such as distance may have stopped it; 
 Also lists the chain steps never seen in either recording.
 """
 import csv
-import re
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 GT = HERE.parent.parent
+sys.path.insert(0, str(GT.parent.parent / "analysis"))
+# the chains, their tables and the check itself are in the analysis package, shared with the worker (companion plan
+# step 4); this script keeps the report over the dev-menu recordings
+from sekiro_analysis.gamelog.chains import (CLASS, END, FIELDS, INTERRUPTS, MEMBERS, PARRY, START, STEP,  # noqa: E402,F401
+                                            catalog, clash, decide, mmss, parse, walk)
+from sekiro_analysis.gamelog.chains import transitions as _transitions  # noqa: E402
+
 RECS = sorted(p for p in (GT / "observations/vanilla/genichiro").glob("*-castle*") if (p / "occurrences.csv").exists())
-
-
-def parse(s):
-    """Chain text → ("seq", items) | ("alt", [(cond, seq)]) | ("anim", id) | ("empty",)."""
-    i = 0
-
-    def ws():
-        nonlocal i
-        while i < len(s) and s[i] == " ":
-            i += 1
-
-    def seq():
-        nonlocal i
-        items = []
-        while True:
-            ws()
-            if s[i] == "[":
-                items.append(alt())
-            elif s[i] == "—":
-                i += 1
-                items.append(("empty",))
-            else:
-                m = re.match(r"\d+", s[i:])
-                assert m, s[i:i + 30]
-                items.append(("anim", m.group()))
-                i += len(m.group())
-            ws()
-            if i < len(s) and s[i] == "→":
-                i += 1
-                continue
-            return ("seq", items)
-
-    def alt():
-        nonlocal i
-        i += 1
-        branches = []
-        while True:
-            j = s.index(":", i)
-            cond = s[i:j].strip()
-            i = j + 1
-            branches.append((cond, seq()))
-            ws()
-            if s[i] == "｜":
-                i += 1
-                continue
-            assert s[i] == "]", s[i:i + 30]
-            i += 1
-            return ("alt", branches)
-
-    node = seq()
-    assert i == len(s), s[i:]
-    return node
-
-
-def decide(cond, phase):
-    """True / False when the condition is fixed in this phase of the castle fight, None when it is not."""
-    if cond == "否则":
-        return True
-    if cond == "剩余忍杀数 ≤ 1":
-        return phase == "2"
-    return None
-
-
-def walk(node, phase):
-    """(first animations, last animations, can be empty, steps) of a chain node in one phase."""
-    kind = node[0]
-    if kind == "anim":
-        return {node[1]}, {node[1]}, False, set()
-    if kind == "empty":
-        return set(), set(), True, set()
-    if kind == "alt":
-        first, last, steps, empty, closed = set(), set(), set(), False, False
-        for cond, sub in node[1]:
-            d = decide(cond, phase)
-            if d is False:
-                continue
-            f, l, n, e = walk(sub, phase)
-            first |= f
-            last |= l
-            steps |= e
-            empty |= n
-            if d is True:
-                closed = True
-                break
-        return first, last, empty or not closed, steps
-    first, last, empty, steps = set(), set(), True, set()
-    for item in node[1]:
-        f, l, n, e = walk(item, phase)
-        steps |= e | {(x, y) for x in last for y in f}
-        first |= f if empty else set()
-        last = l | (last if n else set())
-        empty = empty and n
-    return first, last, empty, steps
-
-
-catalog = list(csv.DictReader(open(GT / "semantic/genichiro_catalog.csv", encoding="utf-8")))
-STEP = defaultdict(set)    # (character, phase, a, b) -> entries
-START = defaultdict(set)   # (character, phase, b) -> {(entry, option kind)}
-END = defaultdict(set)     # (character, phase, a) -> entries
-MEMBERS = defaultdict(set)
-for r in catalog:
-    node = parse(r["chain"])
-    kinds = {re.sub(r"\d+$", "", o.split(":")[1]) for o in r["ai_options"].split("、")}
-    for ph in r["phases"].split("、"):
-        f, l, _, e = walk(node, ph)
-        for a, b in e:
-            STEP[(r["character"], ph, a, b)].add(r["entry"])
-        for b in f:
-            START[(r["character"], ph, b)] |= {(r["entry"], k) for k in kinds}
-        for a in l:
-            END[(r["character"], ph, a)].add(r["entry"])
-        MEMBERS[r["character"]] |= f | l | {x for st in e for x in st}
-
-CLASS = {}
-for f in ("engine/genichiro_castle_tae_classes.csv", "deferred/genichiro_castle_tae_deferred.csv"):
-    for r in csv.DictReader(open(GT / f, encoding="utf-8")):
-        CLASS[(r["character"], r["anim"][-6:].lstrip("0") or "0")] = r["class"]
-
-# Interrupt options: what makes each fire, from the catalog's trigger column. (previous animations, reactions in
-# between); a trigger that is not on screen is named in the third field.
-INTERRUPTS = {
-    ("c7100", "3092"): ({"3063", "3068"}, set(), ""),
-    ("c7110", "3092"): ({"3063", "3068"}, set(), ""),
-    ("c7100", "3017"): ({"3040", "3092"}, set(), ""),
-    ("c7110", "3018"): ({"3040"}, set(), ""),
-    ("c7110", "3008"): ({"3040"}, set(), "你使用道具"),
-    ("c7110", "3009"): ({"3008"}, set(), ""),
-    ("c7100", "3023"): ({"3044"}, set(), "你使用道具"),
-    ("c7110", "3080"): (set(), {"8604", "8704"}, ""),
-}
-PARRY = {"3100", "3101", "3102", "3103"}
 # Off-screen triggers the owner confirmed from the recordings (2026-10-15): (recording, time) -> what happened.
 CONFIRMED = {
     ("2026-10-09-castle", "1:02.9"): "你喝药或使用道具(你确认)",
@@ -173,89 +50,9 @@ CONFIRMED = {
 }
 
 
-def clash(a, between):
-    return a in PARRY or any(8400 <= int(x) < 8800 for x in between)
-
-
-def mmss(t):
-    return f"{int(t // 60)}:{t % 60:04.1f}"
-
-
 def transitions(name, occ, seen_steps=None, reactions=None):
-    """The chain verdict of every animation of one recording (`occ`: its occurrences.csv rows, or rows of the same
-    columns), in order. Adds the chain steps seen to `seen_steps` and the 8604 / 8704 reactions to `reactions`."""
-    seen_steps = set() if seen_steps is None else seen_steps
-    reactions = [] if reactions is None else reactions
-    rows = []
-    for o in occ:
-        o["id"], o["ch"] = o["anim"][-6:].lstrip("0") or "0", o["character"][:5]
-        o["sf"], o["ef"] = int(o["start_frame"]), int(o["end_frame"])
-        o["st"], o["et"] = float(o["start_time"]), float(o["end_time"])
-    occ.sort(key=lambda o: (o["sf"], o["ef"]))
-    for i, o in enumerate(occ):          # 8604 / 8704: the attack before and the attack after
-        if o["id"] in ("8604", "8704"):
-            atk = [x for x in occ if x["id"].startswith("30") and len(x["id"]) == 4]
-            before = [x for x in atk if x["sf"] < o["sf"]][-1:]
-            after = [x for x in atk if x["sf"] > o["sf"]][:1]
-            reactions.append((name, mmss(o["st"]), o["phase"], o["id"], before, after))
-    prev = None
-    for o in occ:
-        ch, ph, b = o["ch"], o["phase"], o["id"]
-        if b not in MEMBERS.get(ch, ()):
-            continue
-        if prev is None or prev["phase"] != ph:
-            rows.append({"recording": name, "time": mmss(o["st"]), "phase": ph, "character": ch, "prev": "",
-                         "anim": b, "gap_s": "", "between": "", "verdict": "阶段开始", "chain": "",
-                         "detail": f"第一次读到时已经播到 {o['t_first']} 秒" if float(o["t_first"]) > 0.3 else "",
-                         "entries": " ".join(sorted({e for e, _ in START.get((ch, ph, b), ())}))})
-            prev = o
-            continue
-        a = prev["id"]
-        between = [x["id"] for x in occ if prev["sf"] < x["sf"] < o["sf"] and x["id"] not in MEMBERS[ch]]
-        reaction = [x for x in between if CLASS.get((ch, x)) == "hit_reaction"]
-        starts = START.get((ch, ph, b), set())
-        kinds = {k for _, k in starts}
-        verdict, detail, entries, chain = "", "", set(), ""
-        if STEP.get((ch, ph, a, b)):
-            verdict, entries = "链内衔接", STEP[(ch, ph, a, b)]
-            seen_steps.add((ch, ph, a, b))
-        else:
-            rule = INTERRUPTS.get((ch, b)) if "Interrupt" in kinds else None
-            if rule and (a in rule[0] or set(between) & rule[1]):
-                verdict = "打断衔接"
-                detail = f"前面是 {a}" if a in rule[0] else "中间有 " + " ".join(sorted(set(between) & rule[1]))
-            elif "Kengeki" in kinds and clash(a, between):
-                verdict, detail = "拼刀后选招", ("他弹刀 " + a) if a in PARRY else "中间有 " + " ".join(x for x in between if 8400 <= int(x) < 8800)
-            elif "Act" in kinds:
-                verdict = "主动选招"
-            elif kinds & {"Parry", "ShootReaction"}:
-                verdict = "弹刀"
-            elif "Damaged" in kinds and reaction:
-                verdict, detail = "被打中后", "中间有 " + " ".join(reaction)
-            elif rule and rule[2]:
-                verdict, detail = "打断衔接(触发看不到)", f"可能是{rule[2]};前面是 {a}"
-            elif starts:
-                verdict, detail = "对不上", "起手所属选项的触发在录像里看不到:" + "、".join(sorted(kinds))
-            else:
-                verdict, detail = "对不上", "不是任何链的起手,也不是上一个动画的后续"
-            entries = {e for e, k in starts}
-            if verdict != "对不上":
-                if END.get((ch, ph, a)):
-                    chain = "打完了"
-                elif reaction or kinds & {"Parry", "ShootReaction", "Damaged"} and verdict in ("弹刀", "被打中后"):
-                    chain = "被打断"
-                else:
-                    chain = "中途停下"
-        if verdict == "打断衔接(触发看不到)" and (name, mmss(o["st"])) in CONFIRMED:
-            verdict, detail = "打断衔接(你确认)", CONFIRMED[(name, mmss(o["st"]))]
-        rows.append({"recording": name, "time": mmss(o["st"]), "phase": ph, "character": ch, "prev": a, "anim": b,
-                     "gap_s": f"{o['st'] - prev['et']:+.2f}", "between": " ".join(between), "verdict": verdict,
-                     "chain": chain, "detail": detail, "entries": " ".join(sorted(entries))})
-        prev = o
-    return rows
-
-
-FIELDS = ["recording", "time", "phase", "character", "prev", "anim", "gap_s", "between", "verdict", "chain", "detail", "entries"]
+    """chains.transitions() with the triggers the owner confirmed in the dev-menu recordings."""
+    return _transitions(name, occ, seen_steps, reactions, CONFIRMED)
 
 
 def main():

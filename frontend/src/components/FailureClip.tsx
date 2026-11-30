@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useLanguage } from "../i18n/language";
+import type { MessageKey } from "../i18n/language";
 import type { ClipMark } from "../utils/clipMarks";
 import { formatClock } from "../utils/recordings";
 
@@ -13,7 +14,18 @@ const LEAD_S = 1.0;
 /** A failure's clip with the recording's own time over it (red at this failure's hits) and, under it, where this
  * failure's hits and any other failure's fall in the clip: with two failures a few seconds apart, the clip of the later
  * one also shows the earlier one (owner, 2026-11-20). */
-export default function FailureClip({ src, start, marks }: { src: string; start: number; marks: ClipMark[] }) {
+export default function FailureClip({
+  src,
+  start,
+  marks,
+  legend = "report.clip.legend",
+}: {
+  src: string;
+  start: number;
+  marks: ClipMark[];
+  /** what the time over the clip is: the recording's own time, or for a fight's clip the time into the fight */
+  legend?: MessageKey;
+}) {
   const { t } = useLanguage();
   const video = useRef<HTMLVideoElement>(null);
   const [now, setNow] = useState(0);
@@ -107,7 +119,7 @@ export default function FailureClip({ src, start, marks }: { src: string; start:
               ))}
             </ul>
           )}
-          <p className="clip-legend">{t("report.clip.legend")}</p>
+          <p className="clip-legend">{t(legend)}</p>
         </>
       )}
     </div>

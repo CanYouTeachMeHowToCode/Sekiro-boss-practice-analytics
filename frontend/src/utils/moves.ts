@@ -18,3 +18,13 @@ export function getFailureLabel(boss: Boss, attempt: Attempt, t: Translate, lang
   if (attempt.failure_category === "other") return t("cause.other");
   return t("cause.unknown");
 }
+
+/** The anchor of a move in the boss's moveset (its first appearance), which a fight report links to. */
+export function moveAnchor(moveId: string): string {
+  return `move-${moveId}`;
+}
+
+/** Where a move is explained: the boss page's moveset, scrolled to the move. */
+export function moveLink(bossId: string, moveId: string): string {
+  return `/bosses/${encodeURIComponent(bossId)}#${moveAnchor(moveId)}`;
+}

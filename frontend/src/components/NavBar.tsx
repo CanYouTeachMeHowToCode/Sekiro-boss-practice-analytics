@@ -24,6 +24,7 @@ export default function NavBar() {
           </Link>
           <Link to="/bosses">{t("nav.bosses")}</Link>
           <Link to="/recordings">{t("nav.recordings")}</Link>
+          <Link to="/companion">{t("nav.companion")}</Link>
           {user?.is_admin && <Link to="/admin">{t("nav.admin")}</Link>}
         </nav>
         <div className="nav-account">

@@ -66,6 +66,72 @@ class PipelineAnalyzer:
                              candidates=f.candidates, events=f.events) for f in found]
 
 
+class LogAnalyzer(Protocol):
+    """The analysis of the companion app's fight logs (sekiro_analysis.gamelog, V4 M5): no data folder, no video."""
+
+    version: str
+
+    def analyze(self, log: Path) -> list:
+        """The castle Genichiro fights in the log (gamelog.fights.Fight), in order."""
+        ...
+
+
+class GameLogAnalyzer:
+    def __init__(self):
+        from sekiro_analysis import gamelog
+        from sekiro_analysis.gamelog import fights
+
+        self._fights = fights
+        self.version = gamelog.VERSION
+
+    def analyze(self, log: Path) -> list:
+        return self._fights.analyze(log)
+
+
+class VideoAligner(Protocol):
+    """Lines up a recording with a fight's log (sekiro_analysis.gamelog.align): (the alignment, None), or (None, why it
+    is not this fight)."""
+
+    def align(self, log: Path, video: Path) -> tuple:
+        ...
+
+
+class GameLogVideoAligner:
+    def __init__(self):
+        import cv2  # noqa: F401  (the HUD reader's; without it there is no aligner)
+
+        from sekiro_analysis.gamelog import align, fights
+
+        self._align, self._fights = align, fights
+
+    def align(self, log: Path, video: Path) -> tuple:
+        found = self._fights.analyze(log)
+        if len(found) != 1:
+            raise ValueError(f"the log holds {len(found)} fights, not one")
+        drops = [self._align.Drop(t, a, b) for t, a, b in found[0].hp_drops]
+        video_drops, length = self._align.video_drops(video)
+        return self._align.match(drops, video_drops, length)
+
+
+def load_video_aligner() -> VideoAligner | None:
+    """The installed aligner of recordings attached to fights, or None (and why, in the log): it reads the HP bar with
+    the analysis package's HUD reader and OpenCV, which the worker image has."""
+    try:
+        return GameLogVideoAligner()
+    except ImportError as exc:
+        log.warning("OpenCV or the analysis package is not installed (%s): recordings attached to fights wait", exc)
+        return None
+
+
+def load_log_analyzer() -> LogAnalyzer | None:
+    """The installed log analysis, or None (and why, in the log) when the analysis package is not installed."""
+    try:
+        return GameLogAnalyzer()
+    except ImportError as exc:
+        log.warning("the analysis package's gamelog is not installed (%s): fight logs wait", exc)
+        return None
+
+
 def load_analyzer() -> Analyzer | None:
     """The installed pipeline, or None (and why, in the log) while the package or its data folder is missing or the
     decoding is not the research's."""

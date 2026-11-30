@@ -243,3 +243,121 @@ export interface AdminRecording extends Recording {
 export interface AdminRecordingReport extends RecordingReport {
   owner: string;
 }
+
+/** A connection token of the companion app as the companion page lists it: never the token itself. */
+export interface CompanionToken {
+  id: string;
+  created_at: string;
+  last_used_at: string | null;
+  revoked: boolean;
+}
+
+/** A token just created: the only time the token itself is shown. */
+export interface NewCompanionToken extends CompanionToken {
+  token: string;
+}
+
+export interface CompanionVersion {
+  min_version: string;
+  /** Where the app is downloaded; null until the deployment sets it. */
+  download_url: string | null;
+}
+
+/** Where an uploaded fight log is, see backend app/worker/jobs.py. */
+export type FightStatus = "queued" | "processing" | "rejected" | "done" | "failed";
+
+/** A fight the companion app logged from the game's memory and uploaded. */
+export interface Fight {
+  id: string;
+  boss_id: string;
+  status: FightStatus;
+  reject_code: string | null;
+  /** When the fight started, by the player's clock. */
+  started_at: string | null;
+  duration_s: number | null;
+  won: boolean | null;
+  phase_reached: number | null;
+  /** The app was started after the fight had begun, so its start is missing. */
+  from_log_start: boolean | null;
+  app_version: string;
+  game_version: string;
+  analysis_version: string | null;
+  created_at: string;
+  processed_at: string | null;
+  /** The recording attached for clips: being matched, attached (clips cut), rejected or failed; null when none. */
+  video_status: FightVideoStatus | null;
+  /** Why it was rejected: its format (as a recording upload's reject codes), not_this_fight or too_few_hits. */
+  video_reject_code: string | null;
+}
+
+export type FightVideoStatus = "uploaded" | "aligning" | "attached" | "rejected" | "failed";
+
+export interface FightFailure {
+  id: string;
+  /** Seconds into the fight. */
+  time_s: number;
+  type: RecordingFailureType;
+  phase: number;
+  sure: boolean;
+  move_id: string | null;
+  candidates: MoveCandidate[];
+  events: { type: RecordingFailureType; time_s: number }[];
+  /** A clip cut from the attached recording, and where it starts in fight time. */
+  has_clip: boolean;
+  clip_start_s: number | null;
+}
+
+/** One time a move came (it reached its damage window): its move when certain, else the moves it could be. */
+export interface FightOccurrence {
+  id: string;
+  start_s: number;
+  end_s: number;
+  first_damage_s: number;
+  phase: number;
+  move_id: string | null;
+  candidates: string[];
+  /** One of the fight's failures fell inside it with the same move. */
+  hit: boolean;
+}
+
+/** How often a move came and hit, and the failures it caused: both counts are observed in the game's memory. */
+export interface MoveCount {
+  move_id: string;
+  came: number;
+  hit: number;
+  damage: number;
+  posture_break: number;
+  death: number;
+}
+
+export interface FightReport {
+  fight: Fight;
+  failures: FightFailure[];
+  occurrences: FightOccurrence[];
+  by_move: MoveCount[];
+  uncertain_occurrences: number;
+  uncertain_failures: number;
+}
+
+/** The analysis's own checks of a fight, for the admin view: plays cut before their damage window, lightning reversals
+ * that cost HP (not failures), and chain-check mismatches (a sign something was misread). */
+interface FightChecks {
+  error: string | null;
+  cut_plays: number | null;
+  reversals: number | null;
+  chain_mismatches: number | null;
+  /** The attached recording: video time = fight time + offset; how many HP drops lined up; the worker's error. */
+  video_offset_s: number | null;
+  video_matched: number | null;
+  video_error: string | null;
+}
+
+/** A fight in the read-only admin view: whose it is and the analysis's checks. */
+export interface AdminFight extends Fight, FightChecks {
+  owner: string;
+  size_bytes: number;
+}
+
+export interface AdminFightReport extends FightReport, FightChecks {
+  owner: string;
+}

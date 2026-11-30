@@ -1,17 +1,23 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { deleteFight, listFights } from "../api/companion";
 import { deleteRecording, listRecordings } from "../api/recordings";
 import { useAuth } from "../auth/authContext";
 import LoginPrompt from "../components/LoginPrompt";
 import { useLanguage } from "../i18n/language";
-import type { Recording } from "../types";
+import type { Fight, Recording } from "../types";
+import { fightName, fightOutcome, fightStatusLabel, isFightPending } from "../utils/fights";
 import { LIST_POLL_MS, formatDuration, formatUploadTime, isPending, statusLabel } from "../utils/recordings";
 
-/** The user's uploaded recordings, newest first, with where each one is. */
+type Item = { kind: "recording"; recording: Recording } | { kind: "fight"; fight: Fight };
+
+const createdAt = (item: Item) => (item.kind === "recording" ? item.recording.created_at : item.fight.created_at);
+
+/** The user's uploaded recordings and the fights the companion app sent, newest first, with where each one is. */
 export default function RecordingsPage() {
   const { status: authStatus, user } = useAuth();
   const { language, t } = useLanguage();
-  const [recordings, setRecordings] = useState<Recording[] | null>(null);
+  const [items, setItems] = useState<Item[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [deleteFailed, setDeleteFailed] = useState(false);
 
@@ -21,13 +27,19 @@ export default function RecordingsPage() {
     let timer: number | undefined;
     let loaded = false;
     const load = () => {
-      listRecordings()
-        .then((rows) => {
+      Promise.all([listRecordings(), listFights()])
+        .then(([recordings, fights]) => {
           if (cancelled) return;
           loaded = true;
-          setRecordings(rows);
+          const merged: Item[] = [
+            ...recordings.map((recording) => ({ kind: "recording" as const, recording })),
+            ...fights.map((fight) => ({ kind: "fight" as const, fight })),
+          ];
+          merged.sort((a, b) => createdAt(b).localeCompare(createdAt(a)));
+          setItems(merged);
           setLoadFailed(false);
-          if (rows.some((r) => isPending(r.status))) timer = window.setTimeout(load, LIST_POLL_MS);
+          if (recordings.some((r) => isPending(r.status)) || fights.some((f) => isFightPending(f.status)))
+            timer = window.setTimeout(load, LIST_POLL_MS);
         })
         .catch(() => {
           if (cancelled) return;
@@ -43,12 +55,23 @@ export default function RecordingsPage() {
     };
   }, [user]);
 
-  async function handleDelete(recording: Recording) {
+  async function handleDeleteRecording(recording: Recording) {
     if (!window.confirm(t("recordings.deleteConfirm", { file: recording.filename }))) return;
     setDeleteFailed(false);
     try {
       await deleteRecording(recording.id);
-      setRecordings((rows) => rows?.filter((r) => r.id !== recording.id) ?? null);
+      setItems((rows) => rows?.filter((r) => !(r.kind === "recording" && r.recording.id === recording.id)) ?? null);
+    } catch {
+      setDeleteFailed(true);
+    }
+  }
+
+  async function handleDeleteFight(fight: Fight) {
+    if (!window.confirm(t("fight.deleteConfirm"))) return;
+    setDeleteFailed(false);
+    try {
+      await deleteFight(fight.id);
+      setItems((rows) => rows?.filter((r) => !(r.kind === "fight" && r.fight.id === fight.id)) ?? null);
     } catch {
       setDeleteFailed(true);
     }
@@ -70,40 +93,70 @@ export default function RecordingsPage() {
         <LoginPrompt rest="recordings.loginPrompt" />
       ) : (
         <>
-          <Link to="/recordings/upload" className="btn btn-primary">
-            {t("recordings.upload")}
-          </Link>
+          <div className="form-actions">
+            <Link to="/recordings/upload" className="btn btn-primary">
+              {t("recordings.upload")}
+            </Link>
+            <Link to="/companion" className="btn">
+              {t("recordings.companionLink")}
+            </Link>
+          </div>
           {deleteFailed && <p role="alert">{t("recordings.deleteError")}</p>}
           {loadFailed ? (
             <p role="alert">{t("recordings.loadError")}</p>
-          ) : recordings === null ? (
+          ) : items === null ? (
             <p>{t("loading")}</p>
-          ) : recordings.length === 0 ? (
+          ) : items.length === 0 ? (
             <p className="recordings-empty">{t("recordings.empty")}</p>
           ) : (
             <ul className="recording-list">
-              {recordings.map((r) => (
-                <li key={r.id} className={`recording-item status-${r.status}`}>
-                  <div className="recording-main">
-                    <Link to={`/recordings/${r.id}`} className="recording-name">
-                      {r.filename}
-                    </Link>
-                    <p className="recording-meta">
-                      {[
-                        formatUploadTime(r.created_at, language),
-                        r.duration_s !== null ? formatDuration(r.duration_s) : null,
-                        r.height !== null ? t("recordings.resolution", { height: r.height }) : null,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </p>
-                  </div>
-                  <span className="recording-status">{statusLabel(r, t)}</span>
-                  <button type="button" className="btn btn-small" onClick={() => handleDelete(r)}>
-                    {t("recordings.delete")}
-                  </button>
-                </li>
-              ))}
+              {items.map((item) =>
+                item.kind === "recording" ? (
+                  <li key={`r${item.recording.id}`} className={`recording-item status-${item.recording.status}`}>
+                    <div className="recording-main">
+                      <Link to={`/recordings/${item.recording.id}`} className="recording-name">
+                        {item.recording.filename}
+                      </Link>
+                      <p className="recording-meta">
+                        {[
+                          formatUploadTime(item.recording.created_at, language),
+                          item.recording.duration_s !== null ? formatDuration(item.recording.duration_s) : null,
+                          item.recording.height !== null
+                            ? t("recordings.resolution", { height: item.recording.height })
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                    </div>
+                    <span className="recording-status">{statusLabel(item.recording, t)}</span>
+                    <button type="button" className="btn btn-small" onClick={() => handleDeleteRecording(item.recording)}>
+                      {t("recordings.delete")}
+                    </button>
+                  </li>
+                ) : (
+                  <li key={`f${item.fight.id}`} className={`recording-item fight-item status-${item.fight.status}`}>
+                    <div className="recording-main">
+                      <Link to={`/fights/${item.fight.id}`} className="recording-name">
+                        {fightName(item.fight, language, t)}
+                      </Link>
+                      <p className="recording-meta">
+                        {[
+                          t("recordings.fromCompanion"),
+                          item.fight.duration_s !== null ? formatDuration(item.fight.duration_s) : null,
+                          fightOutcome(item.fight, t),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                    </div>
+                    <span className="recording-status">{fightStatusLabel(item.fight, t)}</span>
+                    <button type="button" className="btn btn-small" onClick={() => handleDeleteFight(item.fight)}>
+                      {t("recordings.delete")}
+                    </button>
+                  </li>
+                )
+              )}
             </ul>
           )}
         </>

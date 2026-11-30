@@ -960,3 +960,131 @@ a:hover {
 .admin-recordings td:nth-child(-n + 6) {
   white-space: nowrap;
 }
+
+/* The companion app page and the fight report (V4 M5) */
+.companion-page section {
+  margin-top: 1.75rem;
+}
+
+.companion-facts {
+  padding-left: 1.25rem;
+}
+
+.companion-facts li {
+  margin-bottom: 0.35rem;
+}
+
+.connection-code {
+  margin-top: 1rem;
+  border: 1px solid var(--color-gold);
+  border-radius: var(--radius-card);
+  padding: 0.75rem 1rem;
+  background: var(--color-surface);
+  display: grid;
+  gap: 0.5rem;
+}
+
+.connection-code-row {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.connection-code-row input {
+  flex: 1 1 16rem;
+  min-width: 0;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.85rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
+.connection-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.connection-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  padding: 0.5rem 0.9rem;
+  background: var(--color-surface);
+  font-size: 0.9rem;
+}
+
+.connection-list li.revoked,
+.connection-revoked {
+  color: var(--color-text-muted);
+}
+
+.form-actions .btn + .btn {
+  margin-left: 0.5rem;
+}
+
+.timeline-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  max-height: 32rem;
+  overflow-y: auto;
+}
+
+.timeline-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.9rem;
+  padding: 0.35rem 0.9rem;
+  border-bottom: 1px solid var(--color-border);
+  font-size: 0.9rem;
+}
+
+.timeline-list li:last-child {
+  border-bottom: none;
+}
+
+.timeline-phase {
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+}
+
+.timeline-move {
+  flex: 1 1 10rem;
+}
+
+.timeline-hit {
+  border-left: 3px solid var(--color-failed);
+}
+
+.timeline-badge {
+  font-size: 0.8rem;
+  color: var(--color-failed);
+}
+
+.admin-fights {
+  margin-top: 2rem;
+}
+
+.admin-check-warn {
+  color: var(--color-failed);
+}
+
+.moveset-target {
+  outline: 2px solid var(--color-gold);
+  outline-offset: 4px;
+  border-radius: var(--radius-control);
+}

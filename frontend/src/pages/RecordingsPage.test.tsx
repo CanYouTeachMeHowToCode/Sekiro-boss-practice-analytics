@@ -1,9 +1,11 @@
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import RecordingsPage from "./RecordingsPage";
+import * as companionApi from "../api/companion";
 import * as recordingsApi from "../api/recordings";
+import { makeFight } from "../api/testFights";
 import { makeRecording } from "../api/testRecordings";
 import { withAuth } from "../auth/testAuth";
 import type { AuthState } from "../auth/authContext";
@@ -15,6 +17,12 @@ vi.mock("../api/recordings", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/recordings")>()),
   listRecordings: vi.fn(),
   deleteRecording: vi.fn(),
+}));
+
+vi.mock("../api/companion", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api/companion")>()),
+  listFights: vi.fn(),
+  deleteFight: vi.fn(),
 }));
 
 function renderList(language: Language = "en", auth: Partial<AuthState> = {}) {
@@ -32,6 +40,10 @@ function renderList(language: Language = "en", auth: Partial<AuthState> = {}) {
 }
 
 describe("RecordingsPage", () => {
+  beforeEach(() => {
+    vi.mocked(companionApi.listFights).mockResolvedValue([]);
+  });
+
   afterEach(() => {
     vi.useRealTimers();
     // unmount first: a pending effect that calls a mocked API must run before the mocks are restored
@@ -104,5 +116,46 @@ describe("RecordingsPage", () => {
     renderList();
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Failed to load your recordings.");
+  });
+
+  it("lists the companion app's fights with the recordings, newest first", async () => {
+    vi.mocked(recordingsApi.listRecordings).mockResolvedValue([makeRecording({ id: "7", created_at: "2026-11-17T10:30:00Z" })]);
+    vi.mocked(companionApi.listFights).mockResolvedValue([
+      makeFight({ id: "3", created_at: "2026-11-30T02:35:20Z" }),
+      makeFight({ id: "2", created_at: "2026-11-10T01:00:00Z", won: false, phase_reached: 2, status: "rejected", reject_code: "not_genichiro" }),
+    ]);
+
+    renderList();
+
+    const items = await screen.findAllByRole("listitem");
+    expect(items.map((item) => within(item).getByRole("link").getAttribute("href"))).toEqual([
+      "/fights/3",
+      "/recordings/7",
+      "/fights/2",
+    ]);
+    expect(within(items[0]).getByText("Companion app · 3:57 · defeated him")).toBeInTheDocument();
+    expect(within(items[0]).getByText("Report ready")).toBeInTheDocument();
+    expect(within(items[2]).getByText("Companion app · 3:57 · reached phase 2")).toBeInTheDocument();
+    expect(within(items[2]).getByText("Not analysed")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Or record with the companion app" })).toHaveAttribute("href", "/companion");
+  });
+
+  it("checks again while a fight is being analysed and deletes a fight after confirmation", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.mocked(recordingsApi.listRecordings).mockResolvedValue([]);
+    vi.mocked(companionApi.listFights)
+      .mockResolvedValueOnce([makeFight({ status: "queued", duration_s: null, won: null, phase_reached: null })])
+      .mockResolvedValue([makeFight()]);
+    vi.mocked(companionApi.deleteFight).mockResolvedValue(undefined);
+
+    renderList("zh");
+
+    expect(await screen.findByText("等待分析")).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(LIST_POLL_MS));
+    expect(await screen.findByText("报告已生成")).toBeInTheDocument();
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole("button", { name: "删除" }));
+    expect(companionApi.deleteFight).toHaveBeenCalledWith("3");
+    expect(await screen.findByText("还没有录像。")).toBeInTheDocument();
   });
 });
