@@ -19,15 +19,20 @@ The events come from Wolf's HP in the log instead of the HUD:
     (2026-11-30 log).
   - death: Wolf's HP reached 0; linked to the hit that took it there. Resurrected when his HP comes back while the boss
     is still loaded; otherwise the attempt ends (the boss character is gone within seconds: the game reloads).
-  - posture break: Wolf's posture value counts down from its maximum (420) to 0. Reaching 0 is not a break: a perfect
-    deflect at full posture never breaks it (the owner confirmed, 2026-11-30). A break is the frame where it jumps
-    back to the maximum (from BREAK_FROM or less) while one of Wolf's 19xxxx animations starts within BREAK_ANIM
-    (190000, 190011, 50190100 in the logs: the stagger). A jump without it is a resurrection or a deathblow. On the
-    2026-11-28 recording this finds the HUD's three breaks and one more (video 394.4 s, a hit that broke the posture
-    and took HP at once). The move: an attack that can hit at the break frame, as for a hit; when there is none, the
-    hit in the BREAK_AFTER_HIT before it that took Wolf's posture to BREAK_FROM or less (the stagger plays only when
-    that hit's reaction ends: 3030 hit at 132.07 s, stagger at 132.80 s in the 2026-11-28 log). Proposed rule, for the
-    owner to approve.
+  - posture break (the owner's rule, 2026-11-30: judge it by Wolf's break animation; a full posture bar that does not
+    break is no break): Wolf starts one of BREAK_ANIMS, the animations that only his posture-break states play
+    (StandDamageBreak_F 190000, StandDamageBreakDown_FaceDown 190011, StandDeflectBreak 50190100 in the logs; state
+    names from his behavior graph). A break that knocks him away (BREAK_BLOW_ANIMS) shares its animation with the plain
+    knock-back, so it counts only when his posture value also jumps back to its maximum (from BREAK_FROM or less)
+    within BREAK_ANIM. Not a break: HardDeflectStagger (50190500-50190502, the stagger when the boss knocks Wolf's
+    attack away; once in the 2026-11-28 log, posture unchanged). The posture value counts down from its maximum (420)
+    to 0; on every break in the logs it jumped back to the maximum at the animation's start, and every other jump was
+    a resurrection or a deathblow. On the 2026-11-28 recording this finds the HUD's three breaks and one more (video
+    394.4 s, a hit that broke the posture and took HP at once; the owner confirmed it, 2026-11-30: there the bar
+    turned red without the wide break line the HUD reader needs). The move: an attack that can hit at the break
+    frame, as for a hit; when there is none, the hit in the BREAK_AFTER_HIT before it that took Wolf's posture to
+    BREAK_FROM or less (a break while knocked down plays when he gets up: 3030 hit at 132.07 s, StandDamageBreakDown
+    at 132.77 s in the 2026-11-28 log). Proposed rule, for the owner to approve.
   - lightning reversal (the owner's rule of 2026-11-13, as in analysis/sekiro_analysis/reversal.py): Wolf can take a
     little damage when he catches the lightning in the air and sends it back; that is not a failure. In the video the
     sign is the 打雷 glyph over Genichiro; in the log it is Genichiro himself losing REVERSAL_HP or more in one frame in
@@ -64,6 +69,31 @@ CASTLE = {1110800: "c7100", 1110801: "c7110"}
 OLD_HPMAX = {13183: "c7100", 21087: "c7110"}        # the older log: the owner's save (2026-11-28)
 RESURRECT_QUIET = 0.5
 BREAK_FROM, BREAK_ANIM = 30, 0.1
+# Wolf's posture-break animations: the states his behavior graph names *DamageBreak* or *DeflectBreak* / *GuardBreak*
+# (c0000.behbnd; research/ground_truth/scripts/engine/beh_states.py), the first animation of each break only (the
+# Land* / FallLoop parts follow it; StandDamageBreakDamage 191000 is a hit taken while already broken). No other state
+# plays these.
+BREAK_ANIMS = {
+    190000: "StandDamageBreak_F", 190001: "StandDamageBreak_B",
+    190010: "StandDamageBreakDown_FaceUp", 190011: "StandDamageBreakDown_FaceDown",
+    190050: "AirDamageBreak", 190060: "CrouchDamageBreak_F", 190061: "CrouchDamageBreak_B",
+    50190100: "StandDeflectBreak", 50190150: "AirDeflectGuardBreak",
+    76405400: "StandSubGuardDeflectBreak", 76421400: "AirSubGuardDeflectBreak",
+}
+# Breaks that knock Wolf away share their animation with the plain knock-back of the same name without "Break"
+# (StandDamageLargeBlowStart_F plays 100400 too), so these count only with the posture refill. None seen yet.
+BREAK_BLOW_ANIMS = {
+    100400: "StandDamageBreakLargeBlowStart_F", 100401: "StandDamageBreakLargeBlowStart_B",
+    100500: "StandDamageBreakLargePound", 100600: "StandDamageBreakLargeUpperStart",
+    100700: "StandDamageBreakExLargeBlowStart_F", 100701: "StandDamageBreakExLargeBlowStart_B",
+    100800: "StandDamageBreakSmallBlow_F", 100801: "StandDamageBreakSmallBlow_B",
+    100900: "StandDamageBreakSpecialLargeBlowStart_F", 100901: "StandDamageBreakSpecialLargeBlowStart_B",
+    102400: "AirDamageBreakLargeBlowStart_F", 102401: "AirDamageBreakLargeBlowStart_B",
+    102500: "AirDamageBreakLargePoundStart", 102600: "AirDamageBreakLargeUpperStart",
+    102700: "AirDamageBreakExLargeBlowStart_F", 102701: "AirDamageBreakExLargeBlowStart_B",
+    102800: "AirDamageBreakSpecialLargeBlowStart_F", 102801: "AirDamageBreakSpecialLargeBlowStart_B",
+}
+NOT_A_BREAK = {50190500: "HardDeflectStagger_F", 50190501: "HardDeflectStagger_L", 50190502: "HardDeflectStagger_R"}
 REVERSAL_HP, REVERSAL_WINDOW, PLACEHOLDER_S = 3000, (0.3, 3.0), 3.0   # the window as reversal.WINDOW
 BREAK_AFTER_HIT = 1.0  # a hit can break the posture when its hit reaction ends (2026-11-28 log 132.07 -> 132.80 s)
 GONE = 3.0             # the boss not seen for this long: the fight is over
@@ -196,13 +226,42 @@ class LogOverlay(fa.Overlay):
         yield from self.active[k].items()
 
 
-def break_anim_starts(frames, start, end):
-    """Times at which one of Wolf's 19xxxx animations starts (time before this frame's update 0)."""
-    out = []
+def wolf_starts(frames, start, end, anims):
+    """[(frame index, animation)] for each start of one of `anims` by Wolf: an entry with time before 0 that the
+    previous frame did not have (an entry stays in module 2 for a few frames)."""
+    out, prev = [], set()
     for k in range(start, end):
         wolf = frames[k][1]
-        if wolf and any((a % 1_000_000) // 1000 == 190 and tb == 0.0 and ta > 0 for a, tb, ta in wolf[3]):
+        cur = set(wolf[3]) if wolf else set()
+        out += [(k, a) for a, tb, ta in cur - prev if a in anims and tb == 0.0 and ta > 0]
+        prev = cur
+    return sorted(out)
+
+
+def refill_times(frames, start, end):
+    """Times at which Wolf's posture value jumps from BREAK_FROM or less back to its maximum in one frame."""
+    out, prev = [], None
+    for k in range(start, end):
+        wolf = frames[k][1]
+        if wolf is None:
+            continue
+        if prev is not None and prev <= BREAK_FROM and wolf[1] == wolf[2]:
             out.append(frames[k][0])
+        prev = wolf[1]
+    return out
+
+
+def break_starts(frames, start, end):
+    """[(frame index, animation, refilled)] of Wolf's posture breaks: a BREAK_ANIMS start, or a BREAK_BLOW_ANIMS start
+    with the posture refill within BREAK_ANIM. `refilled` says whether the refill came with it (a check: it did on
+    every break in the logs)."""
+    refills = refill_times(frames, start, end)
+    out = []
+    for k, a in wolf_starts(frames, start, end, BREAK_ANIMS.keys() | BREAK_BLOW_ANIMS.keys()):
+        refilled = any(abs(x - frames[k][0]) <= BREAK_ANIM for x in refills)
+        if a in BREAK_BLOW_ANIMS and not refilled:
+            continue
+        out.append((k, a, refilled))
     return out
 
 
@@ -276,18 +335,20 @@ def reversal_times(frames, start, end):
 def wolf_events(frames, ov, start, end):
     """Damage, death and posture-break events of one fight, with failure_answers' fields (frame = index into the
     fight's frames)."""
-    events, prev, prev_post, quiet_until, reversals = [], None, None, -1.0, []
-    stagger = break_anim_starts(frames, start, end)
+    events, prev, quiet_until, reversals = [], None, -1.0, []
+    breaks = {k: (a, refilled) for k, a, refilled in break_starts(frames, start, end)}
     struck = reversal_times(frames, start, end)
     for k in range(start, end):
         t, wolf, bosses = frames[k]
         if wolf is None:
             continue
-        hp, post, postmax = wolf[0], wolf[1], wolf[2]
-        if prev_post is not None and prev_post <= BREAK_FROM and post == postmax and hp > 0 and prev and                 any(abs(t - x) <= BREAK_ANIM for x in stagger):
+        hp, post = wolf[0], wolf[1]
+        if k in breaks:
             i = k - start
+            a, refilled = breaks[k]
+            name = BREAK_ANIMS.get(a) or BREAK_BLOW_ANIMS[a]
             b = {"key": f"e{len(events):03d}", "type": "posture_break", "frame": i, "t": t, "time_s": f"{t:.2f}",
-                 "phase": ov.phase[i]}
+                 "phase": ov.phase[i], "break_anim": f"{a} {name}" + ("" if refilled else " (posture did not refill)")}
             b["ans"] = fa.answer(ov, b, b["phase"])
             if not b["ans"]["anims"]:
                 hit = next((e for e in events[::-1] if e["type"] == "damage" and t - e["t"] <= BREAK_AFTER_HIT
@@ -296,7 +357,6 @@ def wolf_events(frames, ov, start, end):
                     b["ans"] = dict(hit["ans"], hits=[h + f"（{hit['time_s']}s 这一击把架势打满）" for h in hit["ans"]["hits"]],
                                     flags=list(hit["ans"]["flags"]))
             events.append(b)
-        prev_post = post
         if prev is not None:
             if prev == 0 and hp > 0:
                 quiet_until = t + RESURRECT_QUIET
@@ -309,7 +369,6 @@ def wolf_events(frames, ov, start, end):
                 if hp > 0 and any(REVERSAL_WINDOW[0] <= x - t <= REVERSAL_WINDOW[1] for x in struck):
                     reversals.append((t, prev, hp))
                     prev = hp
-                    prev_post = post
                     continue
                 d = {"key": f"e{len(events):03d}", "type": "damage", "frame": i, "t": t, "time_s": f"{t:.2f}",
                      "phase": ov.phase[i], "hp_before": prev, "hp_after": hp, "post_after": post}
@@ -381,6 +440,9 @@ def main():
         for r in rows:
             print(f"  {r['time_s']:>8s} s  phase {r['phase']}  {r['type']:13s} {r['move_zh'] or '—':24s} "
                   f"{r['anims']:12s} {r['flags']}")
+        brk = [f"{e['time_s']}s {e['break_anim']}" for e in events if e["type"] == "posture_break"]
+        if brk:
+            print(f"  posture breaks: {brk}")
         if ov.reversals:
             print(f"  lightning reversals that cost HP (not failures): {[f'{t:.2f}s {a}->{b}' for t, a, b in ov.reversals]}")
         print(f"  {len(occs)} move occurrences, {sum(bool(o['failures']) for o in occs)} of them hit you; "
