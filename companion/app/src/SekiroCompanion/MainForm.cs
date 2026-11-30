@@ -11,7 +11,7 @@ internal sealed class MainForm : Form
     private readonly Recorder _recorder = new();
     private readonly UploadQueue _uploads;
     private readonly Label _game = new(), _recording = new(), _upload = new(), _site = new();
-    private readonly TextBox _code = new() { PlaceholderText = "https://…#sbpa_…", Width = 300 };
+    private readonly TextBox _code = new() { PlaceholderText = "https://…#sbpa_…" };
     private readonly Button _connect = new() { AutoSize = true };
     private readonly ListBox _recent = new() { Height = 140, Dock = DockStyle.Fill, IntegralHeight = false };
     private readonly Label _intro = new(), _gameLabel = new(), _recordingLabel = new(), _uploadLabel = new(),
@@ -25,35 +25,55 @@ internal sealed class MainForm : Form
         _uploads = new UploadQueue(_settings);
         if (_settings.Language is "en" or "zh") Strings.Chinese = _settings.Language == "zh";
         Font = new Font("Microsoft YaHei UI", 9f);
-        ClientSize = new Size(520, 430);
-        MinimumSize = new Size(480, 400);
+        ClientSize = new Size(560, 440);
+        MinimumSize = new Size(420, 400);
         StartPosition = FormStartPosition.CenterScreen;
 
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(12), AutoSize = false };
+        // Rows: the intro with the language button, four status lines, the connection, the recent fights. The first
+        // column holds only the short status labels; everything else takes the window's width and wraps.
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(12) };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+        var header = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoSize = true, Margin = new Padding(0, 0, 0, 10) };
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         _intro.AutoSize = true;
-        _intro.MaximumSize = new Size(400, 0);
-        _intro.Margin = new Padding(0, 0, 0, 10);
-        layout.Controls.Add(_intro, 0, 0);
-        layout.Controls.Add(_language, 1, 0);
+        _intro.Margin = new Padding(0, 0, 12, 0);
+        header.Controls.Add(_intro, 0, 0);
+        _language.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        header.Controls.Add(_language, 1, 0);
+        layout.Controls.Add(header, 0, 0);
+        layout.SetColumnSpan(header, 2);
+
         AddRow(layout, 1, _gameLabel, _game);
         AddRow(layout, 2, _recordingLabel, _recording);
         AddRow(layout, 3, _uploadLabel, _upload);
         AddRow(layout, 4, _siteLabel, _site);
 
-        var connectRow = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
-        connectRow.Controls.Add(_code);
-        connectRow.Controls.Add(_connect);
-        layout.Controls.Add(connectRow, 1, 5);
+        var connectRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoSize = true, Margin = new Padding(0, 2, 0, 0) };
+        connectRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        connectRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        _code.Width = 100;                                   // a minimum; the anchors stretch it to the column
+        _code.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        connectRow.Controls.Add(_code, 0, 0);
+        _connect.Anchor = AnchorStyles.Right;
+        connectRow.Controls.Add(_connect, 1, 0);
+        layout.Controls.Add(connectRow, 0, 5);
+        layout.SetColumnSpan(connectRow, 2);
+
         _recentLabel.AutoSize = true;
         _recentLabel.Margin = new Padding(0, 10, 0, 4);
         layout.Controls.Add(_recentLabel, 0, 6);
         layout.SetColumnSpan(_recentLabel, 2);
         layout.Controls.Add(_recent, 0, 7);
         layout.SetColumnSpan(_recent, 2);
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        for (int i = 0; i < 7; i++) layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         Controls.Add(layout);
+        // labels wrap only up to a maximum width: keep it the room they have as the window is resized
+        Resize += (_, _) => FitLabels(layout);
+        Shown += (_, _) => FitLabels(layout);
 
         _connect.Click += async (_, _) => await ToggleConnection();
         _language.Click += (_, _) =>
@@ -71,6 +91,7 @@ internal sealed class MainForm : Form
         FormClosing += (_, _) => { _recorder.Dispose(); _uploads.Dispose(); };
 
         ApplyTexts();
+        FitLabels(layout);
         ShowRecent();
         _recorder.Start();
         _uploads.Start();
@@ -91,6 +112,15 @@ internal sealed class MainForm : Form
         ShowRecorder(_recorder.Current);
         ShowConnection();
         ShowUploads();
+    }
+
+    private void FitLabels(TableLayoutPanel layout)
+    {
+        int full = Math.Max(100, ClientSize.Width - layout.Padding.Horizontal - layout.Margin.Horizontal);
+        _intro.MaximumSize = new Size(Math.Max(100, full - _language.Width - 24), 0);
+        int labels = new[] { _gameLabel, _recordingLabel, _uploadLabel, _siteLabel }.Max(l => l.PreferredWidth) + 12;
+        foreach (var v in new[] { _game, _recording, _upload, _site })
+            v.MaximumSize = new Size(Math.Max(80, full - labels - 4), 0);
     }
 
     private static void AddRow(TableLayoutPanel layout, int row, Label label, Label value)
