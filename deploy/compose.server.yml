@@ -10,6 +10,9 @@ services:
     environment:
       # the session cookie only travels over HTTPS
       COOKIE_SECURE: "true"
+      # the companion app's download and the oldest version the site takes (deploy/README.md, The companion app)
+      COMPANION_DOWNLOAD_URL: ${COMPANION_DOWNLOAD_URL:-}
+      COMPANION_MIN_VERSION: ${COMPANION_MIN_VERSION:-0.1.0}
 
   frontend:
     ports: !reset []

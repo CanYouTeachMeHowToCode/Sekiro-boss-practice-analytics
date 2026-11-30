@@ -16,7 +16,7 @@ fight's log to the site, where the worker turns it into the report (`analysis/se
   (decision 6).
 - **Only castle Genichiro** is recorded. Inner Genichiro and the Sword Saint fight's Genichiro are recognised and
   shown as not supported.
-- **The connection.** The site's account page gives a connection code, `https://<site>#sbpa_…`: the site's address and
+- **The connection.** The site's Companion App page gives a connection code, `https://<site>#sbpa_…`: the site's address and
   a token that can only upload fights and list the user's own fights, and that the user can revoke there. The app
   keeps the token encrypted with Windows DPAPI for the current user. It never sees the password, and no server address
   is built in.
@@ -56,3 +56,16 @@ The tests check the app against the Python reader and analysis on reference data
 entries, numbers are written exactly as Python writes them, and fights split where the analysis splits them. Reading
 a live game is checked by running the app and `sekiro_state.py fights` on the same fight and comparing the logs row by
 row (companion plan step 5).
+
+## Releasing
+
+Testers get a build CI made from a tagged commit, never one made on a personal computer
+(`.github/workflows/companion-release.yml`; owner decision, 2026-11-30: GitHub releases):
+
+1. Set `AppVersion.Current` (`src/SekiroCompanion.Core/Checks.cs`) to the new version and merge it.
+2. On GitHub, draft a release with the tag `companion-v<version>` (for example `companion-v0.1.0`) on the branch to ship,
+   tick **Set as a pre-release** so it does not take the place of the product's latest release, and publish it.
+3. The workflow checks that the tag matches `AppVersion.Current`, runs the tests, publishes the exe, and attaches
+   `SekiroCompanion-<version>.exe` and `SekiroCompanion-<version>.exe.sha256` to the release (about 5 minutes).
+4. Point the server's `COMPANION_DOWNLOAD_URL` at the new exe (`deploy/README.md`). To make older apps ask for the
+   update, also set `COMPANION_MIN_VERSION`.

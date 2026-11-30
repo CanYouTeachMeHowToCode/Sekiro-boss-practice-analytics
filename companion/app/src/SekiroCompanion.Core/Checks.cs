@@ -53,7 +53,7 @@ public static class GameChecks
     }
 }
 
-/// <summary>The connection code the site's account page gives: the site's address and a connection token, as
+/// <summary>The connection code the site's Companion App page gives: the site's address and a connection token, as
 /// "https://site.example#sbpa_...". The app needs nothing else to reach the site, so no server address is built in.</summary>
 public sealed record ConnectionCode(Uri Site, string Token)
 {
