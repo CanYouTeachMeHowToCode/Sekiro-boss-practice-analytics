@@ -1,0 +1,180 @@
+using System.Diagnostics;
+using SekiroCompanion.Core;
+
+namespace SekiroCompanion;
+
+/// <summary>The app's one window: what it sees (game, recording, uploads), the connection to the site, and the recent
+/// fights. The recording and the uploads run in the background (Recorder, UploadQueue).</summary>
+internal sealed class MainForm : Form
+{
+    private readonly Settings _settings = Settings.Load();
+    private readonly Recorder _recorder = new();
+    private readonly UploadQueue _uploads;
+    private readonly Label _game = new(), _recording = new(), _upload = new(), _site = new();
+    private readonly TextBox _code = new() { PlaceholderText = "https://…#sbpa_…", Width = 300 };
+    private readonly Button _connect = new() { AutoSize = true };
+    private readonly ListBox _recent = new() { Height = 140, Dock = DockStyle.Fill, IntegralHeight = false };
+    private int _sent;
+    private UploadQueue.State _uploadState = new(0, false, null);
+
+    public MainForm()
+    {
+        _uploads = new UploadQueue(_settings);
+        Text = $"{Strings.Title} {AppVersion.Current}";
+        Font = new Font("Microsoft YaHei UI", 9f);
+        ClientSize = new Size(520, 430);
+        MinimumSize = new Size(480, 400);
+        StartPosition = FormStartPosition.CenterScreen;
+
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(12), AutoSize = false };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        var intro = new Label { Text = Strings.Intro, AutoSize = true, MaximumSize = new Size(490, 0), Margin = new Padding(0, 0, 0, 10) };
+        layout.Controls.Add(intro, 0, 0);
+        layout.SetColumnSpan(intro, 2);
+        AddRow(layout, 1, Strings.GameLabel, _game);
+        AddRow(layout, 2, Strings.RecordingLabel, _recording);
+        AddRow(layout, 3, Strings.UploadLabel, _upload);
+        AddRow(layout, 4, Strings.SiteLabel, _site);
+
+        var connectRow = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
+        connectRow.Controls.Add(_code);
+        connectRow.Controls.Add(_connect);
+        layout.Controls.Add(connectRow, 1, 5);
+        var recentLabel = new Label { Text = Strings.Recent, AutoSize = true, Margin = new Padding(0, 10, 0, 4) };
+        layout.Controls.Add(recentLabel, 0, 6);
+        layout.SetColumnSpan(recentLabel, 2);
+        layout.Controls.Add(_recent, 0, 7);
+        layout.SetColumnSpan(_recent, 2);
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        Controls.Add(layout);
+
+        _connect.Click += async (_, _) => await ToggleConnection();
+        _recent.DoubleClick += (_, _) => OpenReport();
+        _recorder.Changed += s => UI(() => ShowRecorder(s));
+        _recorder.FightFinished += _ => _uploads.Wake();
+        _uploads.Changed += s => UI(() => { _uploadState = s; ShowUploads(); });
+        _uploads.Uploaded += f => UI(() => { _sent++; ShowRecent(); ShowUploads(); });
+        FormClosing += (_, _) => { _recorder.Dispose(); _uploads.Dispose(); };
+
+        ShowRecorder(_recorder.Current);
+        ShowConnection();
+        ShowRecent();
+        ShowUploads();
+        _recorder.Start();
+        _uploads.Start();
+        _ = CheckVersion();
+    }
+
+    private static void AddRow(TableLayoutPanel layout, int row, string label, Label value)
+    {
+        layout.Controls.Add(new Label { Text = label, AutoSize = true, Margin = new Padding(0, 4, 12, 4) }, 0, row);
+        value.AutoSize = true;
+        value.Margin = new Padding(0, 4, 0, 4);
+        layout.Controls.Add(value, 1, row);
+    }
+
+    private void UI(Action a)
+    {
+        if (IsDisposed) return;
+        if (InvokeRequired) BeginInvoke(a);
+        else a();
+    }
+
+    private void ShowRecorder(Recorder.Status s)
+    {
+        _game.Text = s.Game switch
+        {
+            Recorder.GameState.Supported => Strings.GameSupported,
+            Recorder.GameState.UnsupportedVersion => Strings.GameUnsupportedVersion,
+            Recorder.GameState.ModEngine => Strings.GameModEngine,
+            Recorder.GameState.UnknownMod => Strings.GameUnknownMod,
+            _ => Strings.GameNotRunning,
+        };
+        _recording.Text = s.Game != Recorder.GameState.Supported ? Strings.NotRecording
+            : s.Recording ? Strings.Recording
+            : s.UnsupportedFight ? Strings.UnsupportedFight
+            : Strings.Waiting;
+    }
+
+    private void ShowUploads()
+    {
+        int waiting = _uploadState.Waiting;
+        _upload.Text = _uploadState.Unauthorized ? Strings.Unauthorized
+            : _settings.Connection is null && waiting > 0 ? Strings.NotConnectedUploads(waiting)
+            : waiting > 0 ? Strings.WaitingUploads(waiting)
+            : _uploadState.LastRefusal is string code ? Strings.Refused(code)
+            : Strings.Uploaded(_sent);
+    }
+
+    private void ShowConnection()
+    {
+        var c = _settings.Connection;
+        _site.Text = c is null ? Strings.NotConnected : Strings.Connected(c.Site.Host);
+        _connect.Text = c is null ? Strings.Connect : Strings.Disconnect;
+        _code.Visible = c is null;
+    }
+
+    private void ShowRecent()
+    {
+        _recent.Items.Clear();
+        foreach (var f in _settings.Recent) _recent.Items.Add(new RecentItem(f));
+    }
+
+    private sealed record RecentItem(Settings.RecentFight Fight)
+    {
+        public override string ToString() => Fight.StartedAt.ToLocalTime().ToString("g");
+    }
+
+    private void OpenReport()
+    {
+        if (_recent.SelectedItem is RecentItem item)
+            Process.Start(new ProcessStartInfo(item.Fight.ReportUrl) { UseShellExecute = true });
+    }
+
+    private async Task ToggleConnection()
+    {
+        if (_settings.Connection is not null)
+        {
+            _settings.Disconnect();
+            ShowConnection();
+            return;
+        }
+        var code = ConnectionCode.Parse(_code.Text);
+        if (code is null)
+        {
+            MessageBox.Show(this, Strings.BadCode, Strings.Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        _connect.Enabled = false;
+        var version = await new SiteClient(code).GetVersionAsync();
+        _connect.Enabled = true;
+        if (version is null)
+        {
+            MessageBox.Show(this, Strings.SiteUnreachable, Strings.Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        _settings.Connect(code);
+        _code.Text = "";
+        ShowConnection();
+        ShowUploads();
+        _uploads.Wake();
+        WarnIfTooOld(version);
+    }
+
+    private async Task CheckVersion()
+    {
+        var c = _settings.Connection;
+        if (c is null) return;
+        var version = await new SiteClient(c).GetVersionAsync();
+        if (version is not null) UI(() => WarnIfTooOld(version));
+    }
+
+    private void WarnIfTooOld(SiteClient.VersionInfo version)
+    {
+        if (!AppVersion.Older(AppVersion.Current, version.MinVersion)) return;
+        MessageBox.Show(this, Strings.TooOld(version.MinVersion), Strings.Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        if (version.DownloadUrl is string url && Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps)
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+    }
+}

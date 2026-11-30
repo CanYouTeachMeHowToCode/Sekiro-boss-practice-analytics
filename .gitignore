@@ -249,3 +249,8 @@ research/failure_attribution/recordings.local.json
 # Render tools (research/ground_truth/scripts/render): .NET build output
 research/ground_truth/scripts/render/*/bin/
 research/ground_truth/scripts/render/*/obj/
+
+# the companion app's build output (V4 M5)
+companion/app/**/bin/
+companion/app/**/obj/
+companion/app/publish/
