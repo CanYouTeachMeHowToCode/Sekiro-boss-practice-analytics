@@ -243,3 +243,89 @@ export interface AdminRecording extends Recording {
 export interface AdminRecordingReport extends RecordingReport {
   owner: string;
 }
+
+/** A connection token of the companion app as the companion page lists it: never the token itself. */
+export interface CompanionToken {
+  id: string;
+  created_at: string;
+  last_used_at: string | null;
+  revoked: boolean;
+}
+
+/** A token just created: the only time the token itself is shown. */
+export interface NewCompanionToken extends CompanionToken {
+  token: string;
+}
+
+export interface CompanionVersion {
+  min_version: string;
+  /** Where the app is downloaded; null until the deployment sets it. */
+  download_url: string | null;
+}
+
+/** Where an uploaded fight log is, see backend app/worker/jobs.py. */
+export type FightStatus = "queued" | "processing" | "rejected" | "done" | "failed";
+
+/** A fight the companion app logged from the game's memory and uploaded. */
+export interface Fight {
+  id: string;
+  boss_id: string;
+  status: FightStatus;
+  reject_code: string | null;
+  /** When the fight started, by the player's clock. */
+  started_at: string | null;
+  duration_s: number | null;
+  won: boolean | null;
+  phase_reached: number | null;
+  /** The app was started after the fight had begun, so its start is missing. */
+  from_log_start: boolean | null;
+  app_version: string;
+  game_version: string;
+  analysis_version: string | null;
+  created_at: string;
+  processed_at: string | null;
+}
+
+export interface FightFailure {
+  id: string;
+  /** Seconds into the fight. */
+  time_s: number;
+  type: RecordingFailureType;
+  phase: number;
+  sure: boolean;
+  move_id: string | null;
+  candidates: MoveCandidate[];
+  events: { type: RecordingFailureType; time_s: number }[];
+}
+
+/** One time a move came (it reached its damage window): its move when certain, else the moves it could be. */
+export interface FightOccurrence {
+  id: string;
+  start_s: number;
+  end_s: number;
+  first_damage_s: number;
+  phase: number;
+  move_id: string | null;
+  candidates: string[];
+  /** One of the fight's failures fell inside it with the same move. */
+  hit: boolean;
+}
+
+/** How often a move came and hit, and the failures it caused: both counts are observed in the game's memory. */
+export interface MoveCount {
+  move_id: string;
+  came: number;
+  hit: number;
+  damage: number;
+  posture_break: number;
+  death: number;
+}
+
+export interface FightReport {
+  fight: Fight;
+  failures: FightFailure[];
+  occurrences: FightOccurrence[];
+  by_move: MoveCount[];
+  uncertain_occurrences: number;
+  uncertain_failures: number;
+}

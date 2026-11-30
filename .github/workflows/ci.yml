@@ -212,6 +212,13 @@ jobs:
           docker compose exec -T worker python -c "from sekiro_analysis import pipeline; print('pipeline', pipeline.VERSION)"
           docker compose exec -T worker python -m sekiro_analysis.decode
 
+      # The companion app's fight logs need no data folder: the log analysis and its tables are in the image, so the
+      # worker analyses a log right away (V4 M5).
+      - name: Analyse a fight log in the worker image
+        run: |
+          docker compose cp backend/tests/data/companion_phase3_lightning.csv.gz worker:/tmp/fight.csv.gz
+          docker compose exec -T worker python -c "from sekiro_analysis.gamelog import VERSION, fights; f = fights.analyze('/tmp/fight.csv.gz'); print(VERSION, len(f), 'fight,', len(f[0].failures), 'failures'); assert len(f) == 1 and len(f[0].failures) == 2"
+
       # Stopping the stack without -v must keep accounts and attempts in the
       # postgres-data volume (V3 success criteria: restart, data persists).
       - name: Restart the stack and check the data persisted

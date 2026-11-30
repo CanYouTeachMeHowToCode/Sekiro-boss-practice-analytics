@@ -418,4 +418,82 @@ describe("frontend calling the real backend", () => {
 
     await deleteRecording(id);
   });
+
+  it("connects the companion app, takes a fight from it by token, and shows the analysed report", async () => {
+    const { register } = await import("../src/api/auth");
+    const { createCompanionToken, deleteFight, getFightReport, listCompanionTokens, listFights, revokeCompanionToken } =
+      await import("../src/api/companion");
+
+    const created = await createCompanionToken();
+    expect(created.token).toMatch(/^sbpa_/);
+    expect((await listCompanionTokens()).map((tok) => tok.id)).toContain(created.id);
+
+    // the app: only the token, the log of a fight as its body (the owner's 57 s phase-3 test log)
+    const log = readFileSync(join(BACKEND_DIR, "tests", "data", "companion_phase3_lightning.csv.gz"));
+    const params = new URLSearchParams({
+      client_fight_id: "integration-fight-0001",
+      app_version: "0.1.0",
+      game_sha256: "637aca527538c0ec6e1f136c8ed66046e95dfbdbb1f51926e134d9916398b856",
+      started_at: "2026-11-30T02:31:13Z",
+    });
+    const upload = (token: string) =>
+      fetch(`${API_BASE_URL}/companion/fights?${params}`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/gzip" },
+        body: log,
+      });
+    const res = await upload(created.token);
+    expect(res.status).toBe(201);
+    const uploaded = (await res.json()) as { id: string; status: string; report_path: string };
+    expect(uploaded).toMatchObject({ status: "queued", report_path: `/fights/${uploaded.id}` });
+
+    // one step of the worker: the fight log goes first, analysed with sekiro_analysis.gamelog
+    const worker = spawnSync(
+      resolvePython(),
+      [
+        "-c",
+        "from app.db.session import get_sessionmaker\n" +
+          "from app.worker import jobs\n" +
+          "from app.worker.analyzer import load_log_analyzer\n" +
+          "with get_sessionmaker()() as s:\n" +
+          "    print(jobs.process_next_fight(s, load_log_analyzer()).status)\n",
+      ],
+      {
+        cwd: BACKEND_DIR,
+        env: { ...process.env, DATABASE_URL: integrationDatabaseUrl(), RECORDINGS_DIR: recordingsDir,
+               PYTHONPATH: join(REPO_DIR, "analysis") },
+        encoding: "utf-8",
+      }
+    );
+    expect(worker.stderr).not.toMatch(/Traceback/);
+    expect(worker.stdout.trim()).toBe("done");
+
+    const fights = await listFights();
+    expect(fights.map((f) => f.id)).toContain(uploaded.id);
+    const report = await getFightReport(uploaded.id);
+    expect(report.fight).toMatchObject({ status: "done", won: false, phase_reached: 3, from_log_start: true,
+                                         app_version: "0.1.0", game_version: "1.06", analysis_version: "log-v1" });
+    expect(report.failures.map((f) => [f.type, f.move_id, f.sure])).toEqual([
+      ["damage", "lightning-of-tomoe-smash", true],
+      ["death", "slash-combo", true],
+    ]);
+    expect(report.occurrences).toHaveLength(13);
+    expect(report.by_move.find((m) => m.move_id === "lightning-of-tomoe-smash")).toMatchObject({ hit: 1, damage: 1 });
+
+    const firstUserCookies = new Map(cookieJar);
+    cookieJar.clear();
+    try {
+      await register({ username: "integration_genichiro", password: "kusabimaru" });
+      expect(await listFights()).toEqual([]);
+      await expect(getFightReport(uploaded.id)).rejects.toMatchObject({ status: 404 });
+    } finally {
+      cookieJar.clear();
+      for (const [name, value] of firstUserCookies) cookieJar.set(name, value);
+    }
+
+    await revokeCompanionToken(created.id);
+    expect((await upload(created.token)).status).toBe(401);
+    await deleteFight(uploaded.id);
+    expect((await listFights()).map((f) => f.id)).not.toContain(uploaded.id);
+  });
 });

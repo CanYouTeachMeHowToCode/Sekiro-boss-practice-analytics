@@ -4,6 +4,8 @@ import AdminPage from "./pages/AdminPage";
 import AuthPage from "./pages/AuthPage";
 import BossSelectionPage from "./pages/BossSelectionPage";
 import BossDashboardPage from "./pages/BossDashboardPage";
+import CompanionPage from "./pages/CompanionPage";
+import FightReportPage from "./pages/FightReportPage";
 import HomePage from "./pages/HomePage";
 import RecordingReportPage from "./pages/RecordingReportPage";
 import RecordingsPage from "./pages/RecordingsPage";
@@ -22,6 +24,8 @@ export default function App() {
         <Route path="/recordings" element={<RecordingsPage />} />
         <Route path="/recordings/upload" element={<UploadRecordingPage />} />
         <Route path="/recordings/:recordingId" element={<RecordingReportPage />} />
+        <Route path="/companion" element={<CompanionPage />} />
+        <Route path="/fights/:fightId" element={<FightReportPage />} />
         <Route path="/admin" element={<AdminPage />} />
         <Route path="/admin/recordings/:recordingId" element={<RecordingReportPage admin />} />
       </Routes>
