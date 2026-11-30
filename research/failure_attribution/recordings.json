@@ -474,6 +474,16 @@
       "overlay": true,
       "use": "reference: dev-menu fight recorded for version 5, taking perilous grabs (phase 3) on purpose",
       "set": "development"
+    },
+    {
+      "id": "2026-11-29-castle-1",
+      "file_name": "辅助程序测试/辅助程序测试1.mp4",
+      "sha256": "fb7c07d81fd8b23b15ad7a33f4eb57eb12bb5cbb5d63b11d818d0db741c30ad2",
+      "ruleset": "vanilla",
+      "game_version": "1.06",
+      "overlay": false,
+      "use": "companion plan step 3 test: normal fights without the dev menu, logged by sekiro_state.py fights (game_state/work/step3-test-1.csv), Steam background recording; failures labelled blind by the owner",
+      "set": "test"
     }
   ]
 }
