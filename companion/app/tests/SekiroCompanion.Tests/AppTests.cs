@@ -78,8 +78,12 @@ public class ConnectionCodeTests
     }
 }
 
-public class LogWriterTests
+public class LogWriterTests : IDisposable
 {
+    private readonly string _dir = Directory.CreateTempSubdirectory("sekiro-companion-test-").FullName;
+
+    public void Dispose() => Directory.Delete(_dir, recursive: true);
+
     private static string Read(string gz)
     {
         using var s = new GZipStream(File.OpenRead(gz), CompressionMode.Decompress);
@@ -89,8 +93,7 @@ public class LogWriterTests
     [Fact]
     public void AFightIsWrittenWithItsLeadInAndKeptForUpload()
     {
-        string dir = Directory.CreateTempSubdirectory().FullName;
-        var w = new FightLogWriter(dir, DateTimeOffset.UnixEpoch, "abc", ["lead\r\n"]);
+        var w = new FightLogWriter(_dir, DateTimeOffset.UnixEpoch, "abc", ["lead\r\n"]);
         for (int i = 0; i < FightLogWriter.MinFrames; i++) w.WriteFrame([$"frame {i}\r\n"]);
         var log = w.Finish();
         Assert.NotNull(log);
@@ -105,10 +108,9 @@ public class LogWriterTests
     [Fact]
     public void ATooShortFightIsDropped()
     {
-        string dir = Directory.CreateTempSubdirectory().FullName;
-        var w = new FightLogWriter(dir, DateTimeOffset.UnixEpoch, "abc", []);
+        var w = new FightLogWriter(_dir, DateTimeOffset.UnixEpoch, "abc", []);
         w.WriteFrame(["x\r\n"]);
         Assert.Null(w.Finish());
-        Assert.Empty(Directory.GetFiles(dir));
+        Assert.Empty(Directory.GetFiles(_dir));
     }
 }
