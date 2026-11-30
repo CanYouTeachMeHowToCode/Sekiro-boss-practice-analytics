@@ -1,0 +1,58 @@
+# The companion app
+
+A small Windows app the player keeps open while fighting castle Genichiro (V4 M5, [`companion/plan.md`](../plan.md)).
+It reads the boss's animations, HP and posture from the running game's memory, 60 times a second, and uploads each
+fight's log to the site, where the worker turns it into the report (`analysis/sekiro_analysis/gamelog`).
+
+## What it reads, and what it does not
+
+- **Read-only.** It opens `sekiro.exe` with `PROCESS_VM_READ | PROCESS_QUERY_LIMITED_INFORMATION` and only calls
+  `ReadProcessMemory`. It never writes to the game, injects code or changes game files, and needs no administrator
+  rights: the same kind of access a speedrun timer's autosplitter uses.
+- **Only the game's numbers.** Wolf's and castle Genichiro's HP, posture, position and animation record. No screen
+  capture, nothing else on the computer.
+- **Only Sekiro 1.06 without mods.** `sekiro.exe` is checked by SHA-256; a `dinput8.dll` in the game folder must be
+  the debug menu (`GameChecks.KnownDinput8`), so Mod Engine (Resurrection) and unknown mods are turned away
+  (decision 6).
+- **Only castle Genichiro** is recorded. Inner Genichiro and the Sword Saint fight's Genichiro are recognised and
+  shown as not supported.
+- **The connection.** The site's account page gives a connection code, `https://<site>#sbpa_…`: the site's address and
+  a token that can only upload fights and list the user's own fights, and that the user can revoke there. The app
+  keeps the token encrypted with Windows DPAPI for the current user. It never sees the password, and no server address
+  is built in.
+- **Local files**, in `%LOCALAPPDATA%\SekiroCompanion`: `settings.json` (the site, the encrypted token, the recent
+  fights) and `pending/` (logs waiting to be uploaded; each is deleted once the site has it). Uninstalling is deleting
+  the exe and that folder.
+
+## The log
+
+The app writes the same CSV as `research/game_state/sekiro_state.py fights` (`LogFormat`), gzip-compressed, one file
+per fight: a row for Wolf and one for each castle Genichiro character per frame. A fight starts when castle Genichiro
+is there and ends when he has been gone for more than 3 s, or when a new phase-1/2 character appears: the rule of the
+analysis's `split_fights`, so every upload holds exactly one fight. Half a second of Wolf's rows before the boss
+appears leads each log, so the analysis knows the start of the fight is in it (a log that begins with the boss there
+means the app was started mid-fight).
+
+The memory offsets for HP, posture, position, the enemy list and the lock-on come from GrigLog's
+[SekiroNumbersMod](https://github.com/GrigLog/SekiroNumbersMod); it has no license, so only those facts are used, none
+of its code. The entity / NpcParam / NpcThinkParam fields and the animation record were found in this project's
+research (`research/game_state/README.md`).
+
+## Build, test, publish
+
+Needs the .NET 10 SDK, on Windows.
+
+```text
+dotnet test SekiroCompanion.slnx                     # the tests (also the CI's companion-app job)
+dotnet publish src/SekiroCompanion -c Release -o publish
+```
+
+`publish/SekiroCompanion.exe` is one self-contained file (about 50 MB): the player needs no .NET install. It is not
+code-signed during the private test (decision 8), so Windows shows "Windows protected your PC" the first time; the
+tester notice says how to continue.
+
+The tests check the app against the Python reader and analysis on reference data from a log the owner recorded
+(`tests/make_fixtures.py` writes `tests/SekiroCompanion.Tests/Fixtures`): the animation records parse to the same
+entries, numbers are written exactly as Python writes them, and fights split where the analysis splits them. Reading
+a live game is checked by running the app and `sekiro_state.py fights` on the same fight and comparing the logs row by
+row (companion plan step 5).

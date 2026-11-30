@@ -1,0 +1,185 @@
+using System.Diagnostics;
+
+namespace SekiroCompanion.Core;
+
+/// <summary>
+/// The app's recording loop, on its own thread: finds the game, checks it is a supported one (GameChecks), and while
+/// castle Genichiro is there writes each frame to the fight's log, 60 times a second, as research/game_state/
+/// sekiro_state.py `fights` does. A finished fight's log goes to the pending folder for the UploadQueue.
+/// </summary>
+public sealed class Recorder : IDisposable
+{
+    public enum GameState { NotRunning, Supported, UnsupportedVersion, ModEngine, UnknownMod }
+
+    public sealed record Status(GameState Game, bool Recording, bool UnsupportedFight);
+
+    public const double FrameSeconds = 1.0 / 60;
+    public const int LeadInFrames = 30;
+
+    public event Action<Status>? Changed;
+    public event Action<FightLog>? FightFinished;
+
+    private readonly Thread _thread;
+    private volatile bool _stop;
+    private Status _status = new(GameState.NotRunning, false, false);
+
+    public Recorder()
+    {
+        _thread = new Thread(Run) { IsBackground = true, Name = "recorder", Priority = ThreadPriority.AboveNormal };
+    }
+
+    public Status Current => _status;
+
+    public void Start() => _thread.Start();
+
+    private void Publish(Status s)
+    {
+        if (s == _status) return;
+        _status = s;
+        Changed?.Invoke(s);
+    }
+
+    private void Run()
+    {
+        Native.timeBeginPeriod(1);
+        try
+        {
+            while (!_stop)
+            {
+                using var game = GameProcess.TryOpen();
+                if (game is null)
+                {
+                    Publish(new Status(GameState.NotRunning, false, false));
+                    Sleep(2.0);
+                    continue;
+                }
+                Record(game);
+            }
+        }
+        finally
+        {
+            Native.timeEndPeriod(1);
+        }
+    }
+
+    private void Sleep(double seconds)
+    {
+        var until = Stopwatch.GetTimestamp() + (long)(seconds * Stopwatch.Frequency);
+        while (!_stop && Stopwatch.GetTimestamp() < until) Thread.Sleep(50);
+    }
+
+    private static GameState Check(GameProcess game, out string exeSha256)
+    {
+        exeSha256 = game.ExeSha256();
+        var verdict = GameChecks.Check(exeSha256, game.Modules().Select(m => (m.Name, m.Path)), GameChecks.Sha256OfFile);
+        return verdict switch
+        {
+            GameChecks.Verdict.Supported => GameState.Supported,
+            GameChecks.Verdict.UnsupportedVersion => GameState.UnsupportedVersion,
+            GameChecks.Verdict.ModEngine => GameState.ModEngine,
+            _ => GameState.UnknownMod,
+        };
+    }
+
+    private void Record(GameProcess game)
+    {
+        GameState state;
+        string exeSha256;
+        try
+        {
+            state = Check(game, out exeSha256);
+        }
+        catch (IOException)
+        {
+            Sleep(2.0);
+            return;
+        }
+        if (state != GameState.Supported)
+        {
+            Publish(new Status(state, false, false));
+            while (!_stop && game.Running) Sleep(2.0);
+            return;
+        }
+        var reader = new StateReader(game);
+        var segmenter = new FightSegmenter();
+        var leadIn = new Queue<string>();
+        FightLogWriter? writer = null;
+        List<Tracked> tracked = [];
+        bool unsupportedFight = false;
+        double lastList = double.NegativeInfinity;
+        long t0 = Stopwatch.GetTimestamp();
+        double next = 0;
+        Publish(new Status(GameState.Supported, false, false));
+        try
+        {
+            while (!_stop && game.Running)
+            {
+                double now = (Stopwatch.GetTimestamp() - t0) / (double)Stopwatch.Frequency;
+                if (now - lastList > 1.0)                    // the character list changes rarely: once a second
+                {
+                    tracked = reader.Genichiros();
+                    unsupportedFight = tracked.Any(t => Placements.Unsupported.Contains(t.Entity));
+                    lastList = now;
+                }
+                double unix = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
+                var player = reader.Player();
+                string wolfRow = LogFormat.WolfRow(now, unix, player, reader.Raw(player?.Chr));
+                var lockPoint = reader.LockPoint();
+                var bossRows = new List<string>();
+                bool present = false;
+                ulong? c7100 = null;
+                foreach (var t in tracked)
+                {
+                    if (!Placements.Castle.Contains(t.Entity)) continue;
+                    var c = reader.Character(t.Chr);
+                    if (c is null) continue;
+                    byte[]? raw = reader.Raw(t.Chr);
+                    bool locked = lockPoint is not null && c.Pos is not null && LogFormat.Distance(c.Pos, lockPoint) < 3.0;
+                    bossRows.Add(LogFormat.BossRow(now, unix, t, c, locked, raw));
+                    if (raw is not null)
+                    {
+                        present = true;
+                        if (t.Entity == Placements.CastlePhases12) c7100 = t.Chr;
+                    }
+                }
+                var d = segmenter.Next(now, present, c7100);
+                if (d.EndBefore) Finish(ref writer);
+                if (d.StartBefore) writer = new FightLogWriter(Settings.PendingFolder, DateTimeOffset.UtcNow, exeSha256, leadIn);
+                if (d.Write)
+                {
+                    writer!.WriteFrame([wolfRow, .. bossRows]);
+                    leadIn.Clear();
+                }
+                else
+                {
+                    leadIn.Enqueue(wolfRow);
+                    while (leadIn.Count > LeadInFrames) leadIn.Dequeue();
+                }
+                Publish(new Status(GameState.Supported, segmenter.InFight, unsupportedFight && !segmenter.InFight));
+                next += FrameSeconds;
+                double wait = next - (Stopwatch.GetTimestamp() - t0) / (double)Stopwatch.Frequency;
+                if (wait > 0) Thread.Sleep(TimeSpan.FromSeconds(wait));
+                else if (wait < -0.5) next = (Stopwatch.GetTimestamp() - t0) / (double)Stopwatch.Frequency;   // fell behind
+            }
+        }
+        finally
+        {
+            segmenter.Stop();
+            Finish(ref writer);                               // the game closed mid-fight: keep what was logged
+        }
+    }
+
+    private void Finish(ref FightLogWriter? writer)
+    {
+        if (writer is null) return;
+        var log = writer.Finish();
+        writer = null;
+        if (log is not null) FightFinished?.Invoke(log);
+    }
+
+    public void Dispose()
+    {
+        _stop = true;
+        if (_thread.IsAlive) _thread.Join(TimeSpan.FromSeconds(3));
+    }
+}
