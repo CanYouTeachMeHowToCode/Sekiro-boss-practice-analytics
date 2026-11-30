@@ -1593,16 +1593,17 @@ Future V3.1/V4 tests should be added incrementally as those systems exist.
 
 # 49. CI Rules
 
-Current required checks should remain:
+Current required checks should remain (five since 2026-11-30):
 
 ```text
 backend
 frontend
 integration
 docker
+companion-app
 ```
 
-A fifth required check comes with the companion app (owner decision, 2026-11-29; `companion/plan.md`): it builds and tests the app on Windows, so an app that does not compile or misreads its recorded bytes is never shipped.
+`companion-app` (owner decision, 2026-11-29; `companion/plan.md`) builds, tests and publishes the companion app on Windows, so an app that does not compile or misreads its recorded bytes is never shipped. Every job runs on every push and pull request, with no path filters, so all five checks always report.
 
 Do not add CI jobs solely to increase complexity.
 
