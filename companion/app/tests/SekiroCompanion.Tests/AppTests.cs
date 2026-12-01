@@ -255,3 +255,113 @@ public class SitePasswordTests
         Assert.Null(answer.Asked);
     }
 }
+
+public class UploadOutcomeTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "sekiro-upload-" + Guid.NewGuid().ToString("N"));
+    private const string Token = "sbpa_abcdefghijklmnopqrstuvwxyz0123456789-_AB";
+
+    public UploadOutcomeTests() => Directory.CreateDirectory(_dir);
+
+    public void Dispose() => Directory.Delete(_dir, recursive: true);
+
+    private sealed class Answer(System.Net.HttpStatusCode code, string body, string type) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            Task.FromResult(new HttpResponseMessage(code) { Content = new StringContent(body, System.Text.Encoding.UTF8, type) });
+    }
+
+    private async Task<SiteClient.UploadResult> Upload(System.Net.HttpStatusCode code, string body, string type = "application/json")
+    {
+        string path = Path.Combine(_dir, "fight.csv.gz");
+        File.WriteAllBytes(path, [1, 2, 3]);
+        var log = new FightLog(path, "0123456789abcdef", DateTimeOffset.UtcNow, 10, new string('0', 64));
+        var client = new SiteClient(new ConnectionCode(new Uri("https://site.example/"), Token), new HttpClient(new Answer(code, body, type)));
+        return await client.UploadAsync(log, log.GameSha256);
+    }
+
+    [Theory]
+    [InlineData("not_a_log")]
+    [InlineData("unsupported_game")]
+    [InlineData("too_large")]
+    public async Task OnlyTheSitesOwnFinalRefusalsAreRefused(string code)
+    {
+        var result = await Upload(System.Net.HttpStatusCode.BadRequest, $"{{\"detail\":{{\"code\":\"{code}\",\"message\":\"x\"}}}}");
+        Assert.Equal(SiteClient.UploadOutcome.Refused, result.Outcome);
+        Assert.Equal(code, result.Code);
+        Assert.Equal(400, result.Status);
+    }
+
+    [Fact]
+    public async Task AProxysTooLargeKeepsTheFight()
+    {
+        // 2026-12-01: the test server's nginx answered 413 with an HTML page, and 0.2.0 deleted such logs
+        var result = await Upload(System.Net.HttpStatusCode.RequestEntityTooLarge,
+                                  "<html><body>413 Request Entity Too Large</body></html>", "text/html");
+        Assert.Equal(SiteClient.UploadOutcome.TryLater, result.Outcome);
+        Assert.Equal(413, result.Status);
+        Assert.Null(result.Code);
+    }
+
+    [Theory]
+    [InlineData(System.Net.HttpStatusCode.BadRequest, "app_too_old")]     // the update will send it
+    [InlineData(System.Net.HttpStatusCode.BadRequest, "bad_request")]
+    [InlineData(System.Net.HttpStatusCode.InternalServerError, null)]
+    public async Task AnythingElseKeepsTheFight(System.Net.HttpStatusCode status, string? code)
+    {
+        var result = await Upload(status, code is null ? "oops" : $"{{\"detail\":{{\"code\":\"{code}\"}}}}");
+        Assert.Equal(SiteClient.UploadOutcome.TryLater, result.Outcome);
+        Assert.Equal((int)status, result.Status);
+        Assert.Equal(code, result.Code);
+    }
+}
+
+public class AppLogTests : IDisposable
+{
+    private readonly string _folder = Settings.Folder;
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "sekiro-applog-" + Guid.NewGuid().ToString("N"));
+
+    public AppLogTests() => Settings.Folder = _dir;
+
+    public void Dispose()
+    {
+        Settings.Folder = _folder;
+        if (Directory.Exists(_dir)) Directory.Delete(_dir, recursive: true);
+    }
+
+    [Fact]
+    public void TheUsersFoldersAndNameAreMasked()
+    {
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        string scrubbed = AppLog.Scrub($"pending {Path.Combine(local, "SekiroCompanion", "pending")}, exe {Path.Combine(home, "Downloads", "app.exe")}");
+        Assert.Equal($"pending {Path.Combine("%LOCALAPPDATA%", "SekiroCompanion", "pending")}, exe {Path.Combine("%USERPROFILE%", "Downloads", "app.exe")}",
+                     scrubbed);
+        if (Environment.UserName.Length >= 3) Assert.DoesNotContain(Environment.UserName, AppLog.Scrub($"user {Environment.UserName}"));
+    }
+
+    [Fact]
+    public void TheLogRotatesAndKeepsThreeFiles()
+    {
+        string line = new('x', 200_000);
+        for (int i = 0; i < 25; i++) AppLog.Write($"{i} {line}");
+        Assert.True(File.Exists(AppLog.FilePath));
+        Assert.True(File.Exists(AppLog.FilePath + ".1"));
+        Assert.True(File.Exists(AppLog.FilePath + ".2"));
+        Assert.False(File.Exists(AppLog.FilePath + ".3"));
+        Assert.True(new FileInfo(AppLog.FilePath).Length <= AppLog.MaxBytes + 300_000);
+    }
+
+    [Fact]
+    public void TheTailIsTheNewestWholeLinesInOrder()
+    {
+        for (int i = 0; i < 100; i++) AppLog.Write($"line {i:D3}");
+        string tail = AppLog.Tail(200);
+        string[] lines = tail.TrimEnd().Split('\n');
+        Assert.EndsWith("line 099", lines[^1].TrimEnd('\r'));
+        Assert.All(lines, l => Assert.Matches(@"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}Z line \d{3}\r?$", l));
+        using var gz = new GZipStream(new MemoryStream(AppLog.Compressed(200)), CompressionMode.Decompress);
+        using var reader = new StreamReader(gz);
+        Assert.Equal(tail, reader.ReadToEnd());
+    }
+}

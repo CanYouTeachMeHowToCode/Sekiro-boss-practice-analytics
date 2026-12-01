@@ -19,6 +19,12 @@ internal sealed class MainForm : Form
     private static readonly Color Ink = ColorTranslator.FromHtml("#e8e3d6");
     private static readonly Color Gold = ColorTranslator.FromHtml("#d8b86e");
     private static readonly Color Failed = ColorTranslator.FromHtml("#ee7a63");
+    private static readonly Color Good = ColorTranslator.FromHtml("#6fbf8e");
+    private static readonly Color Off = ColorTranslator.FromHtml("#6b7385");
+
+    /// <summary>How much of the log "Send the log" sends (the newest part): about 2 MB of text, a few hundred KB
+    /// compressed, under the site's limit.</summary>
+    private const int LogCharsToSend = 2_000_000;
 
     /// <summary>The smallest window, at 100% scaling: it fits a 1280×720 screen, and below it the site's pages (860 px
     /// wide) and the two bars no longer fit. The largest a new window opens at is Largest; the user may make it bigger.</summary>
@@ -33,11 +39,15 @@ internal sealed class MainForm : Form
     private readonly UploadQueue _uploads;
     private readonly WebView2 _web = new() { Dock = DockStyle.Fill };
     private readonly Label _game = new(), _recording = new(), _upload = new(), _account = new();
+    // a coloured dot before each status: green fine, gold busy or waiting, red a problem, grey off
+    private readonly Label _gameDot = Dot(), _uploadDot = Dot(), _accountDot = Dot();
+    private readonly ContextMenuStrip _moreMenu = new();
+    private readonly ToolStripMenuItem _browserItem = new(), _changeSiteItem = new(), _sendLogItem = new(), _logFolderItem = new();
     private readonly FlowLayoutPanel _status = new();
     private readonly LinkLabel _latest = new();
     private readonly Button _reconnect = new(), _language = new();
     private readonly Button _recordings = new(), _summary = new(), _uploadVideo = new(), _moveset = new(),
-                            _back = new(), _reload = new(), _browser = new(), _changeSite = new();
+                            _back = new(), _reload = new(), _more = new();
     private readonly Panel _content = new() { Dock = DockStyle.Fill };
     private readonly TableLayoutPanel _sitePanel = new();
     private readonly Label _sitePrompt = new(), _siteError = new();
@@ -93,11 +103,16 @@ internal sealed class MainForm : Form
         _moveset.Click += (_, _) => Go(MovesetPage);
         _back.Click += (_, _) => { if (_webReady && _web.CanGoBack) _web.GoBack(); };
         _reload.Click += (_, _) => { if (_webReady) _web.Reload(); };
-        _browser.Click += (_, _) => { if (_webReady) OpenOutside(_web.Source.ToString()); };
-        _changeSite.Click += (_, _) => ShowSitePrompt();
+        _more.Click += (_, _) => _moreMenu.Show(_more, new Point(0, _more.Height));
+        _browserItem.Click += (_, _) => { if (_webReady) OpenOutside(_web.Source.ToString()); };
+        _changeSiteItem.Click += (_, _) => ShowSitePrompt();
+        _sendLogItem.Click += async (_, _) => await SendLogAsync();
+        _logFolderItem.Click += (_, _) => OpenLogFolder();
+        _moreMenu.Items.AddRange([_browserItem, _changeSiteItem, new ToolStripSeparator(), _sendLogItem, _logFolderItem]);
         _latest.LinkClicked += (_, _) => { if (_latest.Tag is string url) OpenInside(url); };
         _reconnect.Click += (_, _) =>
         {
+            AppLog.Write("the user asked to connect again");
             _settings.ForgetToken();
             _refusedSession = null;
             ShowAccount();
@@ -108,17 +123,28 @@ internal sealed class MainForm : Form
         _recorder.Changed += s => UI(() => ShowRecorder(s));
         _recorder.FightFinished += _ => _uploads.Wake();
         _uploads.Changed += s => UI(() => { _uploadState = s; ShowUploads(); ShowAccount(); });
-        _uploads.Uploaded += f => UI(() => { _sent++; ShowLatest(f); ShowUploads(); RefreshFightPages(); });
-        FormClosing += (_, _) => { _connectTimer.Stop(); _recorder.Dispose(); _uploads.Dispose(); };
+        _uploads.Uploaded += _ => UI(() => { _sent++; ShowLatest(); ShowUploads(); RefreshFightPages(); });
+        FormClosing += (_, _) =>
+        {
+            AppLog.Write("app closed");
+            _connectTimer.Stop();
+            _recorder.Dispose();
+            _uploads.Dispose();
+        };
         Shown += async (_, _) => await InitBrowserAsync();
 
         ApplyTexts();
-        if (_settings.Recent.FirstOrDefault() is { } last) ShowLatest(last);
+        ShowLatest();
+        AppLog.Write($"app {AppVersion.Current} started; Windows {Environment.OSVersion.Version}; " +
+                     $"language {(Strings.Chinese ? "zh" : "en")}; site {CurrentSite?.Host ?? "none"}; " +
+                     $"connected {(_settings.Connection is null ? "no" : "yes")}; {UploadQueue.Waiting().Count} fight(s) waiting");
         _recorder.Start();
         _uploads.Start();
     }
 
-    private Uri? Site => _settings.Site is string s ? SiteAddress.Parse(s) : null;
+    private static Label Dot() => new() { Text = "●", AutoSize = true, Margin = new Padding(0, 7, 4, 7), ForeColor = Off };
+
+    private Uri? CurrentSite => _settings.Site is string s ? SiteAddress.Parse(s) : null;
 
     // ------------------------------------------------------------------------------------------------- the layout
 
@@ -138,8 +164,9 @@ internal sealed class MainForm : Form
         items.WrapContents = true;
         items.Margin = Padding.Empty;
         bar.Resize += (_, _) => FitStatus();
-        foreach (var label in new[] { _game, _recording, _upload, _account })
+        foreach (var (dot, label) in new (Label?, Label)[] { (_gameDot, _game), (null, _recording), (_uploadDot, _upload), (_accountDot, _account) })
         {
+            if (dot is not null) items.Controls.Add(dot);
             label.AutoSize = true;
             label.Margin = new Padding(0, 7, 24, 7);
             items.Controls.Add(label);
@@ -170,7 +197,7 @@ internal sealed class MainForm : Form
         bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         bar.Controls.Add(Row(_recordings, _summary, _uploadVideo, _moveset), 0, 0);
-        bar.Controls.Add(Row(_back, _reload, _browser, _changeSite), 1, 0);
+        bar.Controls.Add(Row(_back, _reload, _more), 1, 0);
         return bar;
     }
 
@@ -198,7 +225,7 @@ internal sealed class MainForm : Form
         b.Padding = new Padding(6, 2, 6, 2);
     }
 
-    /// <summary>The first run (or Change Site): the address from the invitation, in the middle of the window.</summary>
+    /// <summary>The first run (or Change CurrentSite): the address from the invitation, in the middle of the window.</summary>
     private void BuildSitePanel()
     {
         _sitePanel.Dock = DockStyle.Fill;
@@ -255,12 +282,15 @@ internal sealed class MainForm : Form
         _moveset.Text = Strings.NavMoveset;
         _back.Text = Strings.NavBack;
         _reload.Text = Strings.NavReload;
-        _browser.Text = Strings.NavBrowser;
-        _changeSite.Text = Strings.NavChangeSite;
+        _more.Text = Strings.NavMore;
+        _browserItem.Text = Strings.NavBrowser;
+        _changeSiteItem.Text = Strings.NavChangeSite;
+        _sendLogItem.Text = Strings.SendLog;
+        _logFolderItem.Text = Strings.OpenLogFolder;
         _reconnect.Text = Strings.Reconnect;
         _sitePrompt.Text = Strings.SitePrompt;
         _siteOpen.Text = Strings.SiteOpen;
-        if (_settings.Recent.FirstOrDefault() is { } last && _latest.Visible) ShowLatest(last);
+        ShowLatest();
         ShowRecorder(_recorder.Current);
         ShowUploads();
         ShowAccount();
@@ -292,6 +322,12 @@ internal sealed class MainForm : Form
             Recorder.GameState.UnknownMod => Strings.GameUnknownMod,
             _ => Strings.GameNotRunning,
         });
+        _gameDot.ForeColor = s.Game switch
+        {
+            Recorder.GameState.Supported => Good,
+            Recorder.GameState.NotRunning => Off,
+            _ => Failed,
+        };
         _recording.Text = Strings.Field(Strings.RecordingLabel,
             s.Game != Recorder.GameState.Supported ? Strings.NotRecording
             : s.Recording ? Strings.Recording
@@ -300,15 +336,28 @@ internal sealed class MainForm : Form
         FitStatus();
     }
 
+    /// <summary>What the uploads are doing: sending now, waiting with the last failure and its reason, a refusal, or
+    /// all sent (0.2.1: tester feedback, and a proxy's 413 that showed only "1 fight waiting").</summary>
     private void ShowUploads()
     {
-        int waiting = _uploadState.Waiting;
+        var s = _uploadState;
+        int waiting = s.Waiting;
+        var failed = s.Last is { Outcome: SiteClient.UploadOutcome.TryLater } last ? last : null;
         _upload.Text = Strings.Field(Strings.UploadLabel,
-            _uploadState.Unauthorized ? Strings.Unauthorized
+            s.Unauthorized ? Strings.Unauthorized
+            : s.Sending ? Strings.Sending(waiting)
             : _settings.Connection is null && waiting > 0 ? Strings.NotConnectedUploads(waiting)
+            : waiting > 0 && failed is not null
+                ? Strings.UploadFailed(waiting, failed.At.ToLocalTime().ToString("t", Strings.Culture),
+                                       Strings.FailReason(failed.Status, failed.Code))
             : waiting > 0 ? Strings.WaitingUploads(waiting)
-            : _uploadState.LastRefusal is string code ? Strings.Refused(code)
+            : s.LastRefusal is string code ? Strings.Refused(code)
             : Strings.Uploaded(_sent));
+        _uploadDot.ForeColor =
+            s.Unauthorized || (waiting > 0 && failed is not null) || (waiting == 0 && s.LastRefusal is not null) ? Failed
+            : s.Sending || waiting > 0 ? Gold
+            : _settings.Connection is null ? Off
+            : Good;
         FitStatus();
     }
 
@@ -316,23 +365,31 @@ internal sealed class MainForm : Form
     {
         var c = _settings.Connection;
         _account.Text = Strings.Field(Strings.ConnectionLabel,
-            c is not null ? Strings.Connected(c.Site.Host) : Site is null ? Strings.NoSite : Strings.LogInToConnect);
+            c is not null ? Strings.Connected(c.Site.Host) : CurrentSite is null ? Strings.NoSite : Strings.LogInToConnect);
+        _accountDot.ForeColor = c is not null ? Good : Off;
         _reconnect.Visible = _uploadState.Unauthorized;
         FitStatus();
     }
 
-    private void ShowLatest(Settings.RecentFight fight)
+    /// <summary>The latest report on the site the window shows. Fights sent to another site (before the user changed
+    /// site) stay in the list but are not offered here (2026-11-30: a local site's report showed on the test server's).</summary>
+    private void ShowLatest()
     {
-        _latest.Text = Strings.LatestReport(fight.StartedAt.ToLocalTime().ToString("g", Strings.Culture));
-        _latest.Tag = fight.ReportUrl;
-        _latest.Visible = true;
+        var fight = CurrentSite is Uri site ? _settings.Recent.FirstOrDefault(r => SiteAddress.IsOn(site, r.ReportUrl)) : null;
+        _latest.Visible = fight is not null;
+        if (fight is not null)
+        {
+            _latest.Text = Strings.LatestReport(fight.StartedAt.ToLocalTime().ToString("g", Strings.Culture));
+            _latest.Tag = fight.ReportUrl;
+        }
         FitStatus();
     }
 
     private void UpdateNav()
     {
-        bool on = _webReady && Site is not null && _web.Visible;
-        foreach (var b in new[] { _recordings, _summary, _uploadVideo, _moveset, _reload, _browser }) b.Enabled = on;
+        bool on = _webReady && CurrentSite is not null && _web.Visible;
+        foreach (var b in new[] { _recordings, _summary, _uploadVideo, _moveset, _reload }) b.Enabled = on;
+        _browserItem.Enabled = on;
         _back.Enabled = on && _web.CanGoBack;
     }
 
@@ -349,6 +406,7 @@ internal sealed class MainForm : Form
         }
         catch (WebView2RuntimeNotFoundException)
         {
+            AppLog.Write("Microsoft Edge WebView2 Runtime not found");
             if (MessageBox.Show(this, Strings.WebViewMissing, Strings.Title, MessageBoxButtons.OKCancel,
                                 MessageBoxIcon.Warning) == DialogResult.OK)
                 OpenOutside("https://developer.microsoft.com/microsoft-edge/webview2/");
@@ -360,11 +418,17 @@ internal sealed class MainForm : Form
         core.BasicAuthenticationRequested += OnPasswordAsked;
         core.NavigationStarting += OnNavigationStarting;
         core.NewWindowRequested += OnNewWindow;
-        core.NavigationCompleted += (_, _) => { UpdateNav(); _ = TryConnectAsync(); };
+        core.NavigationCompleted += (_, e) =>
+        {
+            if (!e.IsSuccess)
+                AppLog.Write($"page did not load: {e.WebErrorStatus}, HTTP {e.HttpStatusCode}, {PathOf(_web.Source)}");
+            UpdateNav();
+            _ = TryConnectAsync();
+        };
         core.SourceChanged += (_, _) => { UpdateNav(); _ = TryConnectAsync(); };     // the site's own page changes
         core.HistoryChanged += (_, _) => UpdateNav();
         _webReady = true;
-        if (Site is not null) Go(FirstPage);
+        if (CurrentSite is not null) Go(FirstPage);
         else ShowSitePrompt();
         _connectTimer.Start();
         _ = CheckVersion();
@@ -389,15 +453,17 @@ internal sealed class MainForm : Form
             return;
         }
         _settings.SetSite(site);
+        AppLog.Write($"site set to {site.Host}");
         _refusedSession = null;
         ShowAccount();
         ShowUploads();
+        ShowLatest();
         Go(FirstPage);
     }
 
     private void Go(string path)
     {
-        if (!_webReady || Site is not Uri site) return;
+        if (!_webReady || CurrentSite is not Uri site) return;
         _sitePanel.Visible = false;
         _web.Visible = true;
         _web.CoreWebView2.Navigate(new Uri(site, path).ToString());
@@ -406,7 +472,7 @@ internal sealed class MainForm : Form
 
     private void OpenInside(string url)
     {
-        if (_webReady && Site is Uri site && SiteAddress.IsOn(site, url))
+        if (_webReady && CurrentSite is Uri site && SiteAddress.IsOn(site, url))
         {
             _sitePanel.Visible = false;
             _web.Visible = true;
@@ -424,7 +490,7 @@ internal sealed class MainForm : Form
     /// <summary>The window shows only the site: a link elsewhere (a wiki, GitHub) opens in the user's browser.</summary>
     private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
     {
-        if (Site is not Uri site || SiteAddress.IsOn(site, e.Uri)) return;
+        if (CurrentSite is not Uri site || SiteAddress.IsOn(site, e.Uri)) return;
         if (e.Uri.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
             e.Uri.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
         {
@@ -445,7 +511,7 @@ internal sealed class MainForm : Form
     /// until the password works or the user gives up (2026-11-30: a wrong kept password left the window black).</summary>
     private void OnPasswordAsked(object? sender, CoreWebView2BasicAuthenticationRequestedEventArgs e)
     {
-        if (Site is not Uri site || !SiteAddress.IsOn(site, e.Uri))
+        if (CurrentSite is not Uri site || !SiteAddress.IsOn(site, e.Uri))
         {
             e.Cancel = true;
             return;
@@ -458,7 +524,9 @@ internal sealed class MainForm : Form
                 var kept = _settings.SitePassword;
                 if (kept is not null)
                 {
-                    if (await SiteLogin.SitePasswordWorksAsync(site, kept.Value.User, kept.Value.Password) != false)
+                    bool? works = await SiteLogin.SitePasswordWorksAsync(site, kept.Value.User, kept.Value.Password);
+                    AppLog.Write($"shared password: the kept one {(works == false ? "was refused" : works == true ? "works" : "could not be checked (no answer)")}");
+                    if (works != false)
                     {
                         e.Response.UserName = kept.Value.User;
                         e.Response.Password = kept.Value.Password;
@@ -473,18 +541,21 @@ internal sealed class MainForm : Form
                     using var dialog = new PasswordDialog(site.Host, user, error, Bg, Ink, Surface, Failed);
                     if (dialog.ShowDialog(this) != DialogResult.OK)
                     {
+                        AppLog.Write("shared password: the dialog was cancelled");
                         e.Cancel = true;
                         ShowPasswordNeeded(site);
                         return;
                     }
                     if (await SiteLogin.SitePasswordWorksAsync(site, dialog.User, dialog.Password) == false)
                     {
+                        AppLog.Write("shared password: a typed one was refused");
                         user = dialog.User;
                         error = Strings.PasswordWrong;
                         continue;
                     }
                     e.Response.UserName = dialog.User;
                     e.Response.Password = dialog.Password;
+                    AppLog.Write($"shared password: accepted{(dialog.Remember ? ", kept" : "")}");
                     if (dialog.Remember) _settings.KeepSitePassword(dialog.User, dialog.Password);
                     else _settings.ForgetSitePassword();
                     return;
@@ -517,7 +588,7 @@ internal sealed class MainForm : Form
     /// connection token. Runs after every page change and every few seconds until it is connected.</summary>
     private async Task TryConnectAsync()
     {
-        if (!_webReady || _connecting || _settings.Connection is not null || Site is not Uri site) return;
+        if (!_webReady || _connecting || _settings.Connection is not null || CurrentSite is not Uri site) return;
         _connecting = true;
         try
         {
@@ -528,6 +599,7 @@ internal sealed class MainForm : Form
             if (result.NotLoggedIn) _refusedSession = session;
             if (result.Token is null) return;
             _settings.Connect(new ConnectionCode(site, result.Token));
+            AppLog.Write($"connected to {site.Host} with the login in the window");
             ShowAccount();
             ShowUploads();
             _uploads.Wake();
@@ -558,8 +630,44 @@ internal sealed class MainForm : Form
     private void WarnIfTooOld(SiteClient.VersionInfo version)
     {
         if (!AppVersion.Older(AppVersion.Current, version.MinVersion)) return;
+        AppLog.Write($"the site needs version {version.MinVersion} or newer");
         MessageBox.Show(this, Strings.TooOld(version.MinVersion), Strings.Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
         if (version.DownloadUrl is string url && Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps)
             OpenOutside(url);
+    }
+
+    private static string PathOf(Uri? url) => url?.AbsolutePath ?? "";
+
+    /// <summary>Sends the newest part of the app's log to the site, where the private test's administrator reads it
+    /// (owner, 2026-12-01). It holds no token, password or cookie (AppLog), and the user confirms first.</summary>
+    private async Task SendLogAsync()
+    {
+        var c = _settings.Connection;
+        if (c is null)
+        {
+            MessageBox.Show(this, Strings.SendLogNeedsConnection, Strings.Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        if (MessageBox.Show(this, Strings.SendLogConfirm, Strings.Title, MessageBoxButtons.YesNo, MessageBoxIcon.Question)
+            != DialogResult.Yes) return;
+        AppLog.Write("the user sends the log to the site");
+        _sendLogItem.Enabled = false;
+        try
+        {
+            var (id, status) = await new SiteClient(c).SendLogAsync(AppLog.Compressed(LogCharsToSend));
+            AppLog.Write(id is null ? $"log not sent: HTTP {status?.ToString() ?? "no answer"}" : $"log sent: #{id}");
+            MessageBox.Show(this, id is null ? Strings.LogNotSent(status) : Strings.LogSent(id), Strings.Title,
+                            MessageBoxButtons.OK, id is null ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
+        }
+        finally
+        {
+            _sendLogItem.Enabled = true;
+        }
+    }
+
+    private static void OpenLogFolder()
+    {
+        Directory.CreateDirectory(AppLog.Folder);
+        Process.Start(new ProcessStartInfo(AppLog.Folder) { UseShellExecute = true });
     }
 }
