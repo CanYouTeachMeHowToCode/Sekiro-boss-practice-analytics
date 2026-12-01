@@ -20,7 +20,14 @@ public sealed class SiteClient(ConnectionCode connection, HttpClient? http = nul
 
     public enum UploadOutcome { Stored, Refused, Unauthorized, TryLater }
 
-    public sealed record UploadResult(UploadOutcome Outcome, Uploaded? Fight = null, string? Code = null);
+    /// <summary>What an upload got: the outcome, the fight the site stored, the site's error code, and the HTTP status
+    /// (null when no answer came: no network).</summary>
+    public sealed record UploadResult(UploadOutcome Outcome, Uploaded? Fight = null, string? Code = null, int? Status = null);
+
+    /// <summary>The site's refusals that mean it will never take this log, so it may be deleted here. Anything else keeps
+    /// the log for later: a proxy's 413 without the site's code, app_too_old (the update will send it), a malformed
+    /// request, a server error (2026-12-01: 0.2.0 deleted a log on any 400 or 413).</summary>
+    public static readonly IReadOnlySet<string> NeverTaken = new HashSet<string> { "not_a_log", "unsupported_game", "too_large" };
 
     private Uri Url(string path) => new(connection.Site, path);
 
@@ -39,8 +46,8 @@ public sealed class SiteClient(ConnectionCode connection, HttpClient? http = nul
     }
 
     /// <summary>Uploads one fight's log. Stored (or already stored: a retry with the same fight id), Refused (the site
-    /// will never take it: wrong game version, not a log; `Code` says why), Unauthorized (the token was revoked), or
-    /// TryLater (no network, server error).</summary>
+    /// said it will never take it, one of NeverTaken; `Code` says why), Unauthorized (the token was revoked), or
+    /// TryLater (anything else: no network, a server error, a proxy's refusal, an app too old).</summary>
     public async Task<UploadResult> UploadAsync(FightLog log, string gameSha256, CancellationToken ct = default)
     {
         string query = $"client_fight_id={log.ClientFightId}&app_version={AppVersion.Current}" +
@@ -55,19 +62,47 @@ public sealed class SiteClient(ConnectionCode connection, HttpClient? http = nul
             req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/gzip");
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", connection.Token);
             using var resp = await _http.SendAsync(req, ct);
+            int status = (int)resp.StatusCode;
             if (resp.IsSuccessStatusCode)
             {
                 var fight = await JsonSerializer.DeserializeAsync<Uploaded>(await resp.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
-                return new UploadResult(UploadOutcome.Stored, fight);
+                return new UploadResult(UploadOutcome.Stored, fight, Status: status);
             }
-            if (resp.StatusCode == HttpStatusCode.Unauthorized) return new UploadResult(UploadOutcome.Unauthorized);
-            if (resp.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.RequestEntityTooLarge)
-                return new UploadResult(UploadOutcome.Refused, Code: await ErrorCode(resp, ct));
-            return new UploadResult(UploadOutcome.TryLater);
+            if (resp.StatusCode == HttpStatusCode.Unauthorized) return new UploadResult(UploadOutcome.Unauthorized, Status: status);
+            string? code = await ErrorCode(resp, ct);
+            if (resp.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.RequestEntityTooLarge &&
+                code is not null && NeverTaken.Contains(code))
+                return new UploadResult(UploadOutcome.Refused, Code: code, Status: status);
+            return new UploadResult(UploadOutcome.TryLater, Code: code, Status: status);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException or JsonException)
         {
             return new UploadResult(UploadOutcome.TryLater);
+        }
+    }
+
+    /// <summary>Sends the app's log (gzip) to the site for the private test's administrator: the id it got, or null when
+    /// it could not be sent (and why: the HTTP status, null with no answer).</summary>
+    public async Task<(string? Id, int? Status)> SendLogAsync(byte[] gzipped, CancellationToken ct = default)
+    {
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post,
+                                                   Url($"/api/companion/logs?app_version={AppVersion.Current}"))
+            {
+                Content = new ByteArrayContent(gzipped),
+            };
+            req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/gzip");
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", connection.Token);
+            using var resp = await _http.SendAsync(req, ct);
+            if (!resp.IsSuccessStatusCode) return (null, (int)resp.StatusCode);
+            using var doc = await JsonDocument.ParseAsync(await resp.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+            return (doc.RootElement.GetProperty("id").GetString(), (int)resp.StatusCode);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException
+                                      or KeyNotFoundException or InvalidOperationException)
+        {
+            return (null, null);
         }
     }
 

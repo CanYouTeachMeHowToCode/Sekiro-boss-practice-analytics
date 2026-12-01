@@ -53,7 +53,16 @@ public sealed class Recorder : IDisposable
                     Sleep(2.0);
                     continue;
                 }
-                Record(game);
+                try
+                {
+                    Record(game);
+                }
+                catch (Exception e)
+                {
+                    // the recording thread must not end silently: say why in the log and look for the game again
+                    AppLog.Write($"recording stopped by an error: {e.GetType().Name}: {e.Message}");
+                    Sleep(2.0);
+                }
             }
         }
         finally
@@ -94,10 +103,12 @@ public sealed class Recorder : IDisposable
             Sleep(2.0);
             return;
         }
+        AppLog.Write($"game found: {state}, sekiro.exe SHA-256 {exeSha256}");
         if (state != GameState.Supported)
         {
             Publish(new Status(state, false, false));
             while (!_stop && game.Running) Sleep(2.0);
+            AppLog.Write("game closed");
             return;
         }
         var reader = new StateReader(game);
@@ -118,7 +129,9 @@ public sealed class Recorder : IDisposable
                 if (now - lastList > 1.0)                    // the character list changes rarely: once a second
                 {
                     tracked = reader.Genichiros();
-                    unsupportedFight = tracked.Any(t => Placements.Unsupported.Contains(t.Entity));
+                    bool unsupported = tracked.Any(t => Placements.Unsupported.Contains(t.Entity));
+                    if (unsupported && !unsupportedFight) AppLog.Write("a Genichiro other than castle Genichiro is here: not recorded");
+                    unsupportedFight = unsupported;
                     lastList = now;
                 }
                 double unix = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
@@ -144,7 +157,11 @@ public sealed class Recorder : IDisposable
                 }
                 var d = segmenter.Next(now, present, c7100);
                 if (d.EndBefore) Finish(ref writer);
-                if (d.StartBefore) writer = new FightLogWriter(Settings.PendingFolder, DateTimeOffset.UtcNow, exeSha256, leadIn);
+                if (d.StartBefore)
+                {
+                    writer = new FightLogWriter(Settings.PendingFolder, DateTimeOffset.UtcNow, exeSha256, leadIn);
+                    AppLog.Write($"fight started: {writer.ClientFightId}");
+                }
                 if (d.Write)
                 {
                     writer!.WriteFrame([wolfRow, .. bossRows]);
@@ -166,15 +183,24 @@ public sealed class Recorder : IDisposable
         {
             segmenter.Stop();
             Finish(ref writer);                               // the game closed mid-fight: keep what was logged
+            if (!_stop) AppLog.Write("game closed");
         }
     }
 
     private void Finish(ref FightLogWriter? writer)
     {
         if (writer is null) return;
+        string id = writer.ClientFightId;
         var log = writer.Finish();
         writer = null;
-        if (log is not null) FightFinished?.Invoke(log);
+        if (log is null)
+        {
+            AppLog.Write($"fight ended: {id}, nothing to keep");
+            return;
+        }
+        long bytes = File.Exists(log.Path) ? new FileInfo(log.Path).Length : 0;
+        AppLog.Write($"fight ended: {id}, {log.Frames} frames ({log.Frames * FrameSeconds:F0} s), {bytes} bytes, waiting to be sent");
+        FightFinished?.Invoke(log);
     }
 
     public void Dispose()

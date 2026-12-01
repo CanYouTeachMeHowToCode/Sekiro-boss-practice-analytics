@@ -26,8 +26,8 @@ internal static class Strings
     public static string UploadLabel => T("Upload", "上传");
     public static string ConnectionLabel => T("Account", "账号");
 
-    public static string GameNotRunning => T("not running", "没有运行");
-    public static string GameSupported => T("Sekiro 1.06 found", "已找到只狼 1.06");
+    public static string GameNotRunning => T("not running (connects when you start it)", "没有运行（打开游戏后自动连接）");
+    public static string GameSupported => T("connected to Sekiro 1.06", "已连接只狼 1.06");
     public static string GameUnsupportedVersion => T("this version of Sekiro is not supported (1.06 only)", "不支持这个版本的只狼（只支持 1.06）");
     public static string GameModEngine => T("Mod Engine is loaded: mods are not supported", "检测到 Mod Engine：不支持 mod");
     public static string GameUnknownMod => T("an unknown dinput8.dll is loaded: mods are not supported", "检测到不认识的 dinput8.dll：不支持 mod");
@@ -39,6 +39,18 @@ internal static class Strings
 
     public static string Uploaded(int n) => T($"all fights sent ({n} this session)", $"都已上传（这次打开后 {n} 场）");
     public static string WaitingUploads(int n) => T($"{n} fight(s) waiting to be sent", $"{n} 场等待上传");
+    public static string Sending(int n) => T($"sending ({n} fight(s) waiting)…", $"正在上传（{n} 场等待）…");
+    public static string UploadFailed(int n, string time, string reason) => T(
+        $"{n} fight(s) waiting · {time} failed: {reason}; trying again within a minute",
+        $"{n} 场等待上传 · {time} 上传失败：{reason}，1 分钟内重试");
+    public static string FailReason(int? status, string? code) => status switch
+    {
+        null => T("could not reach the site", "连不上网站"),
+        _ when code == "app_too_old" => T("this app is too old: download the new one", "程序太旧，请下载新版"),
+        413 => T("the server refused it as too large (413)", "服务器以太大为由拒收（413）"),
+        >= 500 => T($"server error ({status})", $"服务器出错（{status}）"),
+        _ => T($"the server refused it ({status}{(code is null ? "" : $" {code}")})", $"服务器拒收（{status}{(code is null ? "" : $" {code}")}）"),
+    };
     public static string NotConnectedUploads(int n) => T($"{n} fight(s) kept until you log in", $"{n} 场先存在本机，登录后上传");
     public static string Unauthorized => T("the connection was revoked", "连接已被撤销");
     public static string Refused(string code) => T($"the site refused a fight ({code})", $"网站拒收了一场（{code}）");
@@ -56,6 +68,19 @@ internal static class Strings
     public static string NavBack => T("Back", "后退");
     public static string NavReload => T("Reload", "刷新");
     public static string NavBrowser => T("Open in Browser", "用浏览器打开");
+    public static string NavMore => T("More ▾", "更多 ▾");
+    public static string SendLog => T("Send the Log to the Administrator", "把日志发给管理员");
+    public static string OpenLogFolder => T("Open the Log Folder", "打开日志文件夹");
+    public static string SendLogConfirm => T(
+        "Send this app's log to the private test's administrator? It says what the app did (the game it found, fights, uploads) and holds no password, token or Windows user name.",
+        "把辅助程序的日志发给内测管理员吗？日志里是程序做了什么（找到的游戏、每场战斗、每次上传），没有密码、令牌和 Windows 用户名。");
+    public static string SendLogNeedsConnection => T(
+        "Log in on the site in this window first: the log is sent with that connection. You can also open the log folder and send the files yourself.",
+        "请先在这个窗口里登录网站，日志要通过这个连接发送。你也可以打开日志文件夹，自己把文件发过去。");
+    public static string LogSent(string id) => T($"The log was sent (#{id}). You can tell the administrator this number.", $"日志已发送（编号 {id}）。可以把这个编号告诉管理员。");
+    public static string LogNotSent(int? status) => T(
+        $"The log could not be sent ({(status is null ? "no answer from the site" : $"HTTP {status}")}). You can open the log folder and send the files yourself.",
+        $"日志没有发出去（{(status is null ? "连不上网站" : $"HTTP {status}")}）。你可以打开日志文件夹，自己把文件发过去。");
     public static string NavChangeSite => T("Change Site", "更换网址");
 
     public static string SitePrompt => T(

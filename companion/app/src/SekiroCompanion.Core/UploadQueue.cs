@@ -1,16 +1,24 @@
+using System.Diagnostics;
+
 namespace SekiroCompanion.Core;
 
 /// <summary>
 /// Uploads the logs waiting in the pending folder, oldest first. A log the site stored is deleted locally (the site
-/// keeps it); one it will never take (wrong game version, not a log) is deleted too and reported; on no network or a
-/// server error the logs stay and are tried again RetrySeconds later, also after a restart of the app. A revoked
-/// connection stops the queue until the user connects again.
+/// keeps it); one the site says it will never take (SiteClient.NeverTaken) is deleted too and reported. Anything else
+/// keeps the log: it is tried again RetrySeconds later, also after a restart of the app. A revoked connection stops the
+/// queue until the user connects again. Every attempt is written to the app's log, and the last one is shown in the
+/// window, with the HTTP status (0.2.1: a proxy's 413 showed only "1 fight waiting" for an hour).
 /// </summary>
 public sealed class UploadQueue : IDisposable
 {
     public const int RetrySeconds = 60;
 
-    public sealed record State(int Waiting, bool Unauthorized, string? LastRefusal);
+    /// <summary>One upload attempt: when, how it ended, the site's error code and the HTTP status (null: no answer).</summary>
+    public sealed record Attempt(DateTimeOffset At, SiteClient.UploadOutcome Outcome, string? Code, int? Status);
+
+    /// <summary>The queue as the window shows it: fights waiting, whether one is being sent now, the connection
+    /// revoked, the last refusal, and the last attempt.</summary>
+    public sealed record State(int Waiting, bool Unauthorized, string? LastRefusal, bool Sending = false, Attempt? Last = null);
 
     public event Action<State>? Changed;
     public event Action<Settings.RecentFight>? Uploaded;
@@ -19,8 +27,9 @@ public sealed class UploadQueue : IDisposable
     private readonly SemaphoreSlim _wake = new(0);
     private readonly CancellationTokenSource _cts = new();
     private Task? _loop;
-    private bool _unauthorized;
+    private bool _unauthorized, _sending;
     private string? _lastRefusal;
+    private Attempt? _last;
 
     public UploadQueue(Settings settings) => _settings = settings;
 
@@ -41,7 +50,7 @@ public sealed class UploadQueue : IDisposable
             .OrderBy(l => l.StartedAt).ToList();
     }
 
-    private void Publish() => Changed?.Invoke(new State(Waiting().Count, _unauthorized, _lastRefusal));
+    private void Publish() => Changed?.Invoke(new State(Waiting().Count, _unauthorized, _lastRefusal, _sending, _last));
 
     private async Task Loop()
     {
@@ -61,7 +70,23 @@ public sealed class UploadQueue : IDisposable
         var client = new SiteClient(connection);
         foreach (var log in Waiting())
         {
-            var result = await client.UploadAsync(log, log.GameSha256, _cts.Token);
+            long size = File.Exists(log.Path) ? new FileInfo(log.Path).Length : 0;
+            _sending = true;
+            Publish();
+            var watch = Stopwatch.StartNew();
+            SiteClient.UploadResult result;
+            try
+            {
+                result = await client.UploadAsync(log, log.GameSha256, _cts.Token);
+            }
+            finally
+            {
+                _sending = false;
+            }
+            _last = new Attempt(DateTimeOffset.Now, result.Outcome, result.Code, result.Status);
+            AppLog.Write($"upload {log.ClientFightId} ({size} bytes): {result.Outcome}, " +
+                         $"HTTP {result.Status?.ToString() ?? "no answer"}{(result.Code is null ? "" : $", {result.Code}")}, " +
+                         $"{watch.ElapsedMilliseconds} ms");
             switch (result.Outcome)
             {
                 case SiteClient.UploadOutcome.Stored:
@@ -73,13 +98,15 @@ public sealed class UploadQueue : IDisposable
                     break;
                 case SiteClient.UploadOutcome.Refused:
                     log.Delete();
+                    AppLog.Write($"deleted {log.ClientFightId}: the site will never take it ({result.Code})");
                     _lastRefusal = result.Code ?? "refused";
                     break;
                 case SiteClient.UploadOutcome.Unauthorized:
                     _unauthorized = true;
+                    AppLog.Write("the connection was revoked: uploads stop until the app connects again");
                     return;
                 default:
-                    return;                                   // no network or a server error: try again later
+                    return;                                   // kept: tried again later
             }
             Publish();
         }
