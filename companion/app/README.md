@@ -30,8 +30,14 @@ analysis stays on the server.
   shared password is asked for in the app's own dialog and kept, encrypted the same way, only if the player chooses.
   Pages of other sites open in the player's browser.
 - **Local files**, in `%LOCALAPPDATA%\SekiroCompanion`: `settings.json` (the site, the encrypted token and kept shared
-  password, the recent fights), `pending/` (logs waiting to be uploaded; each is deleted once the site has it) and
+  password, the recent fights), `pending/` (logs waiting to be uploaded; each is deleted once the site has it, or once
+  the site's own refusal says it never will: `SiteClient.NeverTaken`), `logs/` (the app's own log, below) and
   `WebView2/` (the window's browser data: the site's login cookie). Uninstalling is deleting the exe and that folder.
+- **The app's log** (0.2.1), `logs/app.log`, rotated at 1 MB into three files: the app's version, the game it found,
+  fights started and ended, every upload with its HTTP status, connections and shared-password checks. It never holds
+  the token, the password or the cookie, and the user's folders and Windows user name are masked. "More ▾" sends its
+  newest part to the site for the private test's administrator (`POST /api/companion/logs`, with the app's token) or
+  opens the folder.
 
 ## The log
 
