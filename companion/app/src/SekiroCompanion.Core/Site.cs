@@ -64,4 +64,26 @@ public static class SiteLogin
             return new(null, false);
         }
     }
+
+    /// <summary>Whether the site takes this shared password: true, false (401: wrong), or null (no answer, so it cannot
+    /// be told). The window checks a password before giving it to the page, since WebView2 asks only once a page: a
+    /// wrong one would leave the page blank with no second chance (2026-11-30).</summary>
+    public static async Task<bool?> SitePasswordWorksAsync(Uri site, string user, string password, HttpClient? http = null,
+                                                           CancellationToken ct = default)
+    {
+        if (SiteAddress.Parse(site.ToString()) is null) return false;          // never sent in clear
+        http ??= new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, site);
+            req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue(
+                "Basic", Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($"{user}:{password}")));
+            using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+            return resp.StatusCode != HttpStatusCode.Unauthorized;
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        {
+            return null;
+        }
+    }
 }

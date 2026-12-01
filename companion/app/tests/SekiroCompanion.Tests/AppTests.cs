@@ -208,3 +208,50 @@ public class SiteLoginTests
         Assert.Null(fake.Asked);
     }
 }
+
+public class SitePasswordTests
+{
+    private static readonly Uri Site = new("https://site.example/");
+
+    private sealed class Answer(System.Net.HttpStatusCode code, bool fail = false) : HttpMessageHandler
+    {
+        public HttpRequestMessage? Asked;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Asked = request;
+            if (fail) throw new HttpRequestException("no network");
+            return Task.FromResult(new HttpResponseMessage(code));
+        }
+    }
+
+    [Theory]
+    [InlineData(System.Net.HttpStatusCode.OK, true)]
+    [InlineData(System.Net.HttpStatusCode.NotFound, true)]          // past the password: the page is the site's business
+    [InlineData(System.Net.HttpStatusCode.Unauthorized, false)]
+    public async Task ThePasswordIsCheckedWithTheSite(System.Net.HttpStatusCode code, bool works)
+    {
+        var answer = new Answer(code);
+        Assert.Equal(works, await SiteLogin.SitePasswordWorksAsync(Site, "tester", "secret", new HttpClient(answer)));
+        Assert.Equal("https://site.example/", answer.Asked!.RequestUri!.ToString());
+        Assert.Equal("Basic", answer.Asked.Headers.Authorization!.Scheme);
+        Assert.Equal("tester:secret",
+            System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(answer.Asked.Headers.Authorization.Parameter!)));
+    }
+
+    [Fact]
+    public async Task NoAnswerCannotTell()
+    {
+        Assert.Null(await SiteLogin.SitePasswordWorksAsync(Site, "tester", "secret",
+                                                           new HttpClient(new Answer(System.Net.HttpStatusCode.OK, fail: true))));
+    }
+
+    [Fact]
+    public async Task NoPasswordGoesToAPlainHttpSite()
+    {
+        var answer = new Answer(System.Net.HttpStatusCode.OK);
+        Assert.False(await SiteLogin.SitePasswordWorksAsync(new Uri("http://site.example/"), "tester", "secret",
+                                                            new HttpClient(answer)));
+        Assert.Null(answer.Asked);
+    }
+}
