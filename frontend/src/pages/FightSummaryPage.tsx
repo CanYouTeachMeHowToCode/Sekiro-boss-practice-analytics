@@ -10,7 +10,7 @@ import MoveName from "../components/MoveName";
 import { bossName } from "../i18n/content";
 import { useLanguage } from "../i18n/language";
 import type { Boss, FightSummary } from "../types";
-import { FAILURE_KINDS, failuresOf, sharePercent } from "../utils/moveCounts";
+import { FAILURE_KINDS, cameHitText, failuresOf, sharePercent } from "../utils/moveCounts";
 import { moveCounter } from "../utils/moves";
 import { formatUploadTime } from "../utils/recordings";
 
@@ -74,7 +74,7 @@ function BossSummary({ summary, boss }: { summary: FightSummary; boss: Boss | nu
                       {t("summary.deadliest.deaths", { deaths: m.death, share: sharePercent(m.death, deaths) })}
                     </span>
                     {" · "}
-                    <span className="keep-together">{t("chart.cameHit", { came: m.came, hit: m.hit })}</span>
+                    <span className="keep-together">{cameHitText(m, t)}</span>
                   </p>
                   {counter && <p className="move-counter">{t("moveset.counter", { text: counter })}</p>}
                 </li>

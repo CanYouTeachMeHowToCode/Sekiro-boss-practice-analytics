@@ -88,9 +88,9 @@ describe("FightReportPage", () => {
       .getAllByRole("row")
       .map((r) => Array.from(r.querySelectorAll("th, td")).map((c) => c.textContent));
     expect(rows).toEqual([
-      ["Move", "Came", "Hit you", "Hits", "Posture Breaks", "Deaths▼"],
-      ["Hawk Shot", "1", "1", "0", "0", "1"],
-      ["Floating Passage", "2", "1", "1", "0", "0"],
+      ["Move", "Came", "Hit you", "Hit rate", "Hits", "Posture Breaks", "Deaths▼"],
+      ["Hawk Shot", "1", "1", "100%", "0", "0", "1"],
+      ["Floating Passage", "2", "1", "50%", "1", "0", "0"],
     ]);
     expect(screen.getByText("Times a move came whose move is not certain, not counted above: 1")).toBeInTheDocument();
     const timeline = screen.getByRole("heading", { name: "Timeline" }).parentElement!;
@@ -269,7 +269,7 @@ describe("FightReportPage", () => {
     expect(bars()).toEqual(["Hawk Shot 1 · 50%", "Floating Passage 1 · 50%"]);
     expect(within(chart).getByText("All failures: 2 in all, most first. Every number is in the table of every move.")).toBeInTheDocument();
     expect(within(chart).getAllByRole("listitem")[0]).toHaveAccessibleName(
-      "Hawk Shot: All failures 1 · 50%. Came: 1 · Hit you: 1"
+      "Hawk Shot: All failures 1 · 50%. Came: 1 · Hit you: 1 (100%)"
     );
 
     await user.click(within(chart).getByRole("radio", { name: "Deaths" }));
@@ -294,6 +294,8 @@ describe("FightReportPage", () => {
     expect(moves()).toEqual(["Hawk Shot", "Floating Passage"]);
     expect(within(table).getByRole("columnheader", { name: "Deaths" })).toHaveAttribute("aria-sort", "descending");
 
+    await user.click(within(table).getByRole("button", { name: "Hit rate" }));
+    expect(moves()).toEqual(["Hawk Shot", "Floating Passage"]);         // 100% before 50%
     await user.click(within(table).getByRole("button", { name: "Came" }));
     expect(moves()).toEqual(["Floating Passage", "Hawk Shot"]);
     await user.click(within(table).getByRole("button", { name: "Came" }));

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useLanguage } from "../i18n/language";
 import type { MessageKey } from "../i18n/language";
 import type { Boss, MoveCount } from "../types";
-import { FAILURE_KINDS, sortMoveCounts } from "../utils/moveCounts";
+import { FAILURE_KINDS, formatHitRate, sortMoveCounts } from "../utils/moveCounts";
 import type { MoveSortKey } from "../utils/moveCounts";
 import { moveLabel } from "../utils/moves";
 import MoveName from "./MoveName";
@@ -10,6 +10,7 @@ import MoveName from "./MoveName";
 const COLUMNS: { key: MoveSortKey; label: MessageKey }[] = [
   { key: "came", label: "fight.col.came" },
   { key: "hit", label: "fight.col.hit" },
+  { key: "rate", label: "fight.col.rate" },
   ...FAILURE_KINDS.map((kind) => ({ key: kind, label: `report.stat.${kind}` as MessageKey })),
 ];
 
@@ -57,6 +58,7 @@ export default function MoveCountsTable({ rows, bossId, boss }: { rows: MoveCoun
               </td>
               <td>{m.came}</td>
               <td>{m.hit}</td>
+              <td>{formatHitRate(m)}</td>
               <td>{m.damage}</td>
               <td>{m.posture_break}</td>
               <td>{m.death}</td>

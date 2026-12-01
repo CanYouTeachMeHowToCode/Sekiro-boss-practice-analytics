@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useLanguage } from "../i18n/language";
 import type { MessageKey } from "../i18n/language";
 import type { Boss, FailureTypeCounts, MoveCount } from "../types";
-import { failuresOf, sharePercent } from "../utils/moveCounts";
+import { cameHitText, failuresOf, sharePercent } from "../utils/moveCounts";
 import type { FailureMetric } from "../utils/moveCounts";
 import { moveLabel } from "../utils/moves";
 
@@ -71,7 +71,7 @@ export default function FailureBars({
           {bars.map((b) => {
             const share = sharePercent(b.count, total);
             const value = t("chart.value", { count: b.count, share });
-            const detail = b.move ? t("chart.cameHit", { came: b.move.came, hit: b.move.hit }) : t("chart.unsureDetail");
+            const detail = b.move ? cameHitText(b.move, t) : t("chart.unsureDetail");
             return (
               <li
                 key={b.key}
