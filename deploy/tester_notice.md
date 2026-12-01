@@ -14,7 +14,7 @@ here or anywhere in the repository. English below.
 
 ### 用辅助程序
 
-1. 下载：https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/releases/download/companion-v0.2.1/SekiroCompanion-0.2.1.exe 。是一个 exe，不用安装，放在哪个文件夹都行。
+1. 下载：https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/releases/download/companion-v0.2.0/SekiroCompanion-0.2.0.exe 。是一个 exe，不用安装，放在哪个文件夹都行。
 2. 第一次运行时 Windows 可能提示"Windows 已保护你的电脑"：点"更多信息"，再点"仍要运行"。内测期间程序没有代码签名。
 3. 在程序里输入邀请里给你的网址，点"打开"。接着会要共享密码：用户名 `tester`，密码另外发给你。勾上"记住"，以后就不用再输。
 4. 在程序窗口里注册你自己的账号（以后直接登录）。登录后几秒内，窗口上方的"账号"会变成"已连接"。不用复制任何连接码。
@@ -88,7 +88,7 @@ Ashina at the top of Ashina Castle, it finds it and tells you which move hit you
 
 ### Using the companion app
 
-1. Download it: https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/releases/download/companion-v0.2.1/SekiroCompanion-0.2.1.exe . It is a single exe: nothing to install, keep it in any folder.
+1. Download it: https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/releases/download/companion-v0.2.0/SekiroCompanion-0.2.0.exe . It is a single exe: nothing to install, keep it in any folder.
 2. The first time you run it, Windows may say "Windows protected your PC": choose "More info", then "Run anyway".
    The app is not code-signed during the private test.
 3. In the app, enter the address from your invitation and choose "Open". It then asks for the shared password: user
