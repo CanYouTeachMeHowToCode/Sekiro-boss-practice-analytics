@@ -108,12 +108,12 @@ internal sealed class MainForm : Form
         _recorder.Changed += s => UI(() => ShowRecorder(s));
         _recorder.FightFinished += _ => _uploads.Wake();
         _uploads.Changed += s => UI(() => { _uploadState = s; ShowUploads(); ShowAccount(); });
-        _uploads.Uploaded += f => UI(() => { _sent++; ShowLatest(f); ShowUploads(); RefreshFightPages(); });
+        _uploads.Uploaded += _ => UI(() => { _sent++; ShowLatest(); ShowUploads(); RefreshFightPages(); });
         FormClosing += (_, _) => { _connectTimer.Stop(); _recorder.Dispose(); _uploads.Dispose(); };
         Shown += async (_, _) => await InitBrowserAsync();
 
         ApplyTexts();
-        if (_settings.Recent.FirstOrDefault() is { } last) ShowLatest(last);
+        ShowLatest();
         _recorder.Start();
         _uploads.Start();
     }
@@ -260,7 +260,7 @@ internal sealed class MainForm : Form
         _reconnect.Text = Strings.Reconnect;
         _sitePrompt.Text = Strings.SitePrompt;
         _siteOpen.Text = Strings.SiteOpen;
-        if (_settings.Recent.FirstOrDefault() is { } last && _latest.Visible) ShowLatest(last);
+        ShowLatest();
         ShowRecorder(_recorder.Current);
         ShowUploads();
         ShowAccount();
@@ -321,11 +321,17 @@ internal sealed class MainForm : Form
         FitStatus();
     }
 
-    private void ShowLatest(Settings.RecentFight fight)
+    /// <summary>The latest report on the site the window shows. Fights sent to another site (before the user changed
+    /// site) stay in the list but are not offered here (2026-11-30: a local site's report showed on the test server's).</summary>
+    private void ShowLatest()
     {
-        _latest.Text = Strings.LatestReport(fight.StartedAt.ToLocalTime().ToString("g", Strings.Culture));
-        _latest.Tag = fight.ReportUrl;
-        _latest.Visible = true;
+        var fight = Site is Uri site ? _settings.Recent.FirstOrDefault(r => SiteAddress.IsOn(site, r.ReportUrl)) : null;
+        _latest.Visible = fight is not null;
+        if (fight is not null)
+        {
+            _latest.Text = Strings.LatestReport(fight.StartedAt.ToLocalTime().ToString("g", Strings.Culture));
+            _latest.Tag = fight.ReportUrl;
+        }
         FitStatus();
     }
 
@@ -392,6 +398,7 @@ internal sealed class MainForm : Form
         _refusedSession = null;
         ShowAccount();
         ShowUploads();
+        ShowLatest();
         Go(FirstPage);
     }
 
