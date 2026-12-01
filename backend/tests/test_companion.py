@@ -511,3 +511,44 @@ def test_the_summary_is_empty_without_analysed_fights(client):
 def test_the_summary_needs_the_users_session(client):
     assert app_client(None).get("/api/fights/summary").status_code == 401       # no session
     assert app_client(new_token(client)).get("/api/fights/summary").status_code == 401
+
+
+# --- the app's own log, sent for the administrator (app 0.2.1, owner 2026-12-01) ------------------------------------
+
+def send_log(c, body: bytes, app_version="0.2.1"):
+    return c.post(f"/api/companion/logs?app_version={app_version}", content=body)
+
+
+def test_the_app_sends_its_log_with_its_token(client, seeded_session, recordings_dir):
+    text = "2026-12-01 04:56:00.000Z upload 82ea (1104970 bytes): TryLater, HTTP 413, 3021 ms\n"
+    resp = send_log(app_client(new_token(client)), gz(text))
+    assert resp.status_code == 201, resp.text
+    row = seeded_session.get(db.CompanionLog, int(resp.json()["id"]))
+    assert row.user.username == "tester" and row.app_version == "0.2.1" and row.size_bytes == len(text.encode())
+    assert gzip.decompress((recordings_dir / row.storage_path).read_bytes()).decode() == text
+
+
+@pytest.mark.parametrize("body,status,code", [
+    (b"plain text, not gzip", 400, "not_a_log"),
+    (gzip.compress(b"\xff\xfe not utf-8"), 400, "not_a_log"),
+    (gzip.compress(b"x" * 20)[:-4], 400, "not_a_log"),                        # cut off
+])
+def test_a_log_that_is_not_gzip_text_is_refused(client, body, status, code):
+    resp = send_log(app_client(new_token(client)), body)
+    assert resp.status_code == status and resp.json()["detail"]["code"] == code
+
+
+def test_a_log_over_the_limits_is_refused(client, monkeypatch):
+    app_ = app_client(new_token(client))
+    monkeypatch.setattr(companion_service, "MAX_APP_LOG_BYTES", 100)
+    assert send_log(app_, gzip.compress(bytes(range(256)) * 4)).status_code == 413
+    monkeypatch.setattr(companion_service, "MAX_APP_LOG_BYTES", 1024**2)
+    monkeypatch.setattr(companion_service, "MAX_APP_LOG_TEXT_BYTES", 1000)
+    resp = send_log(app_, gz("x" * 5000))
+    assert resp.status_code == 413 and resp.json()["detail"]["code"] == "too_large"
+
+
+def test_sending_a_log_needs_the_apps_token(client):
+    assert send_log(app_client(None), gz("x\n")).status_code == 401
+    assert send_log(client, gz("x\n")).status_code == 401               # the session is not enough
+    assert send_log(app_client(new_token(client)), gz("x\n"), app_version="new").status_code == 400

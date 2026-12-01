@@ -410,6 +410,27 @@ class FightFailure(Base):
     move: Mapped[Move | None] = relationship()
 
 
+class CompanionLog(Base):
+    """The companion app's own log, sent by the user from the app for the private test's administrator (app 0.2.1;
+    owner, 2026-12-01). The app leaves out the connection token, the shared password and the login cookie, and masks
+    the Windows user name. The gzip file stays on disk under RECORDINGS_DIR, like the fight logs, and goes with them
+    when the private test ends; only the admin view reads it."""
+
+    __tablename__ = "companion_logs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_id: Mapped[int | None] = mapped_column(ForeignKey("companion_tokens.id", ondelete="SET NULL"))
+    app_version: Mapped[str] = mapped_column(String(20))
+    # the text's size once decompressed
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    # relative to RECORDINGS_DIR
+    storage_path: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    user: Mapped["User"] = relationship()
+
+
 class User(Base):
     __tablename__ = "users"
     __table_args__ = (

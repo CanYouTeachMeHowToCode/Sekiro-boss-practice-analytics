@@ -4,6 +4,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 
 // These tests boot the real FastAPI backend as a subprocess and drive it
@@ -448,6 +449,15 @@ describe("frontend calling the real backend", () => {
     const uploaded = (await res.json()) as { id: string; status: string; report_path: string };
     expect(uploaded).toMatchObject({ status: "queued", report_path: `/fights/${uploaded.id}` });
 
+    // the app's own log, sent for the administrator with the same token (app 0.2.1)
+    const sentLog = await fetch(`${API_BASE_URL}/companion/logs?app_version=0.2.1`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${created.token}`, "Content-Type": "application/gzip" },
+      body: gzipSync(Buffer.from("integration: app 0.2.1 started\n")),
+    });
+    expect(sentLog.status).toBe(201);
+    const sentLogId = ((await sentLog.json()) as { id: string }).id;
+
     // one step of the worker: the fight log goes first, analysed with sekiro_analysis.gamelog
     const worker = spawnSync(
       resolvePython(),
@@ -512,7 +522,7 @@ describe("frontend calling the real backend", () => {
     const ownReportNow = await getFightReport(uploaded.id);
     const getFightReportAsOwner = async () => ownReportNow;
     const { login } = await import("../src/api/auth");
-    const { getAdminFightReport, listAdminFights } = await import("../src/api/admin");
+    const { companionLogUrl, getAdminFightReport, listAdminFights, listCompanionLogs } = await import("../src/api/admin");
     cookieJar.clear();
     try {
       await login({ username: "integration_admin", password: "kusabimaru" });
@@ -523,6 +533,13 @@ describe("frontend calling the real backend", () => {
         ...(await getFightReportAsOwner()), owner: "integration_wolf", error: null, cut_plays: 4, reversals: 3,
         chain_mismatches: 0, video_offset_s: null, video_matched: null, video_error: null,
       });
+      expect((await listCompanionLogs()).find((l) => l.id === sentLogId)).toMatchObject({
+        owner: "integration_wolf", app_version: "0.2.1",
+      });
+      const logText = await fetch(companionLogUrl(sentLogId), {
+        headers: { Cookie: [...cookieJar].map(([name, value]) => `${name}=${value}`).join("; ") },
+      });
+      expect(await logText.text()).toBe("integration: app 0.2.1 started\n");
     } finally {
       cookieJar.clear();
       for (const [name, value] of firstUserCookies) cookieJar.set(name, value);

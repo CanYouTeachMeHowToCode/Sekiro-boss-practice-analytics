@@ -135,6 +135,22 @@ class FightSummary(BaseModel):
     uncertain_failures: FailureTypeCounts
 
 
+class SentLog(BaseModel):
+    """What the app gets back for a log it sent: the number the user can give the administrator."""
+
+    id: str
+
+
+class AdminCompanionLog(BaseModel):
+    """A log the companion app sent, as the admin view lists it."""
+
+    id: str
+    owner: str
+    app_version: str
+    size_bytes: int
+    created_at: datetime
+
+
 class UploadedFight(BaseModel):
     """What the app gets back for an upload."""
 

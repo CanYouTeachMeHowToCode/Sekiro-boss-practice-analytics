@@ -14,7 +14,7 @@ here or anywhere in the repository. English below.
 
 ### 用辅助程序
 
-1. 下载：https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/releases/download/companion-v0.2.0/SekiroCompanion-0.2.0.exe 。是一个 exe，不用安装，放在哪个文件夹都行。
+1. 下载：https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/releases/download/companion-v0.2.1/SekiroCompanion-0.2.1.exe 。是一个 exe，不用安装，放在哪个文件夹都行。
 2. 第一次运行时 Windows 可能提示"Windows 已保护你的电脑"：点"更多信息"，再点"仍要运行"。内测期间程序没有代码签名。
 3. 在程序里输入邀请里给你的网址，点"打开"。接着会要共享密码：用户名 `tester`，密码另外发给你。勾上"记住"，以后就不用再输。
 4. 在程序窗口里注册你自己的账号（以后直接登录）。登录后几秒内，窗口上方的"账号"会变成"已连接"。不用复制任何连接码。
@@ -27,6 +27,8 @@ here or anywhere in the repository. English below.
 - **只读**：不写游戏内存，不注入代码，不改游戏文件，也不需要管理员权限。只读狼和弦一郎在游戏里的数值：血量、架势、位置和正在播的动画。不截屏，也不读电脑上的其他东西。传到网站的只有这些数字。
 - **窗口里的网站**用的是 Windows 自带的 Microsoft Edge WebView2（Windows 11 和更新过的 Windows 10 都有）。万一没有，程序会提示去微软官网下载。
 - **关掉程序窗口就不再记录**，打之前记得开着。
+- **窗口上方的状态**：圆点绿色是正常，金色是正在上传或等待上传，红色是出了问题。上传失败时会写出原因和时间。
+- **出了问题**：点窗口右上方「更多 ▾」→「把日志发给管理员」，再把显示的编号告诉邀请你的人。日志里只有程序做了什么（找到的游戏、每场战斗、每次上传），没有密码、令牌和 Windows 用户名。
 - **撤销**：在「辅助程序」页「你的连接」里点「撤销」，程序就传不上来了；想再连，点程序上方的"重新连接"。
 - **卸载**：关掉程序，删掉程序和它的文件夹 `%LOCALAPPDATA%\SekiroCompanion`。
 
@@ -61,7 +63,8 @@ here or anywhere in the repository. English below.
 
 - 录像和辅助程序的战斗记录存在 Google Cloud 的美国机房。
 - 你的录像、战斗记录和报告只有你自己和管理员（项目作者，为了排查问题）能看到，别的测试者看不到。
-- 内测结束后，所有测试者的录像、片段、战斗记录和报告统一删除。
+- 如果你从程序里把日志发给管理员，它也存在这台服务器上，只有管理员能看（你自己在网站上看不到）。
+- 内测结束后，所有测试者的录像、片段、战斗记录、发来的日志和报告统一删除。
 - 这是测试版，可能出错，数据也可能被重置。
 
 ### 反馈
@@ -69,7 +72,7 @@ here or anywhere in the repository. English below.
 最有帮助的是告诉我们：
 - 哪一次失败的**招式不对**，或者**时间不对**；
 - 有没有**漏掉**的失败，或者**多出来**的失败；
-- 辅助程序有没有出错，杀毒软件有没有拦它；
+- 辅助程序有没有出错，杀毒软件有没有拦它（程序出错时请顺便发日志，见上面"出了问题"）；
 - 页面上哪里看不懂。
 
 直接回复邀请你的人就行，写上录像名和失败的时间（比如"1:58.7 那次不是鹰射"）。
@@ -88,7 +91,7 @@ Ashina at the top of Ashina Castle, it finds it and tells you which move hit you
 
 ### Using the companion app
 
-1. Download it: https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/releases/download/companion-v0.2.0/SekiroCompanion-0.2.0.exe . It is a single exe: nothing to install, keep it in any folder.
+1. Download it: https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/releases/download/companion-v0.2.1/SekiroCompanion-0.2.1.exe . It is a single exe: nothing to install, keep it in any folder.
 2. The first time you run it, Windows may say "Windows protected your PC": choose "More info", then "Run anyway".
    The app is not code-signed during the private test.
 3. In the app, enter the address from your invitation and choose "Open". It then asks for the shared password: user
@@ -114,6 +117,11 @@ Good to know:
 - **The site in the window** uses Microsoft Edge WebView2, which comes with Windows 11 and current Windows 10. If it is
   missing, the app says where to download it from Microsoft.
 - **Closing the app's window stops recording**: keep it open while you play.
+- **The status at the top**: a green dot means fine, gold means sending or waiting to send, red means a problem. When
+  an upload fails, it says why and when.
+- **If something goes wrong**: choose "More ▾", then "Send the Log to the Administrator" at the top right of the window,
+  and tell the person who invited you the number it shows. The log says only what the app did (the game it found, each
+  fight, each upload) and holds no password, token or Windows user name.
 - **Revoking**: under "Your connections" on the "Companion App" page, choose "Revoke", and the app can no longer send
   anything; to connect again, choose "Connect again" at the top of the app.
 - **Uninstalling**: close the app, then delete it and its folder `%LOCALAPPDATA%\SekiroCompanion`.
@@ -154,7 +162,9 @@ There is one machine, so recordings wait in line and are analysed one at a time:
 - Recordings and the companion app's fight logs are stored in Google Cloud in the United States.
 - Your recordings, fight logs and reports are visible only to you and the administrator (the project's author, to look
   into problems); other testers cannot see them.
-- When the private test ends, every tester's recordings, clips, fight logs and reports are deleted.
+- If you send the app's log to the administrator, it is stored on the same server and only the administrator can read
+  it (you cannot see it on the site).
+- When the private test ends, every tester's recordings, clips, fight logs, sent app logs and reports are deleted.
 - This is a test version: it may get things wrong, and data may be reset.
 
 ### Feedback
@@ -162,7 +172,7 @@ There is one machine, so recordings wait in line and are analysed one at a time:
 What helps most:
 - a failure with the **wrong move** or the **wrong time**;
 - a failure that was **missed**, or one that **isn't real**;
-- the companion app going wrong, or an antivirus blocking it;
+- the companion app going wrong, or an antivirus blocking it (send its log too, see "If something goes wrong" above);
 - anything on the page that is confusing.
 
 Just reply to the person who invited you, with the recording's name and the failure's time (for example "the one at
