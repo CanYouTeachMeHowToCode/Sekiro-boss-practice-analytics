@@ -8,6 +8,7 @@ import { withAuth } from "../auth/testAuth";
 import type { AuthState } from "../auth/authContext";
 import { withLanguage } from "../i18n/testLanguage";
 import type { Language } from "../i18n/language";
+import { inCompanionApp } from "../utils/companionApp";
 
 vi.mock("../api/companion", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/companion")>()),
@@ -56,6 +57,27 @@ describe("CompanionPage", () => {
       "href",
       "https://downloads.example/SekiroCompanion.zip"
     );
+  });
+
+  it("inside the app's window offers no download or code, only what it reads and the connections", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 Edg/131.0 SekiroCompanion/0.2.0");
+    vi.mocked(companionApi.listCompanionTokens).mockResolvedValue([
+      { id: "4", created_at: "2026-11-30T03:00:00Z", last_used_at: null, revoked: false },
+    ]);
+
+    renderPage();
+
+    expect(screen.getByRole("heading", { name: "You're in the App" })).toBeInTheDocument();
+    expect(screen.getByText(/Read-only: it never writes to the game/)).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Revoke" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Download the app" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Create a connection code" })).not.toBeInTheDocument();
+  });
+
+  it("tells the app's window by its user agent", () => {
+    expect(inCompanionApp("Mozilla/5.0 Edg/131.0 SekiroCompanion/0.2.0")).toBe(true);
+    expect(inCompanionApp("Mozilla/5.0 Chrome/131.0 Safari/537.36")).toBe(false);
+    expect(inCompanionApp("NotSekiroCompanion/0.2.0")).toBe(false);
   });
 
   it("says when the download is not ready", async () => {
