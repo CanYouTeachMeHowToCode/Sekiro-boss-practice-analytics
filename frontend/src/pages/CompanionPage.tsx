@@ -10,10 +10,13 @@ import { useAuth } from "../auth/authContext";
 import LoginPrompt from "../components/LoginPrompt";
 import { useLanguage } from "../i18n/language";
 import type { CompanionToken, CompanionVersion } from "../types";
+import { inCompanionApp } from "../utils/companionApp";
 import { formatUploadTime } from "../utils/recordings";
 
 /** The companion app (V4 M5): what it reads and what it does not, where to download it, and the connection codes that
- * let it send the user's fights (shown once; the site keeps only a hash) with the user's connections to revoke. */
+ * let it send the user's fights (shown once; the site keeps only a hash) with the user's connections to revoke. Inside
+ * the app's window (0.2.0), which connects with the page's login by itself, there is no download or code to create: only
+ * what it reads and the connections. */
 export default function CompanionPage() {
   const { status: authStatus, user } = useAuth();
   const { language, t } = useLanguage();
@@ -24,6 +27,7 @@ export default function CompanionPage() {
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<"create" | "revoke" | null>(null);
   const [busy, setBusy] = useState(false);
+  const inApp = inCompanionApp();
 
   useEffect(() => {
     let cancelled = false;
@@ -94,6 +98,72 @@ export default function CompanionPage() {
     }
   }
 
+  const connections = (
+    <>
+      <h3>{t("companion.connections")}</h3>
+      {error === "revoke" && <p role="alert">{t("companion.connections.revokeError")}</p>}
+      {loadFailed ? (
+        <p role="alert">{t("companion.connections.loadError")}</p>
+      ) : tokens === null ? (
+        <p>{t("loading")}</p>
+      ) : tokens.length === 0 ? (
+        <p>{t("companion.connections.empty")}</p>
+      ) : (
+        <ul className="connection-list">
+          {tokens.map((tok) => (
+            <li key={tok.id} className={tok.revoked ? "revoked" : undefined}>
+              <span>
+                {[
+                  t("companion.connections.created", { time: formatUploadTime(tok.created_at, language) }),
+                  tok.last_used_at
+                    ? t("companion.connections.lastUsed", { time: formatUploadTime(tok.last_used_at, language) })
+                    : t("companion.connections.neverUsed"),
+                ].join(" · ")}
+              </span>
+              {tok.revoked ? (
+                <span className="connection-revoked">{t("companion.connections.revoked")}</span>
+              ) : (
+                <button type="button" className="btn btn-small" onClick={() => handleRevoke(tok)}>
+                  {t("companion.connections.revoke")}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+
+  if (inApp) {
+    return (
+      <main className="page companion-page">
+        <h1>{t("companion.heading")}</h1>
+        <section>
+          <h2>{t("companion.inApp.heading")}</h2>
+          <p>{t("companion.inApp.text")}</p>
+        </section>
+        <section>
+          <h2>{t("companion.what.heading")}</h2>
+          <ul className="companion-facts">
+            <li>{t("companion.what.readOnly")}</li>
+            <li>{t("companion.what.numbers")}</li>
+            <li>{t("companion.what.version")}</li>
+            <li>{t("companion.what.uninstall")}</li>
+          </ul>
+        </section>
+        <section>
+          {authStatus === "loading" ? (
+            <p>{t("loading")}</p>
+          ) : user ? (
+            connections
+          ) : (
+            <LoginPrompt rest="companion.connect.loginPrompt" />
+          )}
+        </section>
+      </main>
+    );
+  }
+
   return (
     <main className="page companion-page">
       <h1>{t("companion.heading")}</h1>
@@ -152,37 +222,7 @@ export default function CompanionPage() {
               </div>
             )}
 
-            <h3>{t("companion.connections")}</h3>
-            {error === "revoke" && <p role="alert">{t("companion.connections.revokeError")}</p>}
-            {loadFailed ? (
-              <p role="alert">{t("companion.connections.loadError")}</p>
-            ) : tokens === null ? (
-              <p>{t("loading")}</p>
-            ) : tokens.length === 0 ? (
-              <p>{t("companion.connections.empty")}</p>
-            ) : (
-              <ul className="connection-list">
-                {tokens.map((tok) => (
-                  <li key={tok.id} className={tok.revoked ? "revoked" : undefined}>
-                    <span>
-                      {[
-                        t("companion.connections.created", { time: formatUploadTime(tok.created_at, language) }),
-                        tok.last_used_at
-                          ? t("companion.connections.lastUsed", { time: formatUploadTime(tok.last_used_at, language) })
-                          : t("companion.connections.neverUsed"),
-                      ].join(" · ")}
-                    </span>
-                    {tok.revoked ? (
-                      <span className="connection-revoked">{t("companion.connections.revoked")}</span>
-                    ) : (
-                      <button type="button" className="btn btn-small" onClick={() => handleRevoke(tok)}>
-                        {t("companion.connections.revoke")}
-                      </button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
+            {connections}
           </>
         )}
       </section>
