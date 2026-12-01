@@ -83,10 +83,10 @@ describe("FightSummaryPage", () => {
       "/bosses/genichiro-ashina/moves#move-hawk-shot"
     );
     expect(within(items[0]).getByText("Deaths: 3 (60% of all)")).toBeInTheDocument();
-    expect(within(items[0]).getByText("Came: 4 · Hit you: 3")).toBeInTheDocument();
+    expect(within(items[0]).getByText("Came: 4 · Hit you: 3 (75%)")).toBeInTheDocument();
     expect(within(items[0]).getByText("Counter: Interrupt it as it starts.")).toBeInTheDocument();
     expect(within(items[1]).getByText("Deaths: 1 (20% of all)")).toBeInTheDocument();
-    expect(within(items[1]).getByText("Came: 9 · Hit you: 4")).toBeInTheDocument();
+    expect(within(items[1]).getByText("Came: 9 · Hit you: 4 (44%)")).toBeInTheDocument();
     expect(within(items[1]).queryByText(/^Counter:/)).not.toBeInTheDocument();
 
     const chart = screen.getByRole("figure");
@@ -112,7 +112,7 @@ describe("FightSummaryPage", () => {
     expect(await screen.findByRole("heading", { name: "苇名弦一郎" })).toBeInTheDocument();
     const deadliest = screen.getByRole("heading", { name: "最常杀死你的招式" }).parentElement!;
     expect(within(deadliest).getByText("死亡 3 次，占全部死亡的 60%")).toBeInTheDocument();
-    expect(within(deadliest).getByText("来了 4 次，打中你 3 次")).toBeInTheDocument();
+    expect(within(deadliest).getByText("来了 4 次，打中你 3 次（75%）")).toBeInTheDocument();
     expect(within(deadliest).getByText("应对：在起手时打断。")).toBeInTheDocument();
     expect(screen.getByText("全部失败共 10 次，从多到少排列；全部数字见每一招的表。")).toBeInTheDocument();
   });
