@@ -322,15 +322,20 @@ def discover(seconds):
 
 
 def placement_ids():
-    """Every Genichiro placement's entity, NpcParam and NpcThinkParam ID (research/ground_truth/characters/
-    genichiro.json, owner-confirmed) -> what it is."""
-    d = json.loads((REPO / "research/ground_truth/characters/genichiro.json").read_text(encoding="utf-8"))
+    """Every placement's entity, NpcParam and NpcThinkParam ID in research/ground_truth/characters/ (genichiro.json;
+    owl.json for Owl (Father) and his bird, plan_owl_father.md step 3; owner-confirmed) -> what it is."""
     out = {}
-    for p in d["placements"]:
-        for k in ("entity", "npc_param", "think_param"):
-            if int(p[k]) >= 1000:                   # think_param 1 (no battle AI) would match everywhere
-                out.setdefault(int(p[k]), []).append(f"{k} of {p['part']}: {p['encounter']}")
+    for f in sorted((REPO / "research/ground_truth/characters").glob("*.json")):
+        d = json.loads(f.read_text(encoding="utf-8"))
+        for p in d.get("placements", ()):
+            add_placement(out, p)
     return out
+
+
+def add_placement(out, p):
+    for k in ("entity", "npc_param", "think_param"):
+        if int(p[k]) >= 1000:                       # think_param 1 (no battle AI) would match everywhere
+            out.setdefault(int(p[k]), []).append(f"{k} of {p['part']}: {p['encounter']}")
 
 
 def ident():
@@ -381,8 +386,9 @@ ENTITY, NPC_PARAM, THINK_PARAM = 0x1A24, 0x68, 0x2018   # in ChrIns (ident, 2026
 
 
 def log_fights(out):
-    """Every frame (60 a second), one row for Wolf and one for each loaded character whose entity ID is a Genichiro
-    placement (research/ground_truth/characters/genichiro.json), found by ID, not by lock-on. Until the game exits."""
+    """Every frame (60 a second), one row for Wolf and one for each loaded character whose entity ID is a placement
+    in research/ground_truth/characters/ (Genichiro's, Owl's and the bird's), found by ID, not by lock-on. Until the
+    game exits."""
     g = Game()
     places = {v: w for v, w in placement_ids().items() if any(x.startswith("entity") for x in w)}
     fields = ["t_perf", "t_unix", "who", "chr", "entity", "npc_param", "think_param", "locked", "hp", "hpmax", "post",
@@ -393,7 +399,7 @@ def log_fights(out):
         b = g.read(regs[RAW_SLOT], RAW_LEN) if RAW_SLOT in regs else None
         return b.hex() if b else ""
     ctypes.WinDLL("winmm").timeBeginPeriod(1)
-    print(f"logging to {out} 60 times a second: Wolf and every Genichiro placement {sorted(places)}; stops when the "
+    print(f"logging to {out} 60 times a second: Wolf and every boss placement {sorted(places)}; stops when the "
           f"game exits (or Ctrl+C)", flush=True)
     tracked, last_list, n, seen = {}, -1.0, 0, set()
     wall0, cpu0 = time.perf_counter(), time.process_time()
