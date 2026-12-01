@@ -1,5 +1,5 @@
 {
- "status": "encounter labels proposed 2026-12-01 from the maps, params and event scripts; not yet confirmed by the project owner",
+ "status": "encounter labels proposed 2026-12-01 from the maps, params and event scripts; confirmed by the project owner on 2026-12-01",
  "ruleset": "vanilla",
  "game_version": "1.06",
  "placements": [
@@ -99,7 +99,7 @@
    ],
    "boss_bars": [],
    "encounter": "平田宅邸 义父战的鸟(c5070)",
-   "evidence": "m10_00_00_00;与 1000900 同场,AI 507000,NpcParam 50700000;没有血条;开战时被关掉(事件 11005900);1000900 收到事件消息 20 后(事件 11005912)义父隐身、锁定点关掉,鸟在义父的位置出现并开 AI;之后事件 11005930/11005931 让两者轮流隐身和换位(鸟消失时义父在鸟的位置出现,鸟带 3507000 时义父接 3035);TAE 里 3004、3005、3012 有攻击判定,AI 会不会用在第 2 步查"
+   "evidence": "m10_00_00_00;与 1000900 同场,AI 507000,NpcParam 50700000;没有血条;开战时被关掉(事件 11005900);1000900 收到事件消息 20 后(事件 11005912)义父隐身、锁定点关掉,鸟在义父的位置出现并开 AI;之后事件 11005930/11005931 让两者轮流隐身和换位(鸟消失时义父在鸟的位置出现,鸟带 3507000 时义父接 3035);TAE 里 3004、3005、3012 有攻击判定,第 2 步查明 AI 只会用 3004(事件 11005936:义父带 5033 时,鸟先播 3032 再接 AI 命令 20)"
   },
   {
    "map": "m10_00_00_00",
