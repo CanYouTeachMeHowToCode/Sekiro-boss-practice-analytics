@@ -190,6 +190,21 @@ jobs:
             -d '{"result": "failed", "phase_reached": 1, "failure_move_id": null, "failure_category": "not_sure", "notes": "persistence check"}' \
             http://localhost:8080/api/bosses/genichiro-ashina/attempts > /dev/null
 
+      # nginx's default body limit is 1 MB. The companion app's fight logs (up to 50 MB) and a recording attached to a
+      # fight (up to 2 GB) must reach the backend, which turns them away (401) without a token or login, instead of
+      # being stopped by nginx (413). On 2026-12-01 a tester's 1.1 MB fight log got 413 on the test server.
+      - name: Large uploads reach the backend through nginx
+        run: |
+          head -c 3000000 /dev/urandom > big.bin
+          for path in \
+            "/api/companion/fights?client_fight_id=ci-large-body-01&app_version=0.2.0&game_sha256=0000" \
+            "/api/fights/1/recording?filename=large.mp4"; do
+            status=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/octet-stream' \
+              --data-binary @big.bin "http://localhost:8080${path}")
+            echo "${path}: ${status}"
+            test "${status}" = 401
+          done
+
       # The worker reads an upload from the shared volume and checks its format (V4 M3).
       - name: Upload a recording and wait for the worker to check it
         run: |
