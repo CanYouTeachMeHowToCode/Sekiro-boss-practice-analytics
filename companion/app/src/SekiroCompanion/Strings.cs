@@ -72,6 +72,10 @@ internal static class Strings
     public static string PasswordLabel => T("Password", "密码");
     public static string RememberPassword => T("Remember it (kept encrypted on this computer)", "记住（加密保存在这台电脑上）");
     public static string Ok => T("OK", "确定");
+    public static string PasswordWrong => T("That password did not work. Check it and try again.", "密码不对，请检查后再输一次。");
+    public static string KeptPasswordWrong => T("The remembered password no longer works.", "记住的密码已经不对了。");
+    public static string PasswordNeeded => T("This site needs the private test's shared password.", "这个网站需要内测的共享密码。");
+    public static string PasswordAgain => T("Enter the password", "输入密码");
     public static string Cancel => T("Cancel", "取消");
 
     public static string WebViewMissing => T(

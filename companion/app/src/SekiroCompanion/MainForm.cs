@@ -46,7 +46,7 @@ internal sealed class MainForm : Form
     private readonly System.Windows.Forms.Timer _connectTimer = new() { Interval = 5000 };
     private int _sent;
     private UploadQueue.State _uploadState = new(0, false, null);
-    private bool _webReady, _connecting, _passwordSent;
+    private bool _webReady, _connecting;
     private string? _refusedSession;              // a login cookie the site said no to: not sent again
 
     public MainForm()
@@ -360,7 +360,7 @@ internal sealed class MainForm : Form
         core.BasicAuthenticationRequested += OnPasswordAsked;
         core.NavigationStarting += OnNavigationStarting;
         core.NewWindowRequested += OnNewWindow;
-        core.NavigationCompleted += (_, _) => { _passwordSent = false; UpdateNav(); _ = TryConnectAsync(); };
+        core.NavigationCompleted += (_, _) => { UpdateNav(); _ = TryConnectAsync(); };
         core.SourceChanged += (_, _) => { UpdateNav(); _ = TryConnectAsync(); };     // the site's own page changes
         core.HistoryChanged += (_, _) => UpdateNav();
         _webReady = true;
@@ -439,7 +439,10 @@ internal sealed class MainForm : Form
         OpenInside(e.Uri);
     }
 
-    /// <summary>The shared password in front of the private test: the kept one once per page, otherwise the dialog.</summary>
+    /// <summary>The shared password in front of the private test. WebView2 asks only once a page, and a wrong answer
+    /// leaves the page blank (the site's empty 401) with no second chance, so every password is checked with the site
+    /// first (SiteLogin.SitePasswordWorksAsync): a kept one that no longer works is forgotten, and the dialog asks again
+    /// until the password works or the user gives up (2026-11-30: a wrong kept password left the window black).</summary>
     private void OnPasswordAsked(object? sender, CoreWebView2BasicAuthenticationRequestedEventArgs e)
     {
         if (Site is not Uri site || !SiteAddress.IsOn(site, e.Uri))
@@ -447,36 +450,67 @@ internal sealed class MainForm : Form
             e.Cancel = true;
             return;
         }
-        var kept = _settings.SitePassword;
-        if (kept is not null && !_passwordSent)
-        {
-            _passwordSent = true;
-            e.Response.UserName = kept.Value.User;
-            e.Response.Password = kept.Value.Password;
-            return;
-        }
         var deferral = e.GetDeferral();
-        BeginInvoke(() =>
+        BeginInvoke(async () =>
         {
             try
             {
-                using var dialog = new PasswordDialog(site.Host, kept?.User ?? "tester", Bg, Ink, Surface);
-                if (dialog.ShowDialog(this) != DialogResult.OK)
+                var kept = _settings.SitePassword;
+                if (kept is not null)
                 {
-                    e.Cancel = true;
+                    if (await SiteLogin.SitePasswordWorksAsync(site, kept.Value.User, kept.Value.Password) != false)
+                    {
+                        e.Response.UserName = kept.Value.User;
+                        e.Response.Password = kept.Value.Password;
+                        return;
+                    }
+                    _settings.ForgetSitePassword();
+                }
+                string user = kept?.User ?? "tester";
+                string? error = kept is null ? null : Strings.KeptPasswordWrong;
+                while (true)
+                {
+                    using var dialog = new PasswordDialog(site.Host, user, error, Bg, Ink, Surface, Failed);
+                    if (dialog.ShowDialog(this) != DialogResult.OK)
+                    {
+                        e.Cancel = true;
+                        ShowPasswordNeeded(site);
+                        return;
+                    }
+                    if (await SiteLogin.SitePasswordWorksAsync(site, dialog.User, dialog.Password) == false)
+                    {
+                        user = dialog.User;
+                        error = Strings.PasswordWrong;
+                        continue;
+                    }
+                    e.Response.UserName = dialog.User;
+                    e.Response.Password = dialog.Password;
+                    if (dialog.Remember) _settings.KeepSitePassword(dialog.User, dialog.Password);
+                    else _settings.ForgetSitePassword();
                     return;
                 }
-                e.Response.UserName = dialog.User;
-                e.Response.Password = dialog.Password;
-                _passwordSent = true;
-                if (dialog.Remember) _settings.KeepSitePassword(dialog.User, dialog.Password);
-                else _settings.ForgetSitePassword();
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+            {
+                // the window closed meanwhile
             }
             finally
             {
                 deferral.Complete();
             }
         });
+    }
+
+    /// <summary>After the password dialog was cancelled: a page that says so and offers it again, not a blank one.</summary>
+    private void ShowPasswordNeeded(Uri site)
+    {
+        string link = System.Net.WebUtility.HtmlEncode(new Uri(site, FirstPage).ToString());
+        string html = "<!doctype html><meta charset=\"utf-8\"><body style=\"margin:0;background:#0f1218;color:#e8e3d6;" +
+                      "font:16px 'Microsoft YaHei UI',system-ui,sans-serif\"><div style=\"max-width:560px;margin:15vh auto;" +
+                      "padding:0 16px\"><p>" + System.Net.WebUtility.HtmlEncode(Strings.PasswordNeeded) + "</p><p><a href=\"" +
+                      link + "\" style=\"color:#d8b86e\">" + System.Net.WebUtility.HtmlEncode(Strings.PasswordAgain) +
+                      "</a></p></div></body>";
+        BeginInvoke(() => { if (_webReady) _web.CoreWebView2.NavigateToString(html); });
     }
 
     /// <summary>Connects the app to the account logged in on the page: with the page's login cookie, asks the site for a
