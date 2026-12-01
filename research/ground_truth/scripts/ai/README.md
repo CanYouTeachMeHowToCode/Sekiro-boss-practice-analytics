@@ -1,6 +1,8 @@
 # Battle AI analysis
 
-These scripts read Genichiro's battle AI from the game files and work out which animations each fight can play. The game files are read-only. Everything decompiled stays in a local work directory: the decompiled AI is a derivative of game code and is not committed. What is committed is the derived results.
+These scripts read a boss's battle AI from the game files and work out which animations each fight can play. They were
+written for castle Genichiro; Owl (Father) (Hirata Estate) is the second boss, run with `--boss owl_father` or
+`--models` where a script needs it. The game files are read-only. Everything decompiled stays in a local work directory: the decompiled AI is a derivative of game code and is not committed. What is committed is the derived results.
 
 Run every script with `python -I` in the research environment. Paths to the game come from `research/ground_truth/local.config`.
 
@@ -12,6 +14,11 @@ Run every script with `python -I` in the research environment. Paths to the game
 | `characters/genichiro.json` | Every placed Genichiro (c7100 / c7110) in the game. For each placement: map, entity ID, AI script, NpcParam, the boss SpEffects that the AI checks, its health bar (event file, name ID, English and Chinese name), and its encounter. The project owner confirmed the encounters on 2026-10-11. |
 | `engine/genichiro_castle_ai_reachability.csv` | One row per TAE entry of c7100 (compared with castle phases 1–2) and c7110 (castle phase 3). Columns: category (`attack` / `throw` / `bullet` / `other`), recorded occurrences per phase, whether the castle AI can request it in each phase and through which functions, why not when it cannot, which other Genichiro AI requests it, and `throw_after`: for a throw's follow-up, the catch it follows. |
 | `engine/genichiro_castle_ai.md` | Flowcharts of the castle AI: the move-selection ladder, adjustments, the choice after a deflect, interrupt reactions, and the animations each option plays. |
+| `characters/owl.json`, `characters/owl_models.json` | Every Owl (c5060) and bird (c5070) placement and the five Owl-family model IDs, labelled as proposals (2026-12-01) from `characters/owl_labels.json` and `owl_model_roles.json`, waiting for the owner. |
+| `engine/owl_father_ai_reachability.csv` | The Owl (Father) fight's version of the castle table: one row per TAE entry of c5060 (phases 1-2) and c5070 (the bird, phase 2), with `fight_` columns; animations an event plays are listed as `event <id>`. No recording yet, so the status is `reachable` / `not_reachable`. |
+| `engine/owl_father_attack_windows.csv` | Every attack, throw, projectile and 危 window of c5060 and c5070. |
+| `engine/owl_father_behaviors.csv` | What each judge of those windows does: the behavior, attack and bullet params (physical and posture damage, throw type, SpEffects, child bullets), and the two smoke bullets the events fire. |
+| `engine/owl_father_ai.md` | The Owl (Father) mechanics read from the AI, the events and the params (proposals, to check in a recording), and flowcharts of AI 506000 and the bird's 507000. |
 | `semantic/genichiro_catalog.csv`, `semantic/genichiro_catalog.md` | Draft move catalog for castle Genichiro (V3.1 M4): one entry per animation chain the castle AI can request, with its AI options, trigger, attack hits, recorded occurrences and first time seen in the 2026-10-09 recording, evidence status, and proposed family, variant and wiki candidate with their basis. The `.md` is the review sheet, in Chinese. Every entry waits for the owner's review. |
 
 `castle_status` values:
@@ -40,6 +47,7 @@ catalog + reachability + TAE   ai/classify.py         -> engine/genichiro_castle
 catalog + wiki mapping + seed  ai/decisions.py        -> semantic/genichiro_product_decisions.csv, .md
 catalog + occurrences.csv      ai/chain_check.py      -> observations/vanilla/genichiro/chain_check.csv, .md
 <c>_tae.json                   ai/attack_windows.py   -> engine/genichiro_attack_windows.csv
+attack windows + params         ai/behaviors.py        -> engine/owl_father_behaviors.csv
 decisions + catalog + seed     ai/moveset.py          -> semantic/genichiro_product_moveset.csv, .md
 moveset + seed                 ai/content_review.py   -> semantic/genichiro_content_review.csv, .md
 moveset + content review       ai/sync_seed.py        -> backend/seed/bosses.json (genichiro-ashina only)
@@ -69,13 +77,32 @@ python -I research/ground_truth/scripts/ai/content_review.py research/ground_tru
 python -I research/ground_truth/scripts/ai/sync_seed.py            # --check only reports whether the seed is up to date
 ```
 
+Owl (Father), with `<owl>` outside the repository (the AI scripts are in m10_00_00_00.luabnd.dcx):
+
+```text
+python -I research/ground_truth/scripts/engine/bnd_extract.py <game>/script/m10_00_00_00.luabnd.dcx 506000_battle.lua <owl>/506000_battle.lua
+python -I research/ground_truth/scripts/ai/lua50_decompile.py <owl>/506000_battle.lua <owl>/506000_battle.txt
+python -I research/ground_truth/scripts/ai/ai_moves.py <owl>/506000_battle.txt <owl>/506000_moves.json
+    (repeat for 506001, 506300, 507000, 507300)
+python -I research/ground_truth/scripts/engine/bnd_extract.py <game>/chr/c5060.anibnd.dcx c5060.tae <owl>/c5060.tae
+python -I research/ground_truth/scripts/engine/tae_dump.py <owl>/c5060.tae <DS Anim Studio>/Res/TAE.Template.SDT.xml <owl>/c5060_tae.json
+    (repeat for c5070)
+python -I research/ground_truth/scripts/ai/reachability.py --boss owl_father <owl> <owl> research/ground_truth/engine/owl_father_ai_reachability.csv
+python -I research/ground_truth/scripts/ai/attack_windows.py <owl> research/ground_truth/engine/owl_father_attack_windows.csv --models c5060,c5070
+python -I research/ground_truth/scripts/ai/behaviors.py research/ground_truth/engine/owl_father_attack_windows.csv research/ground_truth/engine/owl_father_behaviors.csv --npc c5060=50601010,c5070=50700000 --events c5060:990,c5070:100
+python -I research/ground_truth/scripts/ai/ai_flowchart.py <owl>/506000_battle.txt "AI 506000(c5060 义父)"
+```
+
+The placements and models: see `characters/README.md`.
+
 ## Scripts
 
 | Script | What it does |
 |---|---|
 | `lua50_decompile.py` | Decompiles stripped Lua 5.0 bytecode (FromSoftware AI scripts) into readable pseudo-Lua: registers become r0, r1, …; single-use temporaries are inlined; if / elseif / else are rebuilt where the jumps allow. |
 | `ai_moves.py` | For each function of a battle goal, lists the animation IDs it requests (`AddSubGoal`), and whether Activate / Kengeki_Activate ever weights it or something calls it. Also lists the IDs that appear only as cooldown keys. |
-| `reachability.py` | The castle result table. The castle-specific rules it applies on top of `ai_moves.py`, each read from the decompiled script, are listed in its docstring. |
+| `reachability.py` | The castle result table, or with `--boss owl_father` the Owl (Father) one. The fight-specific rules it applies on top of `ai_moves.py`, each read from the decompiled scripts and the event scripts, are listed in its docstring. |
+| `behaviors.py` | For each judge of `attack_windows.py`'s table: the BehaviorParam row (from the NpcParam's behavior variation), and the AtkParam_Npc or Bullet row behind it, child bullets followed. Field names come from a param editor's Sekiro layouts on this machine (`scripts/engine/param_layout.py`, `param_layouts_dir` in local.config); the layouts are never committed. |
 | `encounters.py` | Finds every c7100 / c7110 placement (or, with `--models`, another boss's models, labelled from a `--labels` file) and what it is wired to (maps, params, events, text). |
 | `catalog.py` | Drafts the castle move catalog. Options that request the same chain are merged; the castle's fixed SpEffects (200050, never 3711500) prune the chain text. Triggers, families and wiki candidates are written in the script with their evidence, as proposals. |
 | `catalog_review.py` | A local review page (standard library only, 127.0.0.1): ✅ / ❌ buttons and a reason box per row, written straight into the 审核 / 理由 cells of the sheet's `.md` and the review columns of its CSV. Sheets: `catalog` (default), `classification` (with a confidence filter), `decisions` (with a strength-of-evidence filter) and `content`. Open it in VS Code with Simple Browser. |
