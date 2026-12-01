@@ -1,5 +1,7 @@
 """Which move a hit on Wolf came from, and the owner's merge rules (moved here from
 research/failure_attribution/scripts/failure_answers.py, whose dev-menu overlay reader now builds on this).
+Each boss's tables and its own rules are named in bosses.py; the tables and examples below are castle Genichiro's,
+the default.
 
 Given, for every frame, the animations Genichiro is playing and how far into each (an Animations source: the overlay
 reader of the dev-menu recordings, or fights.LogOverlay for a game-state log), for every damage or posture-break event:
@@ -31,17 +33,17 @@ companion plan looked at any test result (2026-11-30).
 """
 import csv
 from collections import defaultdict
+from functools import lru_cache
 from pathlib import Path
+
+from . import bosses
 
 TABLES = Path(__file__).resolve().parent / "tables"
 HIT_LOOKBACK, WINDOW_SLACK, BULLET_FLIGHT = 0.1, 0.1, 1.5
 BREAK_WITH, PUNISH_WINDOW = 0.3, 2.0
 CONTINUES = {"链内衔接", "打断衔接", "打断衔接(你确认)"}
-# an animation in two product moves of the same phase, settled by the animation before it. 3080 (P3-30) is the thrust
-# after a perfect deflect: of 3032 it belongs to the phase-3 perilous follow-up, of the last hit of a Floating Passage
-# set (3028, 3041, 3092) to Floating Passage (the owner's P3-30 label, 2026-10-15)
-BY_PREVIOUS = {3080: {3032: "perilous-attack-follow-up-phase-3", 3028: "floating-passage-phase-3",
-                      3041: "floating-passage-phase-3", 3092: "floating-passage-phase-3"}}
+# an animation in two product moves of the same phase, settled by the animation before it (bosses.Boss.by_previous)
+BY_PREVIOUS = bosses.GENICHIRO.by_previous
 SEVERITY = {"death": 3, "posture_break": 2, "damage": 1}
 FIELDS = ["key", "time_s", "type", "types", "phase", "events", "hits", "anims", "chain", "entries", "move", "move_zh",
           "move_en", "flags"]
@@ -57,23 +59,51 @@ def mmss_to_s(s):
     return int(m) * 60 + float(sec)
 
 
-WINDOWS = defaultdict(list)       # (character, anim) -> [(kind, hit, start, end)]
-for r in read(TABLES / "genichiro_attack_windows.csv"):
-    WINDOWS[(r["character"], int(r["anim"]))].append((r["kind"], r["hit"], float(r["start_s"]), float(r["end_s"])))
-MOVES = [{"slug": r["slug"], "zh": r["name_zh"], "en": r["name_en"], "phases": set(r["phases"].split("、")),
-          "entries": set(r["catalog_entries"].split())}
-         for r in read(TABLES / "genichiro_product_moveset.csv")]
-# version 2: (character, animation) -> the move the approved table counts it as, for the animations it counts apart
-V2_APART = {"普通射箭攻击": "arrow-shot", "危·突刺": "perilous-thrust"}
-V2_MOVE = {(r["character"], int(r["anim"])): V2_APART[r["proposed_move"]]
-           for r in read(TABLES / "genichiro_v2_actions.csv")
-           if r["changed"] == "是" and r["proposed_move"] in V2_APART}
+class Tables:
+    """A boss's attribution tables (bosses.Boss names the files):
+    windows  (character, anim) -> [(kind, hit, start, end)]
+    moves    the product moves: slug, zh, en, phases, catalog entries
+    v2_move  version 2: (character, animation) -> the move the approved table counts it as, for the animations it
+             counts apart"""
+
+    def __init__(self, boss):
+        self.boss = boss
+        self.windows = defaultdict(list)
+        for r in read(TABLES / boss.windows):
+            self.windows[(r["character"], int(r["anim"]))].append(
+                (r["kind"], r["hit"], float(r["start_s"]), float(r["end_s"])))
+        self.moves = [{"slug": r["slug"], "zh": r["name_zh"], "en": r["name_en"],
+                       "phases": set(r["phases"].split("、")), "entries": set(r["catalog_entries"].split())}
+                      for r in read(TABLES / boss.moveset)]
+        self.v2_move = {(r["character"], int(r["anim"])): boss.v2_apart[r["proposed_move"]]
+                        for r in (read(TABLES / boss.v2_actions) if boss.v2_actions else ())
+                        if r["changed"] == "是" and r["proposed_move"] in boss.v2_apart}
+
+
+@lru_cache(maxsize=None)
+def _tables(slug):
+    return Tables(bosses.get(slug))
+
+
+def tables(boss=bosses.GENICHIRO):
+    """The tables of a boss, read once."""
+    return _tables(boss.slug)
+
+
+# castle Genichiro's, under the names the research scripts import
+WINDOWS = tables().windows
+MOVES = tables().moves
+V2_APART = bosses.GENICHIRO.v2_apart
+V2_MOVE = tables().v2_move
 
 
 class Animations:
     """What a source of animation readings provides: `frames` (one per reading), `fps`, `chars` (the character of each
     frame), `occ` (animation -> [(start frame, end frame, start time)]), lines(k) (each animation playing at frame k
-    and its time into it), and set_chain() called with the chain check's rows."""
+    and its time into it), and set_chain() called with the chain check's rows. `boss` picks the tables (castle
+    Genichiro unless a source sets another)."""
+
+    boss = bosses.GENICHIRO
 
     def set_chain(self, rows):
         """The chain check's rows of this recording (chain_check.csv, or chains.transitions() of a game-state log):
@@ -118,9 +148,10 @@ class Animations:
     def candidates(self, f):
         """Animations whose attack window (or a projectile fired just before) fits the hit at frame f."""
         found = {}
+        windows = tables(self.boss).windows
         for k in range(max(0, f - round(HIT_LOOKBACK * self.fps)), min(f, len(self.frames) - 1) + 1):
             for anim, at in self.lines(k):
-                for kind, hit, s, e in WINDOWS.get((self.chars[k], anim), ()):
+                for kind, hit, s, e in windows.get((self.chars[k], anim), ()):
                     # a throw's damage (Throw Atk in the follow-up the game plays after the catch, version 5) hits
                     # like an attack window
                     if kind in ("attack", "throw") and s - WINDOW_SLACK <= at <= e + WINDOW_SLACK:
@@ -132,7 +163,7 @@ class Animations:
         for k in range(max(1, f - round(BULLET_FLIGHT * self.fps)), min(f, len(self.frames) - 1) + 1):
             before = dict(self.lines(k - 1))
             for anim, at in self.lines(k):
-                for kind, hit, s, e in WINDOWS.get((self.chars[k], anim), ()):
+                for kind, hit, s, e in windows.get((self.chars[k], anim), ()):
                     if kind == "bullet" and at >= s and before.get(anim, -1.0) < s:
                         occ = self.occurrence(anim, k)
                         found.setdefault((anim, occ), {"anim": anim, "occ": occ, "at": at, "char": self.chars[k],
@@ -140,19 +171,20 @@ class Animations:
         return list(found.values())
 
 
-def moves_for(entries, phase):
-    return [m for m in MOVES if m["entries"] & set(entries) and str(phase) in m["phases"]]
+def moves_for(entries, phase, boss=bosses.GENICHIRO):
+    return [m for m in tables(boss).moves if m["entries"] & set(entries) and str(phase) in m["phases"]]
 
 
-def moves_of_hit(char, anim, entries, phase, prev):
+def moves_of_hit(char, anim, entries, phase, prev, boss=bosses.GENICHIRO):
     """The product moves a hit by `anim` counts for, and a note on how they were picked: the moves of its chain's
-    catalog entries in this phase, narrowed by the animation before it (BY_PREVIOUS), or the move the version-2 table
-    counts the animation as (V2_MOVE)."""
-    apart = V2_MOVE.get((char, anim))
+    catalog entries in this phase, narrowed by the animation before it (Boss.by_previous), or the move the version-2
+    table counts the animation as (Tables.v2_move)."""
+    t = tables(boss)
+    apart = t.v2_move.get((char, anim))
     if apart:
-        return [m for m in MOVES if m["slug"] == apart], "（版本 2 单独算）"
-    moves = moves_for(entries, phase)
-    pick = BY_PREVIOUS.get(anim, {}).get(prev)
+        return [m for m in t.moves if m["slug"] == apart], "（版本 2 单独算）"
+    moves = moves_for(entries, phase, boss)
+    pick = boss.by_previous.get(anim, {}).get(prev)
     if len(moves) > 1 and pick in {m["slug"] for m in moves}:
         return [m for m in moves if m["slug"] == pick], f"（前面是 {prev}）"
     return moves, ""
@@ -170,7 +202,7 @@ def answer(ov, e, phase):
         out["chains"].add(chain)
         if chain is not None:
             out["plays"].append(ov.play(chain))
-        moves, how = moves_of_hit(c["char"], c["anim"], entries, phase, prev)
+        moves, how = moves_of_hit(c["char"], c["anim"], entries, phase, prev, ov.boss)
         out["hits"][-1] += how
         for m in moves:
             out["moves"][m["slug"]] = m

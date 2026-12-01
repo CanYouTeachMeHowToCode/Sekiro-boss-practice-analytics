@@ -6,8 +6,9 @@ namespace SekiroCompanion.Core;
 /// <summary>
 /// Where one fight ends and the next begins, frame by frame: the rule of the site's analysis
 /// (analysis/sekiro_analysis/gamelog/fights.py split_fights), so that each log the app uploads holds exactly one fight.
-/// A fight starts when castle Genichiro is there (a castle character with an animation record); it ends when he has
-/// not been there for more than Gone seconds, or when a different phase-1/2 character appears (a new attempt).
+/// A fight starts when the boss is there (one of its characters with an animation record); it ends when he has not
+/// been there for more than Gone seconds, or when a different attempt character appears (BossFight.Attempt; castle
+/// Genichiro: a new phase-1/2 character, a new attempt).
 /// </summary>
 public sealed class FightSegmenter
 {
@@ -17,14 +18,15 @@ public sealed class FightSegmenter
 
     private bool _inFight;
     private double _lastSeen;
-    private ulong? _c7100;
+    private ulong? _attempt;
 
     public bool InFight => _inFight;
 
     /// <param name="t">seconds, any origin</param>
-    /// <param name="present">a castle Genichiro character with an animation record this frame</param>
-    /// <param name="c7100">the phase-1/2 character (entity 1110800) this frame, if there</param>
-    public Decision Next(double t, bool present, ulong? c7100)
+    /// <param name="present">one of the boss's characters with an animation record this frame</param>
+    /// <param name="attempt">the attempt character (BossFight.Attempt; castle Genichiro: entity 1110800) this frame, if
+    /// there</param>
+    public Decision Next(double t, bool present, ulong? attempt)
     {
         if (present)
         {
@@ -33,23 +35,23 @@ public sealed class FightSegmenter
             {
                 start = true;
             }
-            else if (c7100 is not null && _c7100 is not null && c7100 != _c7100)
+            else if (attempt is not null && _attempt is not null && attempt != _attempt)
             {
                 end = start = true;
             }
             if (start)
             {
                 _inFight = true;
-                _c7100 = null;
+                _attempt = null;
             }
-            _c7100 = c7100 ?? _c7100;
+            _attempt = attempt ?? _attempt;
             _lastSeen = t;
             return new Decision(end, start, true);
         }
         if (_inFight && t - _lastSeen > Gone)
         {
             _inFight = false;
-            _c7100 = null;
+            _attempt = null;
             return new Decision(true, false, false);
         }
         return new Decision(false, false, _inFight);
@@ -60,13 +62,15 @@ public sealed class FightSegmenter
     {
         bool was = _inFight;
         _inFight = false;
-        _c7100 = null;
+        _attempt = null;
         return was;
     }
 }
 
-/// <summary>One fight's log, finished and waiting to be uploaded.</summary>
-public sealed record FightLog(string Path, string ClientFightId, DateTimeOffset StartedAt, int Frames, string GameSha256)
+/// <summary>One fight's log, finished and waiting to be uploaded. Boss: the site's slug of the boss fought; null in the
+/// metadata of a log an app before 0.3.0 left waiting, which was castle Genichiro (the site's default).</summary>
+public sealed record FightLog(string Path, string ClientFightId, DateTimeOffset StartedAt, int Frames, string GameSha256,
+                              string? Boss = null)
 {
     /// <summary>The metadata kept beside a waiting log (name.json), so an upload can be retried after a restart.</summary>
     public string MetaPath => Path + ".json";
@@ -95,6 +99,7 @@ public sealed class FightLogWriter : IDisposable
 
     private readonly StreamWriter _writer;
     private readonly string _part, _final;
+    public string Boss { get; }
     public string ClientFightId { get; }
     public DateTimeOffset StartedAt { get; }
     public int Frames { get; private set; }
@@ -104,8 +109,10 @@ public sealed class FightLogWriter : IDisposable
     /// begins with the boss there means the app was started mid-fight (fights.Fight.from_log_start).</param>
     private readonly string _gameSha256;
 
-    public FightLogWriter(string folder, DateTimeOffset startedAt, string gameSha256, IEnumerable<string> leadIn)
+    public FightLogWriter(string folder, string boss, DateTimeOffset startedAt, string gameSha256,
+                          IEnumerable<string> leadIn)
     {
+        Boss = boss;
         _gameSha256 = gameSha256;
         Directory.CreateDirectory(folder);
         ClientFightId = Guid.NewGuid().ToString("N");
@@ -134,7 +141,7 @@ public sealed class FightLogWriter : IDisposable
             return null;
         }
         File.Move(_part, _final, overwrite: true);
-        var log = new FightLog(_final, ClientFightId, StartedAt, Frames, _gameSha256);
+        var log = new FightLog(_final, ClientFightId, StartedAt, Frames, _gameSha256, Boss);
         log.WriteMeta();
         return log;
     }

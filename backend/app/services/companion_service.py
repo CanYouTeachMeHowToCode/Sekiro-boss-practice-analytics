@@ -51,7 +51,7 @@ from app.models.fight import (
     UploadedFight,
 )
 from app.models.recording import FailureEvent, FailureType, MoveCandidate
-from app.services.recording_service import BOSS_SLUG, VIDEO_SUFFIXES, max_upload_bytes, recordings_dir
+from app.services.recording_service import VIDEO_SUFFIXES, max_upload_bytes, recordings_dir
 
 TOKEN_PREFIX = "sbpa_"
 MAX_LOG_BYTES = 50 * 1024**2             # compressed; a 7-minute fight is about 1 MB
@@ -149,7 +149,14 @@ def fights_dir() -> Path:
     return recordings_dir() / "fights"
 
 
-def check_upload_request(client_fight_id: str, app_version: str, game_sha256: str) -> str:
+# The bosses whose fights the log analysis knows (sekiro_analysis.gamelog.bosses.BOSSES; the backend's tests check they
+# agree, since this image does not hold the analysis package). An upload names its boss; apps before 0.3.0 name none.
+FIGHT_BOSSES = ("genichiro-ashina",)
+DEFAULT_FIGHT_BOSS = "genichiro-ashina"
+
+
+def check_upload_request(client_fight_id: str, app_version: str, game_sha256: str,
+                         boss: str = DEFAULT_FIGHT_BOSS) -> str:
     """The game version of a valid upload request, or UploadError."""
     if not CLIENT_ID_RE.match(client_fight_id or ""):
         raise UploadError("bad_request", "client_fight_id must be 8-64 letters, digits or dashes")
@@ -160,6 +167,9 @@ def check_upload_request(client_fight_id: str, app_version: str, game_sha256: st
     game = SUPPORTED_GAMES.get((game_sha256 or "").lower())
     if game is None:
         raise UploadError("unsupported_game", "Only Sekiro 1.06 without mods is supported")
+    if boss not in FIGHT_BOSSES:
+        # not unsupported_game: an app newer than the site keeps such a log until the site knows the boss
+        raise UploadError("unsupported_boss", f"The site does not analyse fights of {boss!r} yet")
     return game
 
 
@@ -220,7 +230,8 @@ class LogUpload:
         self.part.unlink(missing_ok=True)
 
     def finish(self, session: Session, token: db.CompanionToken, client_fight_id: str, app_version: str,
-               game_sha256: str, game_version: str, started_at: datetime | None) -> UploadedFight:
+               game_sha256: str, game_version: str, started_at: datetime | None,
+               boss_slug: str = DEFAULT_FIGHT_BOSS) -> UploadedFight:
         self.file.close()
         existing = session.scalar(select(db.Fight).where(db.Fight.user_id == self.user_id,
                                                          db.Fight.client_fight_id == client_fight_id))
@@ -235,7 +246,7 @@ class LogUpload:
             self.part.unlink(missing_ok=True)
             raise
         os.replace(self.part, self.path)
-        boss = session.scalar(select(db.Boss).where(db.Boss.slug == BOSS_SLUG))
+        boss = session.scalar(select(db.Boss).where(db.Boss.slug == boss_slug))
         row = db.Fight(user_id=self.user_id, boss_id=boss.id, token_id=token.id, client_fight_id=client_fight_id,
                        app_version=app_version, game_sha256=game_sha256.lower(), game_version=game_version,
                        started_at=started_at, storage_path=self.relative.as_posix(), size_bytes=self.size,

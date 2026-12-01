@@ -53,13 +53,15 @@ async def upload_fight(
     app_version: str = Query(...),
     game_sha256: str = Query(..., description="SHA-256 of the player's sekiro.exe"),
     started_at: datetime | None = Query(None, description="When the fight started, by the player's clock"),
+    boss: str = Query(companion_service.DEFAULT_FIGHT_BOSS,
+                      description="The boss the app recorded (its slug); apps before 0.3.0 send none: castle Genichiro"),
     token: models.CompanionToken = Depends(get_companion_token),
     db: Session = Depends(get_db),
 ):
     """The request body is the fight's log, gzip-compressed, streamed to disk as it arrives."""
     declared = request.headers.get("content-length")
     try:
-        game_version = companion_service.check_upload_request(client_fight_id, app_version, game_sha256)
+        game_version = companion_service.check_upload_request(client_fight_id, app_version, game_sha256, boss)
         upload = companion_service.LogUpload(token.user_id, int(declared) if declared and declared.isdigit() else None)
         try:
             async for chunk in request.stream():
@@ -69,7 +71,7 @@ async def upload_fight(
         except Exception:
             upload.abort()
             raise
-        result = upload.finish(db, token, client_fight_id, app_version, game_sha256, game_version, started_at)
+        result = upload.finish(db, token, client_fight_id, app_version, game_sha256, game_version, started_at, boss)
     except companion_service.UploadError as exc:
         code = 413 if exc.code == "too_large" else 400
         raise HTTPException(status_code=code, detail={"code": exc.code, "message": str(exc)}) from exc

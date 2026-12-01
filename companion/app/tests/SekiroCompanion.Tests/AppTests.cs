@@ -93,7 +93,7 @@ public class LogWriterTests : IDisposable
     [Fact]
     public void AFightIsWrittenWithItsLeadInAndKeptForUpload()
     {
-        var w = new FightLogWriter(_dir, DateTimeOffset.UnixEpoch, "abc", ["lead\r\n"]);
+        var w = new FightLogWriter(_dir, "genichiro-ashina", DateTimeOffset.UnixEpoch, "abc", ["lead\r\n"]);
         for (int i = 0; i < FightLogWriter.MinFrames; i++) w.WriteFrame([$"frame {i}\r\n"]);
         var log = w.Finish();
         Assert.NotNull(log);
@@ -103,12 +103,25 @@ public class LogWriterTests : IDisposable
         var meta = FightLog.ReadMeta(log.MetaPath);
         Assert.Equal(log, meta);
         Assert.Equal("abc", meta!.GameSha256);
+        Assert.Equal("genichiro-ashina", meta.Boss);
+    }
+
+    [Fact]
+    public void ALogAnOlderAppLeftWaitingHasNoBoss()
+    {
+        // 0.2.x wrote no Boss; the site takes such a fight as castle Genichiro
+        string meta = Path.Combine(_dir, "old.csv.gz.json");
+        File.WriteAllText(meta, "{\"Path\":\"old.csv.gz\",\"ClientFightId\":\"0123456789abcdef\"," +
+                                "\"StartedAt\":\"2026-11-30T10:00:00+00:00\",\"Frames\":600,\"GameSha256\":\"abc\"}");
+        var log = FightLog.ReadMeta(meta);
+        Assert.NotNull(log);
+        Assert.Null(log!.Boss);
     }
 
     [Fact]
     public void ATooShortFightIsDropped()
     {
-        var w = new FightLogWriter(_dir, DateTimeOffset.UnixEpoch, "abc", []);
+        var w = new FightLogWriter(_dir, "genichiro-ashina", DateTimeOffset.UnixEpoch, "abc", []);
         w.WriteFrame(["x\r\n"]);
         Assert.Null(w.Finish());
         Assert.Empty(Directory.GetFiles(_dir));
@@ -280,6 +293,46 @@ public class UploadOutcomeTests : IDisposable
         return await client.UploadAsync(log, log.GameSha256);
     }
 
+    private sealed class Asked : HttpMessageHandler
+    {
+        public Uri? Uri;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Uri = request.RequestUri;
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.Created)
+            {
+                Content = new StringContent("{\"id\":\"1\",\"status\":\"queued\",\"report_path\":\"/fights/1\"}",
+                                            System.Text.Encoding.UTF8, "application/json"),
+            });
+        }
+    }
+
+    [Theory]
+    [InlineData("genichiro-ashina", "&boss=genichiro-ashina")]
+    [InlineData(null, "")]
+    public async Task AnUploadNamesItsBossWhenItKnowsIt(string? boss, string expected)
+    {
+        string path = Path.Combine(_dir, "fight.csv.gz");
+        File.WriteAllBytes(path, [1, 2, 3]);
+        var log = new FightLog(path, "0123456789abcdef", DateTimeOffset.UnixEpoch, 10, new string('0', 64), boss);
+        var asked = new Asked();
+        var client = new SiteClient(new ConnectionCode(new Uri("https://site.example/"), Token), new HttpClient(asked));
+        await client.UploadAsync(log, log.GameSha256);
+        string query = asked.Uri!.Query;
+        Assert.Contains("client_fight_id=0123456789abcdef", query);
+        Assert.Equal(expected.Length > 0, query.Contains("&boss="));
+        if (expected.Length > 0) Assert.EndsWith(expected, query);
+    }
+
+    [Fact]
+    public async Task ABossTheSiteDoesNotKnowYetKeepsTheFight()
+    {
+        var result = await Upload(System.Net.HttpStatusCode.BadRequest,
+                                  "{\"detail\":{\"code\":\"unsupported_boss\",\"message\":\"x\"}}");
+        Assert.NotEqual(SiteClient.UploadOutcome.Refused, result.Outcome);
+    }
+
     [Theory]
     [InlineData("not_a_log")]
     [InlineData("unsupported_game")]
@@ -365,3 +418,29 @@ public class AppLogTests : IDisposable
         Assert.Equal(tail, reader.ReadToEnd());
     }
 }
+
+public class BossesTests
+{
+    [Fact]
+    public void CastleGenichiroIsRecordedAndTheOtherGenichirosAreRecognised()
+    {
+        var castle = Bosses.CastleGenichiro;
+        Assert.Equal("genichiro-ashina", castle.Slug);
+        Assert.Equal(new HashSet<int> { 1110800, 1110801 }, castle.Entities.ToHashSet());
+        Assert.Equal(1110800, castle.Attempt);
+        Assert.Same(castle, Bosses.Of(1110801));
+        Assert.Null(Bosses.Of(1110890));
+        Assert.True(Bosses.IsUnsupported(1110890));
+        Assert.False(Bosses.IsUnsupported(1110800));
+        Assert.Subset(Bosses.Watched.ToHashSet(), new HashSet<int> { 1110800, 1110801, 1110890, 1110891, 1120800, 1120830, 1100727 });
+    }
+
+    [Fact]
+    public void NoEntityBelongsToTwoBosses()
+    {
+        var all = Bosses.All.SelectMany(b => b.Entities.Concat(b.Unsupported)).ToList();
+        Assert.Equal(all.Count, all.Distinct().Count());
+        Assert.All(Bosses.All, b => Assert.Contains(b.Attempt, b.Entities));
+    }
+}
+

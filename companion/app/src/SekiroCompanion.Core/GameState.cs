@@ -22,19 +22,41 @@ public static class Layout
     public const int RawSlot = 2, RawLen = 0x120;     // the animation record: ten 0x14-byte entries from 0x20, index at 0xE8
 }
 
-/// <summary>Castle Genichiro and the other Genichiro placements, by entity ID (research/ground_truth/characters/
-/// genichiro.json, owner-confirmed). Only castle Genichiro is recorded; the others are recognised so the app can say
-/// they are not supported.</summary>
-public static class Placements
+/// <summary>
+/// A boss fight the app records, by entity ID (research/ground_truth/characters/&lt;boss&gt;.json, owner-confirmed), as
+/// the site's analysis knows it (analysis/sekiro_analysis/gamelog/bosses.py).
+/// </summary>
+/// <param name="Slug">the site's boss, sent with each upload</param>
+/// <param name="Entities">the fight's characters: each is written to the log every frame</param>
+/// <param name="Attempt">a new character with this entity is a new attempt (FightSegmenter; bosses.Boss.attempt)</param>
+/// <param name="Unsupported">other placements of the same boss: recognised so the app can say they are not supported,
+/// never recorded</param>
+public sealed record BossFight(string Slug, IReadOnlySet<int> Entities, int Attempt, IReadOnlySet<int> Unsupported);
+
+/// <summary>The boss fights the app records. Castle Genichiro is the only one so far.</summary>
+public static class Bosses
 {
-    public const int CastlePhases12 = 1110800, CastlePhase3 = 1110801;
-    public static readonly IReadOnlySet<int> Castle = new HashSet<int> { CastlePhases12, CastlePhase3 };
-    public static readonly IReadOnlySet<int> Unsupported = new HashSet<int>
-    {
-        1110890, 1110891,   // Inner Genichiro (Reflection of Strength)
-        1120800, 1120830,   // the Sword Saint fight's Genichiro, Way of Tomoe phase
-        1100727,            // the prologue
-    };
+    public static readonly BossFight CastleGenichiro = new(
+        "genichiro-ashina",
+        new HashSet<int> { 1110800, 1110801 },    // phases 1-2 (c7100), phase 3 (c7110)
+        1110800,
+        new HashSet<int>
+        {
+            1110890, 1110891,   // Inner Genichiro (Reflection of Strength)
+            1120800, 1120830,   // the Sword Saint fight's Genichiro, Way of Tomoe phase
+            1100727,            // the prologue
+        });
+
+    public static readonly IReadOnlyList<BossFight> All = [CastleGenichiro];
+
+    /// <summary>Every entity the app looks for: the recorded fights' characters and the unsupported placements.</summary>
+    public static readonly IReadOnlySet<int> Watched =
+        All.SelectMany(b => b.Entities.Concat(b.Unsupported)).ToHashSet();
+
+    /// <summary>The boss whose fight this entity belongs to, or null (an unsupported placement or anything else).</summary>
+    public static BossFight? Of(int entity) => All.FirstOrDefault(b => b.Entities.Contains(entity));
+
+    public static bool IsUnsupported(int entity) => All.Any(b => b.Unsupported.Contains(entity));
 }
 
 public sealed record Character(ulong Chr, int? Hp, int? HpMax, int? Post, int? PostMax, float[]? Pos, ulong Modules);
@@ -93,14 +115,14 @@ public sealed class StateReader(GameProcess g)
         return list;
     }
 
-    /// <summary>The Genichiro placements among the loaded characters (castle and the others), by entity ID.</summary>
-    public List<Tracked> Genichiros()
+    /// <summary>The loaded characters the app looks for (Bosses.Watched), by entity ID.</summary>
+    public List<Tracked> Watched()
     {
         var list = new List<Tracked>();
         foreach (var e in Enemies())
         {
             int? ent = g.I32(e.Chr + Layout.Entity);
-            if (ent is int id && (Placements.Castle.Contains(id) || Placements.Unsupported.Contains(id)))
+            if (ent is int id && Bosses.Watched.Contains(id))
                 list.Add(new Tracked(e.Chr, id, g.I32(e.Chr + Layout.NpcParam), g.I32(e.Chr + Layout.ThinkParam)));
         }
         return list;
