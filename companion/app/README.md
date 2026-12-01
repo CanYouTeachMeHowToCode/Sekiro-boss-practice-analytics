@@ -60,6 +60,10 @@ dotnet publish src/SekiroCompanion -c Release -o publish
 code-signed during the private test (decision 8), so Windows shows "Windows protected your PC" the first time; the
 tester notice says how to continue.
 
+To try a first run without touching your own settings, start it with another data folder:
+`SekiroCompanion.exe --data <folder>` keeps the settings, the waiting logs and the window's browser data there (and
+runs beside the usual instance).
+
 The tests check the app against the Python reader and analysis on reference data from a log the owner recorded
 (`tests/make_fixtures.py` writes `tests/SekiroCompanion.Tests/Fixtures`): the animation records parse to the same
 entries, numbers are written exactly as Python writes them, and fights split where the analysis splits them. Reading
