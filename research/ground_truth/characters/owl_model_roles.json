@@ -1,0 +1,8 @@
+{
+ "status": "roles proposed 2026-12-01 from the game files; not yet confirmed by the project owner (view in DS Anim Studio to confirm)",
+ "c5060": "战斗模型:枭(义父、心中的义父、巨型忍者 枭三场共用);185 个 TAE 条目、155 个动画;平田宅邸 3 个放置、天守阁 2 个",
+ "c5061": "过场模型:枭(比 c5060 多 174 块骨骼,包括面部表情骨骼 Blink、Cheek、Eyebrow、Jaw 等),没有战斗动作;天守阁过场 s11_01_0040/0050/0060/0070 的布局引用它",
+ "c5063": "空壳:只有空的 TAE(0 个条目)和行为文件,没有模型和动画,哪里都没有放置或引用",
+ "c5069": "只有贴图包(texbnd),没有模型、动画和行为文件",
+ "c5070": "战斗模型:义父战里的鸟(材质名 Body、Feathers、Head、fur、fur_cloth;32 个 TAE 条目、31 个动画);只在平田宅邸放了两个,义父战的 1000901 和心中的义父战的 1000991"
+}
