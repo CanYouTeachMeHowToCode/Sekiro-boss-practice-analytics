@@ -2,7 +2,8 @@ using System.Globalization;
 
 namespace SekiroCompanion;
 
-/// <summary>The window's text in English and Chinese: Windows's language at first, then the one the user picks.</summary>
+/// <summary>The window's text in English and Chinese: Windows's language at first, then the one the user picks. The
+/// site's pages inside the window have their own language switch.</summary>
 internal static class Strings
 {
     public static bool Chinese { get; set; } = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh";
@@ -12,15 +13,18 @@ internal static class Strings
 
     private static string T(string en, string zh) => Chinese ? zh : en;
 
+    /// <summary>Dates in the window's language, not Windows's.</summary>
+    public static CultureInfo Culture => CultureInfo.GetCultureInfo(Chinese ? "zh-CN" : "en-US");
+
     public static string Title => T("Sekiro Practice Companion", "只狼练习助手");
-    public static string Intro => T(
-        "Keep this window open while you fight Genichiro at Ashina Castle. It reads the game's memory (read-only) and sends each fight to the site for your report. Sekiro 1.06 without mods only.",
-        "打天守阁弦一郎时开着这个窗口。它只读游戏内存，每打完一场把这一场传到网站，生成你的报告。只支持没装 mod 的只狼 1.06。");
+
+    /// <summary>"Game: found", one item of the status bar.</summary>
+    public static string Field(string label, string value) => T($"{label}: {value}", $"{label}：{value}");
 
     public static string GameLabel => T("Game", "游戏");
     public static string RecordingLabel => T("Recording", "记录");
     public static string UploadLabel => T("Upload", "上传");
-    public static string SiteLabel => T("Site", "网站");
+    public static string ConnectionLabel => T("Account", "账号");
 
     public static string GameNotRunning => T("not running", "没有运行");
     public static string GameSupported => T("Sekiro 1.06 found", "已找到只狼 1.06");
@@ -35,18 +39,43 @@ internal static class Strings
 
     public static string Uploaded(int n) => T($"all fights sent ({n} this session)", $"都已上传（这次打开后 {n} 场）");
     public static string WaitingUploads(int n) => T($"{n} fight(s) waiting to be sent", $"{n} 场等待上传");
-    public static string NotConnectedUploads(int n) => T($"{n} fight(s) kept until you connect", $"{n} 场先存在本机，连接后上传");
-    public static string Unauthorized => T("the connection was revoked: connect again", "连接已失效：请重新连接");
+    public static string NotConnectedUploads(int n) => T($"{n} fight(s) kept until you log in", $"{n} 场先存在本机，登录后上传");
+    public static string Unauthorized => T("the connection was revoked", "连接已被撤销");
     public static string Refused(string code) => T($"the site refused a fight ({code})", $"网站拒收了一场（{code}）");
 
-    public static string Connected(string host) => T($"connected to {host}", $"已连接 {host}");
-    public static string NotConnected => T("not connected", "没有连接");
-    public static string Connect => T("Connect", "连接");
-    public static string Disconnect => T("Disconnect", "断开");
-    public static string CodePrompt => T("Connection code from the site's Companion App page:", "网站「辅助程序」页上的连接码：");
-    public static string BadCode => T("That is not a connection code. Copy it again from the site's Companion App page.", "这不是连接码。请从网站「辅助程序」页重新复制。");
-    public static string SiteUnreachable => T("Could not reach the site. Check the code and your connection.", "连不上网站。请检查连接码和网络。");
-    public static string TooOld(string min) => T($"This app is too old; the site needs version {min} or newer. Download the new one from the site.", $"这个版本太旧了，网站需要 {min} 或更新的版本。请到网站下载新版。");
+    public static string Connected(string host) => T($"connected ({host})", $"已连接（{host}）");
+    public static string LogInToConnect => T("log in below to connect", "在下面登录网站后自动连接");
+    public static string NoSite => T("no site yet", "还没有填网址");
+    public static string Reconnect => T("Connect again", "重新连接");
+    public static string LatestReport(string time) => T($"Latest report ({time})", $"最新报告（{time}）");
 
-    public static string Recent => T("Recent fights (double-click for the report):", "最近的战斗（双击看报告）：");
+    public static string NavRecordings => T("My Recordings", "我的录像");
+    public static string NavSummary => T("Summary", "战斗汇总");
+    public static string NavUpload => T("Upload a Recording", "上传录像");
+    public static string NavMoveset => T("Moveset", "招式表");
+    public static string NavBack => T("Back", "后退");
+    public static string NavReload => T("Reload", "刷新");
+    public static string NavBrowser => T("Open in Browser", "用浏览器打开");
+    public static string NavChangeSite => T("Change Site", "更换网址");
+
+    public static string SitePrompt => T(
+        "Enter the private test's address from your invitation (it starts with https://). The site then opens in this window: log in there, and the app connects by itself.",
+        "输入邀请里给你的内测网址（以 https:// 开头）。网站会在这个窗口里打开：在里面登录，程序就自动连上了。");
+    public static string SiteOpen => T("Open", "打开");
+    public static string BadSite => T("That is not a site address: it should look like https://example.com", "这不是网址：应该像 https://example.com 这样");
+
+    public static string PasswordTitle => T("Shared password", "共享密码");
+    public static string PasswordPrompt(string host) => T(
+        $"{host} asks for the private test's shared password (sent to you with the invitation).",
+        $"{host} 需要内测的共享密码（和邀请一起发给你的）。");
+    public static string UserLabel => T("User name", "用户名");
+    public static string PasswordLabel => T("Password", "密码");
+    public static string RememberPassword => T("Remember it (kept encrypted on this computer)", "记住（加密保存在这台电脑上）");
+    public static string Ok => T("OK", "确定");
+    public static string Cancel => T("Cancel", "取消");
+
+    public static string WebViewMissing => T(
+        "This computer lacks the Microsoft Edge WebView2 Runtime, which shows the site in this window. Choose OK to open Microsoft's download page; install it, then open the app again.",
+        "这台电脑缺少 Microsoft Edge WebView2 运行库，窗口里显示网站要用它。点“确定”打开微软的下载页，装好后重新打开程序。");
+    public static string TooOld(string min) => T($"This app is too old; the site needs version {min} or newer. Download the new one from the site.", $"这个版本太旧了，网站需要 {min} 或更新的版本。请到网站下载新版。");
 }

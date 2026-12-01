@@ -4,6 +4,12 @@ A small Windows app the player keeps open while fighting castle Genichiro (V4 M5
 It reads the boss's animations, HP and posture from the running game's memory, 60 times a second, and uploads each
 fight's log to the site, where the worker turns it into the report (`analysis/sekiro_analysis/gamelog`).
 
+Since 0.2.0 (tester feedback, 2026-11-30: one app for everything) the window also holds the site itself, in Microsoft
+Edge WebView2: the app's status on top (game, recording, uploads, account), a row of shortcuts (recordings, summary,
+upload a recording, moveset), and the site below, where the player logs in, reads the reports and uploads recordings.
+The window opens at up to 1440×960 and is at least 960×640 (both at 100% scaling), which fits a 1280×720 screen. The
+analysis stays on the server.
+
 ## What it reads, and what it does not
 
 - **Read-only.** It opens `sekiro.exe` with `PROCESS_VM_READ | PROCESS_QUERY_LIMITED_INFORMATION` and only calls
@@ -16,13 +22,16 @@ fight's log to the site, where the worker turns it into the report (`analysis/se
   (decision 6).
 - **Only castle Genichiro** is recorded. Inner Genichiro and the Sword Saint fight's Genichiro are recognised and
   shown as not supported.
-- **The connection.** The site's Companion App page gives a connection code, `https://<site>#sbpa_…`: the site's address and
-  a token that can only upload fights and list the user's own fights, and that the user can revoke there. The app
-  keeps the token encrypted with Windows DPAPI for the current user. It never sees the password, and no server address
-  is built in.
-- **Local files**, in `%LOCALAPPDATA%\SekiroCompanion`: `settings.json` (the site, the encrypted token, the recent
-  fights) and `pending/` (logs waiting to be uploaded; each is deleted once the site has it). Uninstalling is deleting
-  the exe and that folder.
+- **The connection.** On the first run the player types the site's address from the invitation (no server address is
+  built in: the private test's holds the server's IP). Logging in on the site inside the window connects the app: with
+  that login's cookie it asks the site for a token (`POST /api/companion/tokens`, as the Companion App page does) that
+  can only upload fights and list the user's own fights, and that the user can revoke on that page. The app keeps the
+  token encrypted with Windows DPAPI for the current user and never sees the account's password. The private test's
+  shared password is asked for in the app's own dialog and kept, encrypted the same way, only if the player chooses.
+  Pages of other sites open in the player's browser.
+- **Local files**, in `%LOCALAPPDATA%\SekiroCompanion`: `settings.json` (the site, the encrypted token and kept shared
+  password, the recent fights), `pending/` (logs waiting to be uploaded; each is deleted once the site has it) and
+  `WebView2/` (the window's browser data: the site's login cookie). Uninstalling is deleting the exe and that folder.
 
 ## The log
 
@@ -50,6 +59,10 @@ dotnet publish src/SekiroCompanion -c Release -o publish
 `publish/SekiroCompanion.exe` is one self-contained file (about 50 MB): the player needs no .NET install. It is not
 code-signed during the private test (decision 8), so Windows shows "Windows protected your PC" the first time; the
 tester notice says how to continue.
+
+To try a first run without touching your own settings, start it with another data folder:
+`SekiroCompanion.exe --data <folder>` keeps the settings, the waiting logs and the window's browser data there (and
+runs beside the usual instance).
 
 The tests check the app against the Python reader and analysis on reference data from a log the owner recorded
 (`tests/make_fixtures.py` writes `tests/SekiroCompanion.Tests/Fixtures`): the animation records parse to the same
