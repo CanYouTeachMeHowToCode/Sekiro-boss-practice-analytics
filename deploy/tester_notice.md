@@ -63,7 +63,8 @@ here or anywhere in the repository. English below.
 
 - 录像和辅助程序的战斗记录存在 Google Cloud 的美国机房。
 - 你的录像、战斗记录和报告只有你自己和管理员（项目作者，为了排查问题）能看到，别的测试者看不到。
-- 内测结束后，所有测试者的录像、片段、战斗记录和报告统一删除。
+- 如果你从程序里把日志发给管理员，它也存在这台服务器上，只有管理员能看（你自己在网站上看不到）。
+- 内测结束后，所有测试者的录像、片段、战斗记录、发来的日志和报告统一删除。
 - 这是测试版，可能出错，数据也可能被重置。
 
 ### 反馈
@@ -161,7 +162,9 @@ There is one machine, so recordings wait in line and are analysed one at a time:
 - Recordings and the companion app's fight logs are stored in Google Cloud in the United States.
 - Your recordings, fight logs and reports are visible only to you and the administrator (the project's author, to look
   into problems); other testers cannot see them.
-- When the private test ends, every tester's recordings, clips, fight logs and reports are deleted.
+- If you send the app's log to the administrator, it is stored on the same server and only the administrator can read
+  it (you cannot see it on the site).
+- When the private test ends, every tester's recordings, clips, fight logs, sent app logs and reports are deleted.
 - This is a test version: it may get things wrong, and data may be reset.
 
 ### Feedback
