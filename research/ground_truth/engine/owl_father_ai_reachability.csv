@@ -1,0 +1,218 @@
+character,anim,category,reuse,recorded_phase1,fight_ai_phase1,recorded_phase2,fight_ai_phase2,fight_ai_paths,throw_after,fight_status,fight_not_reachable_reason,requested_by_other_ai
+c5060,a000_000000,other,plays a000_021007,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_000001,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_000002,other,plays a000_000001,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_000003,other,plays a000_000001,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_000004,other,plays a000_000001,,yes,,yes,506000:Act25,,reachable,,506300(心中的义父): Act25
+c5060,a000_000011,other,plays a000_000001,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_000013,other,plays a000_000001,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_000401,other,,,yes,,no,event 11005910,,reachable,,
+c5060,a000_000402,other,,,yes,,no,event 11005910,,reachable,,
+c5060,a000_003000,attack,,,yes,,yes,506000:Act01; 506000:Act09,,reachable,,"506300(心中的义父): Act01, Act09; 506001(巨型忍者 枭): Act01"
+c5060,a000_003001,attack,,,yes,,yes,506000:Act01; 506000:Act08,,reachable,,"506300(心中的义父): Act01, Act08; 506001(巨型忍者 枭): Act01"
+c5060,a000_003002,attack,,,no,,no,,,not_reachable,只在从不被选中的函数里: Act16,"506001(巨型忍者 枭): Act01, Act08"
+c5060,a000_003003,attack,,,yes,,yes,506000:Act06; 506000:Act11; 506000:Interrupt,,reachable,,"506300(心中的义父): Act06, Act11, Interrupt; 506001(巨型忍者 枭): Act06, Interrupt"
+c5060,a000_003004,attack,,,yes,,yes,506000:Act15,,reachable,,506300(心中的义父): Act15
+c5060,a000_003005,attack,,,yes,,yes,506000:Act04; 506000:Kengeki12,,reachable,,"506300(心中的义父): Act04, Kengeki12; 506001(巨型忍者 枭): Act04, Act08, Kengeki12"
+c5060,a000_003006,other,,,yes,,no,506000:Interrupt,,reachable,,506300(心中的义父): Interrupt
+c5060,a000_003007,bullet,,,no,,yes,506000:Interrupt,,reachable,,506300(心中的义父): Interrupt; 506001(巨型忍者 枭): Interrupt
+c5060,a000_003008,attack,,,no,,no,,,not_reachable,"只在从不被选中的函数里: Act05, Act16",
+c5060,a000_003009,bullet,,,yes,,yes,506000:Act06,,reachable,,506300(心中的义父): Act06; 506001(巨型忍者 枭): Act06
+c5060,a000_003010,bullet,,,yes,,yes,506000:Act07; 506000:Act10; 506000:Act17; 506000:Act20,,reachable,,"506300(心中的义父): Act07, Act10, Act17, Act20"
+c5060,a000_003011,attack,,,yes,,yes,506000:Act08; 506000:Act15,,reachable,,"506300(心中的义父): Act08, Act15; 506001(巨型忍者 枭): Act08"
+c5060,a000_003012,attack,,,no,,no,,,not_reachable,只作为冷却编号出现,
+c5060,a000_003013,attack,,,yes,,yes,506000:Act01; 506000:Act08,,reachable,,"506300(心中的义父): Act01, Act08"
+c5060,a000_003014,bullet,,,yes,,yes,506000:Act06,,reachable,,506300(心中的义父): Act06; 506001(巨型忍者 枭): Act06
+c5060,a000_003015,attack,,,yes,,yes,506000:Act09,,reachable,,506300(心中的义父): Act09; 506001(巨型忍者 枭): Act09
+c5060,a000_003016,attack,,,yes,,yes,506000:Act08; 506000:Act15,,reachable,,"506300(心中的义父): Act08, Act09, Act15"
+c5060,a000_003017,attack,,,yes,,yes,506000:Act01; 506000:Act08; 506000:Act09; 506000:Kengeki04,,reachable,,"506300(心中的义父): Act01, Act08, Act09, Kengeki04; 506001(巨型忍者 枭): Kengeki04"
+c5060,a000_003018,attack,,,yes,,yes,506000:Act10; 506000:Act11; 506000:Act12,,reachable,,"506300(心中的义父): Act10, Act11, Act12; 506001(巨型忍者 枭): Act02"
+c5060,a000_003019,attack,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_003020,other,,,yes,,yes,506000:Act17,,reachable,,"506300(心中的义父): Act17, Act32"
+c5060,a000_003021,other,,,yes,,yes,506000:Act03; 506000:Act11; 506000:Act17,,reachable,,"506300(心中的义父): Act03, Act11, Act17, Act32"
+c5060,a000_003022,other,,,no,,no,,,not_reachable,只在从不被选中的函数里: Act32,506300(心中的义父): Act32
+c5060,a000_003023,other,,,yes,,yes,506000:Act01; 506000:Act03,,reachable,,"506300(心中的义父): Act01, Act03, Act32"
+c5060,a000_003024,attack,,,yes,,yes,506000:Act01; 506000:Act03; 506000:Act08; 506000:Act09; 506000:Kengeki13,,reachable,,"506300(心中的义父): Act01, Act03, Act08, Act09, Kengeki13"
+c5060,a000_003025,bullet,,,yes,,yes,506000:Act11,,reachable,,506300(心中的义父): Act11
+c5060,a000_003026,attack,,,yes,,yes,506000:Kengeki11,,reachable,,506300(心中的义父): Kengeki11
+c5060,a000_003027,attack,,,yes,,yes,506000:Act03; 506000:Act15,,reachable,,"506300(心中的义父): Act03, Act15"
+c5060,a000_003028,attack,,,yes,,yes,506000:Interrupt,,reachable,,506300(心中的义父): Interrupt
+c5060,a000_003029,attack,,,yes,,yes,506000:Interrupt,,reachable,,506300(心中的义父): Interrupt
+c5060,a000_003030,bullet,plays a000_003007,,no,,no,,,not_reachable,只在从不被选中的函数里: Act34,506001(巨型忍者 枭): Interrupt
+c5060,a000_003031,bullet,,,no,,no,,,not_reachable,只在从不被选中的函数里: Act35,506001(巨型忍者 枭): Act11
+c5060,a000_003032,bullet,,,no,,no,,,not_reachable,506000 从不请求,506001(巨型忍者 枭): Act09
+c5060,a000_003033,attack,,,yes,,yes,506000:Act17; 506000:Act20,,reachable,,"506300(心中的义父): Act17, Act20"
+c5060,a000_003034,attack,,,yes,,yes,506000:Interrupt,,reachable,,506300(心中的义父): Interrupt
+c5060,a000_003035,attack,,,no,,yes,event 11005931,,reachable,,
+c5060,a000_003036,attack,,,no,,yes,506000:Act37,,reachable,,506300(心中的义父): Act37
+c5060,a000_003037,attack,,,no,,no,,,not_reachable,只在从不被选中的函数里: Act38,
+c5060,a000_003038,attack,,,no,,yes,506000:Act39,,reachable,,506300(心中的义父): Act39
+c5060,a000_003039,attack,,,no,,no,,,not_reachable,506000 从不请求,"506300(心中的义父): Act45, Parry"
+c5060,a000_003040,attack,,,yes,,yes,506000:Act40,,reachable,,506300(心中的义父): Act40; 506001(巨型忍者 枭): Act40
+c5060,a000_003041,attack,,,yes,,yes,506000:Parry,,reachable,,506300(心中的义父): Parry; 506001(巨型忍者 枭): Parry
+c5060,a000_003042,other,,,no,,yes,506000:Act20,,reachable,,506300(心中的义父): Act20
+c5060,a000_003043,other,,,no,,yes,506000:Act20,,reachable,,506300(心中的义父): Act20
+c5060,a000_003044,attack,,,no,,no,,,not_reachable,506000 从不请求,506300(心中的义父): Act46
+c5060,a000_003045,other,,,no,,no,,,not_reachable,只在从不被选中的函数里: Act18,506001(巨型忍者 枭): Act14
+c5060,a000_003046,attack,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_003047,attack,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_003048,attack,,,no,,no,,,not_reachable,506000 从不请求,"506300(心中的义父): Act06, Act32, Act43"
+c5060,a000_003049,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_003060,attack,,,yes,,yes,506000:Kengeki06,,reachable,,506300(心中的义父): Kengeki06; 506001(巨型忍者 枭): Kengeki06
+c5060,a000_003061,attack,,,yes,,yes,506000:Kengeki01,,reachable,,506300(心中的义父): Kengeki01; 506001(巨型忍者 枭): Kengeki01
+c5060,a000_003063,attack,,,yes,,yes,506000:Kengeki05,,reachable,,"506300(心中的义父): Kengeki05; 506001(巨型忍者 枭): Act01, Act09"
+c5060,a000_003064,bullet,,,yes,,yes,506000:Kengeki03,,reachable,,506300(心中的义父): Kengeki03; 506001(巨型忍者 枭): Kengeki03
+c5060,a000_003065,attack,,,yes,,yes,506000:Kengeki07,,reachable,,506300(心中的义父): Kengeki07; 506001(巨型忍者 枭): Kengeki07
+c5060,a000_003066,attack,,,yes,,yes,506000:Kengeki02,,reachable,,506300(心中的义父): Kengeki02; 506001(巨型忍者 枭): Kengeki02
+c5060,a000_003068,attack,,,yes,,yes,506000:Act09; 506000:Kengeki04,,reachable,,"506300(心中的义父): Act09, Kengeki04; 506001(巨型忍者 枭): Kengeki04"
+c5060,a000_003069,bullet,,,no,,no,,,not_reachable,506000 从不请求,506001(巨型忍者 枭): Kengeki08
+c5060,a000_003090,attack,,,yes,,yes,506000:Kengeki08,,reachable,,506300(心中的义父): Kengeki08; 506001(巨型忍者 枭): Kengeki09
+c5060,a000_003091,attack,,,yes,,yes,506000:Kengeki09,,reachable,,506300(心中的义父): Kengeki09; 506001(巨型忍者 枭): Kengeki10
+c5060,a000_003092,attack,,,no,,no,,,not_reachable,506000 从不请求,"506300(心中的义父): Act35, Act45, ShootReaction"
+c5060,a000_003093,attack,,,no,,no,,,not_reachable,506000 从不请求,506300(心中的义父): Act34
+c5060,a000_003100,other,,,yes,,yes,506000:Parry; 506000:ShootReaction,,reachable,,"506300(心中的义父): Parry, ShootReaction; 506001(巨型忍者 枭): Parry"
+c5060,a000_003101,other,plays a000_003100,,yes,,yes,506000:Parry,,reachable,,506300(心中的义父): Parry; 506001(巨型忍者 枭): Parry
+c5060,a000_003102,other,plays a000_003100,,yes,,yes,506000:Parry,,reachable,,506300(心中的义父): Parry; 506001(巨型忍者 枭): Parry
+c5060,a000_003103,other,plays a000_003100,,yes,,yes,506000:Parry,,reachable,,"506300(心中的义父): Parry; 506001(巨型忍者 枭): Parry, ShootReaction"
+c5060,a000_004100,throw,,,yes,,yes,,3040,reachable,,
+c5060,a000_004110,attack,,,yes,,yes,,3041,reachable,,
+c5060,a000_005201,other,,,yes,,yes,506000:Act24; 506000:Act42; 506000:Kengeki24; 506000:Parry,,reachable,,"506300(心中的义父): Act24, Act42, Parry, Kengeki24; 506001(巨型忍者 枭): Parry"
+c5060,a000_005202,other,,,no,,no,,,not_reachable,只作为冷却编号出现,
+c5060,a000_005203,other,,,no,,no,,,not_reachable,只作为冷却编号出现,
+c5060,a000_005400,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_005401,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_005402,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_005403,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_007000,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_007010,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_007020,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_007600,other,imports a000_007000,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_007610,other,imports a000_007010,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_007620,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008010,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008011,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008012,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008013,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008020,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008021,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008022,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008023,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008050,other,plays a000_008120,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008051,other,plays a000_008121,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008120,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008121,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008300,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008301,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008310,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008320,other,plays a000_008300,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008400,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008401,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008500,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008501,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008502,other,imports a000_008503,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008503,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008504,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008505,other,imports a000_008504,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008510,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008511,other,imports a000_008510,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008550,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008551,other,imports a000_008550,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008600,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008601,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008602,other,imports a000_008603,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008603,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008650,other,plays a000_008550,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008651,other,imports a000_008650,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008700,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008701,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_008900,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_009200,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_009500,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_009501,other,imports a000_009500,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_009502,other,imports a000_009500,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_009503,other,imports a000_009500,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_009700,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_009999,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_010000,other,plays a000_008010,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_010001,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_012000,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_012100,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_012110,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_012120,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_013100,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_013110,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_013120,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_013200,other,imports a000_012000,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_013400,other,imports a000_013500,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_013410,other,imports a000_013510,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_013500,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_013510,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_013700,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_013800,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_020001,other,plays a000_400000,,no,,yes,event 11005931,,reachable,,
+c5060,a000_020005,attack,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_020006,bullet,,,yes,,yes,506000:Parry,,reachable,,506300(心中的义父): Parry; 506001(巨型忍者 枭): Interrupt
+c5060,a000_020007,bullet,plays a000_020006,,no,,no,,,not_reachable,506000 从不请求,"506001(巨型忍者 枭): Parry, ShootReaction"
+c5060,a000_020008,bullet,plays a000_020006,,no,,no,,,not_reachable,506000 从不请求,506001(巨型忍者 枭): Interrupt
+c5060,a000_020010,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_020011,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_020012,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_020013,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_020014,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_020020,other,,,yes,,no,event 11005910,,reachable,,
+c5060,a000_020110,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_020200,other,,,no,,yes,event 11005920,,reachable,,
+c5060,a000_021000,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_021001,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_021002,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_021003,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_021004,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_021005,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_021006,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_021007,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_040000,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_041500,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_400000,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_405000,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_405001,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_405002,other,,,no,,no,,,not_reachable,只作为冷却编号出现,
+c5060,a000_405003,other,,,no,,no,,,not_reachable,只作为冷却编号出现,
+c5060,a000_405010,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_405012,other,,,no,,no,,,not_reachable,只作为冷却编号出现,
+c5060,a000_405013,other,,,no,,no,,,not_reachable,只作为冷却编号出现,
+c5060,a000_405400,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_405401,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_405402,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5060,a000_405403,other,,,no,,no,,,not_reachable,506000 从不请求,
+c5070,a000_000000,other,,,,,no,,,not_reachable,507000 从不请求,
+c5070,a000_003000,other,,,,,no,,,not_reachable,只在从不被选中的函数里: Act01,
+c5070,a000_003001,other,,,,,no,,,not_reachable,只在从不被选中的函数里: Act02,
+c5070,a000_003002,other,,,,,no,,,not_reachable,只在从不被选中的函数里: Act03,
+c5070,a000_003003,other,,,,,yes,507000:Act07,,reachable,,507300(心中的义父战的鸟): Act07
+c5070,a000_003004,attack,,,,,yes,507000:Act20,,reachable,,507300(心中的义父战的鸟): Act20
+c5070,a000_003005,attack,,,,,no,,,not_reachable,只在从不被选中的函数里: Act06,
+c5070,a000_003006,other,,,,,yes,507000:Act08,,reachable,,507300(心中的义父战的鸟): Act08
+c5070,a000_003007,other,,,,,yes,507000:Act09,,reachable,,507300(心中的义父战的鸟): Act09
+c5070,a000_003009,other,,,,,yes,507000:Act05,,reachable,,507300(心中的义父战的鸟): Act05
+c5070,a000_003010,other,,,,,yes,507000:Act05; 507000:Act07; 507000:Act08; 507000:Act09; 507000:Act12,,reachable,,"507300(心中的义父战的鸟): Act05, Act07, Act08, Act09, Act12"
+c5070,a000_003011,other,,,,,yes,507000:Act05; 507000:Act07; 507000:Act08; 507000:Act09; 507000:Act12,,reachable,,"507300(心中的义父战的鸟): Act05, Act07, Act08, Act09, Act12"
+c5070,a000_003012,attack,,,,,no,,,not_reachable,507000 从不请求,507300(心中的义父战的鸟): Act20
+c5070,a000_003020,other,,,,,no,,,not_reachable,"Act11: 需要 number 15 = 1,脚本里从不设置",507300(心中的义父战的鸟): Act11
+c5070,a000_003021,other,,,,,yes,507000:Act12,,reachable,,507300(心中的义父战的鸟): Act12
+c5070,a000_003022,other,,,,,no,,,not_reachable,只在从不被选中的函数里: Act13,
+c5070,a000_003030,other,,,,,no,,,not_reachable,507000 从不请求,
+c5070,a000_003031,other,,,,,no,,,not_reachable,507000 从不请求,
+c5070,a000_003032,other,,,,,yes,event 11005936,,reachable,,
+c5070,a000_003033,other,,,,,no,,,not_reachable,507000 从不请求,
+c5070,a000_003040,other,,,,,yes,507000:Act05; 507000:Act08; 507000:Act09; 507000:Act10; 507000:Act12,,reachable,,"507300(心中的义父战的鸟): Act05, Act08, Act09, Act10, Act11, Act12"
+c5070,a000_003043,other,,,,,yes,507000:Act31,,reachable,,507300(心中的义父战的鸟): Act31
+c5070,a000_003044,other,,,,,yes,507000:Act31,,reachable,,507300(心中的义父战的鸟): Act31
+c5070,a000_003045,other,,,,,no,,,not_reachable,只在从不被选中的函数里: Act15,
+c5070,a000_003046,other,,,,,yes,507000:Act10,,reachable,,507300(心中的义父战的鸟): Act10
+c5070,a000_003047,other,,,,,no,,,not_reachable,只在从不被选中的函数里: Act15,
+c5070,a000_003048,other,,,,,no,,,not_reachable,只在从不被选中的函数里: Act16,
+c5070,a000_020000,other,,,,,yes,507000:Act20; event 11005912 11005923,,reachable,,507300(心中的义父战的鸟): Act20
+c5070,a000_020001,other,,,,,yes,event 11005922 11005923 11005931,,reachable,,
+c5070,a000_400000,other,plays a000_000000,,,,no,,,not_reachable,507000 从不请求,
+c5070,a000_405000,other,,,,,no,,,not_reachable,507000 从不请求,
+c5070,a000_405010,other,,,,,no,,,not_reachable,507000 从不请求,

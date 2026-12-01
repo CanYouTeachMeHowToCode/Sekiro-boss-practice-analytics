@@ -8,3 +8,6 @@ recordings_dir = C:\path\to\recordings
 ; (referenced, never committed), and where renders go. Renders are game-derived: keep render_dir outside the repository.
 ds_anim_studio_dir = C:\path\to\DS Anim Studio v4.9.3 PUBLIC VER
 render_dir = C:\path\to\render-output
+; Sekiro (SDT) param layouts of a param editor (SoulsFormats layout XML, e.g. ATK_PARAM_ST.xml), for
+; scripts/engine/param_layout.py. Read only, never committed.
+param_layouts_dir = C:\path\to\SDT\Layouts

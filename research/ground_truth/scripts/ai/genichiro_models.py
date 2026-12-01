@@ -1,6 +1,10 @@
 """What the Genichiro-family character IDs are: the two combat models and the four others (c7101, c7102, c7103, c7111).
 
-Usage: python -I genichiro_models.py <out.json>
+Usage: python -I genichiro_models.py <out.json> [--models c5060,c5061,c5063 --counterparts c5061:c5060 --roles <roles.json>]
+
+Without --models it describes the Genichiro family below with the owner-confirmed roles. With --models (the first one
+is the combat model the others are compared with) the roles come from --roles, a JSON file {"<model>": "<role>", ...}
+plus an optional "status" line; a model without a role is written as 未识别.
 
 Game files are read (read-only) from game_dir in research/ground_truth/local.config:
   chr/<id>.chrbnd|anibnd|behbnd.dcx    which archives exist; FLVER materials, bones, meshes; TAE entries; animations
@@ -26,7 +30,15 @@ from bnd_names import LOCAL_CONFIG, read_dcx  # noqa: E402
 import configparser  # noqa: E402
 import emevd  # noqa: E402
 
-out_path = Path(sys.argv[1])
+args = sys.argv[1:]
+opts = {}
+while len(args) > 1:
+    if args[-2] not in ("--models", "--counterparts", "--roles"):
+        raise SystemExit(__doc__)
+    opts[args[-2]] = args[-1]
+    args = args[:-2]
+(out_path,) = args
+out_path = Path(out_path)
 cfg = configparser.ConfigParser()
 cfg.read(LOCAL_CONFIG, encoding="utf-8")
 GAME = Path(cfg["paths"]["game_dir"])
@@ -40,6 +52,15 @@ ROLE = {  # confirmed by the project owner on 2026-10-12
     "c7110": "战斗模型:巴流 苇名弦一郎,天守阁三阶段、剑圣战第一阶段、心中的弦一郎第二段",
     "c7111": "过场模型:巴流 苇名弦一郎,没有战斗动作",
 }
+STATUS = "roles confirmed by the project owner on 2026-10-12 (models viewed in DS Anim Studio)"
+if "--models" in opts:
+    MODELS = opts["--models"].split(",")
+    COUNTERPART = dict(x.split(":") for x in opts.get("--counterparts", "").split(",") if x)
+    ROLE, STATUS = {}, "roles not yet confirmed by the project owner"
+    if "--roles" in opts:
+        ROLE = json.load(open(opts["--roles"], encoding="utf-8"))
+        STATUS = ROLE.pop("status", STATUS)
+    ROLE = {m: ROLE.get(m, "未识别") for m in MODELS}
 
 
 def bnd_files(b):
@@ -115,7 +136,7 @@ for m, base in COUNTERPART.items():
 for rec in info.values():
     del rec["_bones"]
 same = [m for m in MODELS if info[m]["behavior_script_sha256"] and
-        info[m]["behavior_script_sha256"] == info["c7100"]["behavior_script_sha256"]]
+        info[m]["behavior_script_sha256"] == info[MODELS[0]]["behavior_script_sha256"]]
 for m in same:
     info[m]["behavior_script_same_as"] = [x for x in same if x != m]
 
@@ -163,7 +184,7 @@ for m, rec in info.items():
     rec["placed_in_maps"] = placed[m]
     rec["cutscenes"] = [{"cutscene": c, "reference": how, "played_by_events": plays[c]} for c, how in in_cut[m]]
 
-json.dump({"status": "roles confirmed by the project owner on 2026-10-12 (models viewed in DS Anim Studio)",
+json.dump({"status": STATUS,
            "ruleset": "vanilla", "game_version": "1.06", "models": list(info.values())},
           open(out_path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 sys.stdout.reconfigure(encoding="utf-8")

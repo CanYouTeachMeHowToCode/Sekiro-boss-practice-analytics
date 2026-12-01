@@ -66,7 +66,7 @@
 
 ## 辅助程序计划第 1 步：读取器补全（2026-11-30）
 
-计划见 dev 上的 `companion/plan.md`。日志：`sekiro_state.py fights <out.csv>`，每帧给狼和每一个弦一郎各写一行（按实体编号找，不靠锁定）。这一次 22 分钟：天守阁一场打到一半就输了，心中的弦一郎一场、天守阁一场、剑圣战第一阶段一场，都打赢了。开着开发者菜单，没有录像。
+计划见 dev 上的 `companion/plan.md`。日志：`sekiro_state.py fights <out.csv>`，每帧给狼和每一个弦一郎各写一行（按实体编号找，不靠锁定）。（2026-12-01 起读 `research/ground_truth/characters/` 下所有的放置文件，所以也记义父和他的鸟，给义父计划第 3 步用。）这一次 22 分钟：天守阁一场打到一半就输了，心中的弦一郎一场、天守阁一场、剑圣战第一阶段一场，都打赢了。开着开发者菜单，没有录像。
 
 **认出是哪一场**：三个编号都直接在角色结构 ChrIns 里：NpcParam 在 +0x68，实体编号在 +0x1A24，AI 参数（NpcThinkParam）在 +0x2018（`ident` 找到的）。四种战斗读出来的值和 `research/ground_truth/characters/genichiro.json` 完全一致：
 

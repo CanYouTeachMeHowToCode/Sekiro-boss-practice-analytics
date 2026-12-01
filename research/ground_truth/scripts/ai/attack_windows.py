@@ -1,8 +1,9 @@
 """List the attack, projectile and 危 windows of every c7100 / c7110 animation, from the TAE dumps.
 
-Usage: python -I attack_windows.py <tae_dir> <out.csv>
+Usage: python -I attack_windows.py <tae_dir> <out.csv> [--models c5060,c5070]
 
     tae_dir   tae_dump.py output: c7100_tae.json, c7110_tae.json (local, never committed)
+    --models  another boss's characters instead of Genichiro's (their <c>_tae.json must be in tae_dir)
 
 One row per TAE event that can hurt Wolf or marks 危, with its time inside the animation:
     attack    InvokeAttackBehavior (type 1) with a behavior judge ID >= 0; -1 is an empty event
@@ -26,8 +27,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from throws import THROW_ATK  # noqa: E402
 
 tae_dir, out = sys.argv[1:3]
+MODELS = ("c7100", "c7110")
+if len(sys.argv) == 5 and sys.argv[3] == "--models":
+    MODELS = tuple(sys.argv[4].split(","))
+elif len(sys.argv) != 3:
+    raise SystemExit(__doc__)
 rows = []
-for c in ("c7100", "c7110"):
+for c in MODELS:
     tae = json.load(open(f"{tae_dir}/{c}_tae.json", encoding="utf-8"))["animations"]
     by = {a["id"]: a for a in tae}
     for a in tae:

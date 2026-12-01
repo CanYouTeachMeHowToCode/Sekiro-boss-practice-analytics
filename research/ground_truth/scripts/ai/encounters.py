@@ -1,14 +1,18 @@
-"""Find every placed Genichiro (c7100 / c7110) in the game and what each placement is wired to.
+"""Find every placed Genichiro (c7100 / c7110), or another boss's models, in the game and what each placement is wired to.
 
-Usage: python -I encounters.py <decompiled_ai_dir> <out.json>
+Usage: python -I encounters.py <decompiled_ai_dir> <out.json> [--models c5060,c5070] [--labels <labels.json>]
+
+Without --models it looks for Genichiro (c7100, c7110) and uses the owner-confirmed LABELS below. With --models it
+looks for the given models; --labels is a JSON file {"<entity>": ["<encounter>", "<evidence>"], ...} plus an optional
+"status" line, and every placement without a label is written as 未识别.
 
 Game files are read (read-only) from game_dir in research/ground_truth/local.config:
-  map/mapstudio/*.msb.dcx              enemy parts named c7100_* / c7110_*: entity ID, NpcThinkParam, NpcParam, position
+  map/mapstudio/*.msb.dcx              enemy parts named <model>_*: entity ID, NpcThinkParam, NpcParam, position
   param/gameparam/gameparam.parambnd   NpcThinkParam row -> AI script number; NpcParam row -> boss SpEffects
   event/*.emevd.dcx                    2003[11] (boss health bar): which event file shows a bar for the entity, and its name ID
   msg/engus|zhocn/item.msgbnd.dcx      NPC名.fmg: the name shown on that bar
 For each NpcParam row, the script lists which of the "boss has SpEffect X" checks used by Genichiro's AI scripts
-(found in <decompiled_ai_dir>/*_battle.txt) are present in that row.
+(found in <decompiled_ai_dir>/*_battle.txt; for another boss, its own AI scripts) are present in that row.
 Part layout (Sekiro MSB, enemy part): position at +0x20, entity ID at +0x23C, think/NPC param at +0x298/+0x29C,
 measured on m11_01 and checked here against the param tables.
 The project owner confirmed every encounter label on 2026-10-11, after checking the unpacked maps. A new placement
@@ -29,7 +33,19 @@ import configparser  # noqa: E402
 import emevd  # noqa: E402
 from params import load_bnd, rows  # noqa: E402
 
-ai_dir, out_path = sys.argv[1], sys.argv[2]
+args = sys.argv[1:]
+MODELS = ("c7100_", "c7110_")
+labels_path = None
+while len(args) > 2:
+    flag, value = args[-2], args[-1]
+    if flag == "--models":
+        MODELS = tuple(m.strip() + "_" for m in value.split(","))
+    elif flag == "--labels":
+        labels_path = value
+    else:
+        raise SystemExit(__doc__)
+    args = args[:-2]
+ai_dir, out_path = args
 cfg = configparser.ConfigParser()
 cfg.read(LOCAL_CONFIG, encoding="utf-8")
 GAME = Path(cfg["paths"]["game_dir"])
@@ -43,6 +59,13 @@ LABELS = {  # entity -> (encounter, evidence summary); proposals for the project
     1120830: ("剑圣战 第一阶段 巴流 苇名弦一郎", "m11_02 芦苇地;同一地图接着是 1120860 剑圣 苇名一心。与天守阁三阶段同为 c7110、同一 AI 711000,但 NpcParam 71101000 不同:modelDispMask1 显示不死斩(材质 sword02A/02B,天守阁是 modelDispMask2 的普通太刀加刀鞘),常驻特效 25 = 3711500(纯 AI 标记,开放不死斩招式 3085–3087),体干 750(天守阁 900)。不死斩特效 SFX 671120–671123(sfx/sfxbnd_m11)只由 3085/3086/3087 的 TAE 在 DummyPoly 300 生成;项目负责人确认这三招就是弦一郎的不死斩招式。复战 m11_02_71_10 用同一实体,只改强化特效并关掉一心、序章弦一郎和神子"),
     1100727: ("非战斗演出:与神子同场的弦一郎(苇名外围,可能是过场)", "m11_00;NpcThinkParam=1,没有战斗 AI;没有血条;由模板事件 11105741 以参数 (1100726, 1100727, 0, 21001) 启动,让弦一郎循环播放 a000_021001(项目负责人在 DS Anim Studio 中确认是原地站立);约 1 米外是 1100726 c7200_0001(项目负责人确认 c7200 是神子);事件条件是剧情标志 71110055、71120426、8302,之后检查玩家距离 8/5/3 米"),
 }
+STATUS = "encounter labels confirmed by the project owner on 2026-10-11 (checked against the unpacked maps)"
+if MODELS != ("c7100_", "c7110_"):
+    LABELS, STATUS = {}, "encounter labels not yet confirmed by the project owner"
+    if labels_path:
+        given = json.load(open(labels_path, encoding="utf-8"))
+        STATUS = given.pop("status", STATUS)
+        LABELS = {int(k): tuple(v) for k, v in given.items()}
 
 
 def bnd_files(b):
@@ -107,7 +130,7 @@ for f in sorted(os.listdir(GAME / "map/mapstudio")):
     if not f.endswith(".msb.dcx"):
         continue
     b = read_dcx(GAME / "map/mapstudio" / f)
-    for model in ("c7100_", "c7110_"):
+    for model in MODELS:
         pat = model.encode("utf-16-le")
         o = b.find(pat)
         while o != -1:
@@ -147,7 +170,7 @@ for p in parts:
     p["encounter"] = label
     p["evidence"] = evidence
 
-json.dump({"status": "encounter labels confirmed by the project owner on 2026-10-11 (checked against the unpacked maps)", "ruleset": "vanilla",
+json.dump({"status": STATUS, "ruleset": "vanilla",
            "game_version": "1.06", "placements": parts}, open(out_path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 sys.stdout.reconfigure(encoding="utf-8")
 for p in parts:
