@@ -1,0 +1,1086 @@
+{
+ "status": "roles proposed 2026-12-01 from the game files; not yet confirmed by the project owner",
+ "ruleset": "vanilla",
+ "game_version": "1.06",
+ "models": [
+  {
+   "model": "c5400",
+   "role": "战斗模型:剑圣 苇名一心(也用于心中的一心);347 个 TAE 条目,两套动画:a000(154 个,第 2 阶段的 AI 540000 用)和 a100(122 个,第 3、4 阶段的 AI 540010 用:它请求的 3055、3056、3066 只在 a100 里有)",
+   "archives": {
+    "chrbnd": {
+     "c5400.flver": {
+      "bytes": 7966688,
+      "sha256": "d1d35f850beb476a"
+     },
+     "c5400.hkx": {
+      "bytes": 79192,
+      "sha256": "b51af481751cf6ee"
+     },
+     "c5400_c.hkx": {
+      "bytes": 552052,
+      "sha256": "f74da11b4325d327"
+     },
+     "c5400_c.clm2": {
+      "bytes": 672,
+      "sha256": "144e4f6e27bd5b4c"
+     }
+    },
+    "anibnd": {
+     "skeleton.hkx": {
+      "bytes": 19184,
+      "sha256": "d67f3829ece8590a"
+     },
+     "c5400.tae": {
+      "bytes": 1070896,
+      "sha256": "bfaaf0c61d9dbc8e"
+     },
+     "load_c0000_c5400.txt": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c14"
+     },
+     "c5400.compendium": {
+      "bytes": 9552,
+      "sha256": "e3a561a62bff0b84"
+     },
+     "a100_003000.hkx": {
+      "bytes": 38844,
+      "sha256": "2bf8b65c06b69b43"
+     },
+     "a100_003001.hkx": {
+      "bytes": 37292,
+      "sha256": "84759bb264b6de01"
+     },
+     "a100_003002.hkx": {
+      "bytes": 39324,
+      "sha256": "69969ce187fe57db"
+     },
+     "a100_003003.hkx": {
+      "bytes": 56700,
+      "sha256": "3a73bd69509c7d86"
+     },
+     "a100_003004.hkx": {
+      "bytes": 59212,
+      "sha256": "bc0b7a212fd68086"
+     },
+     "a100_003005.hkx": {
+      "bytes": 46476,
+      "sha256": "8b059239bc03108a"
+     },
+     "a100_003006.hkx": {
+      "bytes": 50876,
+      "sha256": "f8fc587832224924"
+     },
+     "a100_003007.hkx": {
+      "bytes": 60540,
+      "sha256": "6d2d76b005997bd1"
+     },
+     "a100_003008.hkx": {
+      "bytes": 68620,
+      "sha256": "b0be36d51637ba0b"
+     },
+     "a100_003009.hkx": {
+      "bytes": 60540,
+      "sha256": "5dd49abb3f8df2d7"
+     },
+     "a100_003010.hkx": {
+      "bytes": 45884,
+      "sha256": "0a0a894349e08ba5"
+     },
+     "a100_003011.hkx": {
+      "bytes": 65756,
+      "sha256": "7d34d008bb1193cd"
+     },
+     "a100_003012.hkx": {
+      "bytes": 63756,
+      "sha256": "d4f5d4738538282c"
+     },
+     "a100_003013.hkx": {
+      "bytes": 59052,
+      "sha256": "6bf7923b7e1e3b43"
+     },
+     "a100_003014.hkx": {
+      "bytes": 60796,
+      "sha256": "9d38ccdb76e4bf78"
+     },
+     "a100_003015.hkx": {
+      "bytes": 38204,
+      "sha256": "c09f30b15976cd0c"
+     },
+     "a100_003016.hkx": {
+      "bytes": 58892,
+      "sha256": "3ffde3c68ad38769"
+     },
+     "a100_003018.hkx": {
+      "bytes": 53948,
+      "sha256": "440f1cf261191e92"
+     },
+     "a100_003019.hkx": {
+      "bytes": 55612,
+      "sha256": "41af4d3ecd436b52"
+     },
+     "a100_003020.hkx": {
+      "bytes": 99692,
+      "sha256": "d0b4e7c89d6e8622"
+     },
+     "a100_003021.hkx": {
+      "bytes": 89564,
+      "sha256": "5b2fe7803e47911d"
+     },
+     "a100_003022.hkx": {
+      "bytes": 52396,
+      "sha256": "de72477f45393626"
+     },
+     "a100_003023.hkx": {
+      "bytes": 160380,
+      "sha256": "2dd0d042952f6e20"
+     },
+     "a100_003024.hkx": {
+      "bytes": 60796,
+      "sha256": "e9abb49a75508093"
+     },
+     "a100_003025.hkx": {
+      "bytes": 144764,
+      "sha256": "c33cc45f3e571d6a"
+     },
+     "a100_003026.hkx": {
+      "bytes": 51980,
+      "sha256": "fe15fb33cb3680ec"
+     },
+     "a100_003027.hkx": {
+      "bytes": 91484,
+      "sha256": "af9d8ab34fef3510"
+     },
+     "a100_003028.hkx": {
+      "bytes": 75100,
+      "sha256": "b859f58a0ebe1208"
+     },
+     "a100_003029.hkx": {
+      "bytes": 61164,
+      "sha256": "2485ab2c927c78f0"
+     },
+     "a100_003031.hkx": {
+      "bytes": 70092,
+      "sha256": "a018e557ea3c0da4"
+     },
+     "a100_003032.hkx": {
+      "bytes": 69772,
+      "sha256": "b0a10ff82edb3403"
+     },
+     "a100_003033.hkx": {
+      "bytes": 51436,
+      "sha256": "0338387564971f04"
+     },
+     "a100_003039.hkx": {
+      "bytes": 251180,
+      "sha256": "98a5e3a4614e325c"
+     },
+     "a100_003040.hkx": {
+      "bytes": 196796,
+      "sha256": "75d1550b7360a6c0"
+     },
+     "a100_003055.hkx": {
+      "bytes": 269372,
+      "sha256": "cc1473d264da01ff"
+     },
+     "a100_003056.hkx": {
+      "bytes": 257644,
+      "sha256": "3d8f9b92a1044edd"
+     },
+     "a100_003060.hkx": {
+      "bytes": 55820,
+      "sha256": "8e41b9f4724a6632"
+     },
+     "a100_003065.hkx": {
+      "bytes": 47004,
+      "sha256": "a453263f27826d1a"
+     },
+     "a100_003066.hkx": {
+      "bytes": 58060,
+      "sha256": "e8930b0e83bcd5da"
+     },
+     "a100_003090.hkx": {
+      "bytes": 62764,
+      "sha256": "c75d21ddcfaa1470"
+     },
+     "a100_003091.hkx": {
+      "bytes": 84316,
+      "sha256": "79d27c12fbb5fdb1"
+     },
+     "a100_003100.hkx": {
+      "bytes": 40220,
+      "sha256": "57a79d1045da4d68"
+     },
+     "a100_005201.hkx": {
+      "bytes": 31436,
+      "sha256": "859ac7cb3c9cf2bf"
+     },
+     "a100_005202.hkx": {
+      "bytes": 33532,
+      "sha256": "67e11d2efbe98663"
+     },
+     "a100_005203.hkx": {
+      "bytes": 31996,
+      "sha256": "d4eab27108692747"
+     },
+     "a100_007000.hkx": {
+      "bytes": 18252,
+      "sha256": "d9aa84ccf9fa54ce"
+     },
+     "a100_007010.hkx": {
+      "bytes": 21356,
+      "sha256": "0596bb8e849fb121"
+     },
+     "a100_007020.hkx": {
+      "bytes": 27020,
+      "sha256": "31d12f20bd6eaff8"
+     },
+     "a100_007620.hkx": {
+      "bytes": 44348,
+      "sha256": "402997a17f6ae119"
+     },
+     "a100_008010.hkx": {
+      "bytes": 38812,
+      "sha256": "df6194e0aa95f79a"
+     },
+     "a100_008011.hkx": {
+      "bytes": 39660,
+      "sha256": "ea446cd3a12404cf"
+     },
+     "a100_008012.hkx": {
+      "bytes": 41116,
+      "sha256": "35bb64e22c20a765"
+     },
+     "a100_008013.hkx": {
+      "bytes": 41564,
+      "sha256": "5c172bb6b70bc906"
+     },
+     "a100_008020.hkx": {
+      "bytes": 37916,
+      "sha256": "0c940f661ab05b1f"
+     },
+     "a100_008021.hkx": {
+      "bytes": 35772,
+      "sha256": "fed3a302d3606e95"
+     },
+     "a100_008022.hkx": {
+      "bytes": 35948,
+      "sha256": "3c78ff0a53adc6ef"
+     },
+     "a100_008023.hkx": {
+      "bytes": 35852,
+      "sha256": "e15ded09d0750867"
+     },
+     "a100_008120.hkx": {
+      "bytes": 50364,
+      "sha256": "2745d02e2e8db976"
+     },
+     "a100_008121.hkx": {
+      "bytes": 46220,
+      "sha256": "ff2b921db082819d"
+     },
+     "a100_008130.hkx": {
+      "bytes": 68668,
+      "sha256": "1acc20fe8638b184"
+     },
+     "a100_008210.hkx": {
+      "bytes": 22428,
+      "sha256": "1a0c9e43df15ad8c"
+     },
+     "a100_008220.hkx": {
+      "bytes": 30556,
+      "sha256": "5afca22311e84894"
+     },
+     "a100_008230.hkx": {
+      "bytes": 39900,
+      "sha256": "778fc2e45499effe"
+     },
+     "a100_008300.hkx": {
+      "bytes": 48828,
+      "sha256": "7f284c649ad63b59"
+     },
+     "a100_008301.hkx": {
+      "bytes": 55884,
+      "sha256": "66244830be415f39"
+     },
+     "a100_008310.hkx": {
+      "bytes": 59036,
+      "sha256": "5f52d304dae2ec78"
+     },
+     "a100_008400.hkx": {
+      "bytes": 32716,
+      "sha256": "e513e2a286f6214e"
+     },
+     "a100_008401.hkx": {
+      "bytes": 35276,
+      "sha256": "537533800115c55e"
+     },
+     "a100_008500.hkx": {
+      "bytes": 32604,
+      "sha256": "4beca0decfa93fc0"
+     },
+     "a100_008501.hkx": {
+      "bytes": 33212,
+      "sha256": "9d07bab9d622ac7a"
+     },
+     "a100_008504.hkx": {
+      "bytes": 21404,
+      "sha256": "7f0810b3273f478a"
+     },
+     "a100_008510.hkx": {
+      "bytes": 33484,
+      "sha256": "2eefc73e68320962"
+     },
+     "a100_008550.hkx": {
+      "bytes": 50348,
+      "sha256": "14f67bd452dc434d"
+     },
+     "a100_008600.hkx": {
+      "bytes": 34700,
+      "sha256": "9a8471c79b47a702"
+     },
+     "a100_008601.hkx": {
+      "bytes": 34156,
+      "sha256": "abf8c7368eabf233"
+     },
+     "a100_008602.hkx": {
+      "bytes": 44908,
+      "sha256": "51ebd85f74a7e77b"
+     },
+     "a100_008604.hkx": {
+      "bytes": 48540,
+      "sha256": "8ef0547231ddb29d"
+     },
+     "a100_008605.hkx": {
+      "bytes": 45868,
+      "sha256": "b96056296841935b"
+     },
+     "a100_008900.hkx": {
+      "bytes": 51276,
+      "sha256": "dec96ff529644886"
+     },
+     "a100_009200.hkx": {
+      "bytes": 25996,
+      "sha256": "038d27018213b51a"
+     },
+     "a100_009500.hkx": {
+      "bytes": 25660,
+      "sha256": "5c371ee13e81dcc6"
+     },
+     "a100_009700.hkx": {
+      "bytes": 23276,
+      "sha256": "17ac82bcb9a335b8"
+     },
+     "a100_009701.hkx": {
+      "bytes": 23228,
+      "sha256": "07555684479fcd97"
+     },
+     "a100_010001.hkx": {
+      "bytes": 14812,
+      "sha256": "75a0709693d98816"
+     },
+     "a100_012000.hkx": {
+      "bytes": 78876,
+      "sha256": "2493b8083dbd7924"
+     },
+     "a100_012100.hkx": {
+      "bytes": 40684,
+      "sha256": "11022ab5060f55b1"
+     },
+     "a100_012110.hkx": {
+      "bytes": 73068,
+      "sha256": "033bec3a787346ba"
+     },
+     "a100_012120.hkx": {
+      "bytes": 59148,
+      "sha256": "d5e16ee9735924c4"
+     },
+     "a100_012900.hkx": {
+      "bytes": 290556,
+      "sha256": "77a97d474bb75997"
+     },
+     "a100_013100.hkx": {
+      "bytes": 46396,
+      "sha256": "5f73c8f32827bcee"
+     },
+     "a100_013110.hkx": {
+      "bytes": 67020,
+      "sha256": "8567c81e800fc7f8"
+     },
+     "a100_013120.hkx": {
+      "bytes": 52300,
+      "sha256": "809ca3cccb5a9e0c"
+     },
+     "a100_013500.hkx": {
+      "bytes": 43660,
+      "sha256": "57ecb17969f1518c"
+     },
+     "a100_013510.hkx": {
+      "bytes": 110812,
+      "sha256": "80c5406ef4b39b81"
+     },
+     "a100_013700.hkx": {
+      "bytes": 265164,
+      "sha256": "aa5a207cd9c8a8cc"
+     },
+     "a100_013800.hkx": {
+      "bytes": 47436,
+      "sha256": "309e7ebbea17830a"
+     },
+     "a100_020110.hkx": {
+      "bytes": 39020,
+      "sha256": "c3b80a2c2bbbb3bb"
+     },
+     "a100_020200.hkx": {
+      "bytes": 69276,
+      "sha256": "af5b975fb1301450"
+     },
+     "a100_021000.hkx": {
+      "bytes": 17180,
+      "sha256": "83f9d2d091f3354c"
+     },
+     "a100_400000.hkx": {
+      "bytes": 19068,
+      "sha256": "75f122c09469aa29"
+     },
+     "a100_401050.hkx": {
+      "bytes": 23036,
+      "sha256": "c94fcbb9a3c61497"
+     },
+     "a100_405000.hkx": {
+      "bytes": 30892,
+      "sha256": "78be5555157cc13b"
+     },
+     "a100_405001.hkx": {
+      "bytes": 29276,
+      "sha256": "70e051994aff9e17"
+     },
+     "a100_405002.hkx": {
+      "bytes": 30172,
+      "sha256": "c96ddf6ae35f8cfd"
+     },
+     "a100_405003.hkx": {
+      "bytes": 29484,
+      "sha256": "40e9e0500f83890b"
+     },
+     "a100_405010.hkx": {
+      "bytes": 21260,
+      "sha256": "10240b49c38a33b1"
+     },
+     "a100_405012.hkx": {
+      "bytes": 22140,
+      "sha256": "ad599f81cdd5081d"
+     },
+     "a100_405013.hkx": {
+      "bytes": 22348,
+      "sha256": "8f6d4b5ee885cb6b"
+     },
+     "a100_405400.hkx": {
+      "bytes": 22220,
+      "sha256": "2edf6d7706ffb565"
+     },
+     "a100_405401.hkx": {
+      "bytes": 22732,
+      "sha256": "1fb0e0b81429c2b2"
+     },
+     "a100_405402.hkx": {
+      "bytes": 24332,
+      "sha256": "f96a0d4ad88d3643"
+     },
+     "a100_405403.hkx": {
+      "bytes": 23340,
+      "sha256": "daf848d44c94cc48"
+     },
+     "a100_500000.hkx": {
+      "bytes": 18028,
+      "sha256": "32076726fa9cdfc4"
+     },
+     "a100_501040.hkx": {
+      "bytes": 28044,
+      "sha256": "634d9dd07bb2c4eb"
+     },
+     "a100_505001.hkx": {
+      "bytes": 30748,
+      "sha256": "90b9e243807afa79"
+     },
+     "a100_505002.hkx": {
+      "bytes": 30108,
+      "sha256": "3765cc20f33aa844"
+     },
+     "a100_505003.hkx": {
+      "bytes": 29580,
+      "sha256": "4ad57e262b1f0d0c"
+     },
+     "a100_505010.hkx": {
+      "bytes": 21516,
+      "sha256": "dcc804f3020fe3dd"
+     },
+     "a100_505400.hkx": {
+      "bytes": 22428,
+      "sha256": "106eeaa3c2f99996"
+     },
+     "a100_505401.hkx": {
+      "bytes": 22588,
+      "sha256": "d48e78b40f86275c"
+     },
+     "a100_505402.hkx": {
+      "bytes": 23660,
+      "sha256": "f5178286c93a2239"
+     },
+     "a100_505403.hkx": {
+      "bytes": 23564,
+      "sha256": "ca69ac51d54d12ba"
+     }
+    },
+    "behbnd": {
+     "c5400.hkx": {
+      "bytes": 21768,
+      "sha256": "a5e431c1054bf297"
+     },
+     "c9997.hkx": {
+      "bytes": 500392,
+      "sha256": "e964845b934563bf"
+     }
+    }
+   },
+   "tae_entries": 347,
+   "animations": 154,
+   "behavior_script_sha256": "3aca3596eefc8bca",
+   "model_summary": {
+    "materials": 30,
+    "bones": 757,
+    "meshes": 33,
+    "display_mask_materials": [
+     "#00#",
+     "#01#",
+     "#02#",
+     "#03#",
+     "#04#",
+     "#05#",
+     "#06#",
+     "#07#",
+     "#09#",
+     "#10#",
+     "#11#",
+     "#20#",
+     "#20#Material #420",
+     "#20#c5400_body",
+     "#20#c5400_hair",
+     "#20#c5400_head",
+     "#20#c5400_helmetfur",
+     "#20#c5400_hoture",
+     "#20#c5400_kimono",
+     "#20#c5400_kimono_nontiling",
+     "#20#hair_cloth",
+     "#20#helmfur_cloth",
+     "#20#hozure_cloth",
+     "#20#kimono(tai)_cloth",
+     "#20#kimono_cloth",
+     "#21#"
+    ]
+   },
+   "behavior_script_same_as": [],
+   "placed_in_maps": [
+    "m11_02_00_00 (2 parts)"
+   ],
+   "cutscenes": []
+  },
+  {
+   "model": "c5401",
+   "role": "空壳:只有空的 TAE(0 个条目)和行为文件",
+   "archives": {
+    "anibnd": {
+     "c5401.tae": {
+      "bytes": 288,
+      "sha256": "c6578b18319a2af2"
+     }
+    },
+    "behbnd": {
+     "c5401.hkx": {
+      "bytes": 11048,
+      "sha256": "6f67a1b296c9c9c1"
+     },
+     "c9997.hkx": {
+      "bytes": 108888,
+      "sha256": "4b4e2e6969eba8db"
+     }
+    }
+   },
+   "tae_entries": 0,
+   "animations": 0,
+   "behavior_script_sha256": null,
+   "bones_not_in_c5400": {
+    "count": 0,
+    "names": []
+   },
+   "bones_shared_with_c5400": 0,
+   "placed_in_maps": [],
+   "cutscenes": []
+  },
+  {
+   "model": "c5403",
+   "role": "空壳:只有空的 TAE(0 个条目)和行为文件",
+   "archives": {
+    "anibnd": {
+     "c5403.tae": {
+      "bytes": 288,
+      "sha256": "820502f7a46e5f34"
+     }
+    },
+    "behbnd": {
+     "c5403.hkx": {
+      "bytes": 11048,
+      "sha256": "39350e08f63f60b7"
+     },
+     "c9997.hkx": {
+      "bytes": 108888,
+      "sha256": "4b4e2e6969eba8db"
+     }
+    }
+   },
+   "tae_entries": 0,
+   "animations": 0,
+   "behavior_script_sha256": "4221fdf19a42f78f",
+   "bones_not_in_c5400": {
+    "count": 0,
+    "names": []
+   },
+   "bones_shared_with_c5400": 0,
+   "placed_in_maps": [],
+   "cutscenes": []
+  },
+  {
+   "model": "c5408",
+   "role": "只有贴图包",
+   "archives": {
+    "texbnd": {}
+   },
+   "behavior_script_sha256": null,
+   "placed_in_maps": [],
+   "cutscenes": []
+  },
+  {
+   "model": "c5409",
+   "role": "只有贴图包",
+   "archives": {
+    "texbnd": {}
+   },
+   "behavior_script_sha256": null,
+   "placed_in_maps": [],
+   "cutscenes": []
+  },
+  {
+   "model": "c5410",
+   "role": "非战斗模型:和 c5400 共用 726 根骨骼,10 个 TAE 条目;天守阁放了一个(1110705,AI 11000,没有血条)",
+   "archives": {
+    "chrbnd": {
+     "c5410.flver": {
+      "bytes": 3891232,
+      "sha256": "2c39876b1ad14d47"
+     },
+     "c5410.hkx": {
+      "bytes": 79192,
+      "sha256": "35022f0426161798"
+     },
+     "c5410_c.hkx": {
+      "bytes": 176176,
+      "sha256": "73885ad8016b1173"
+     },
+     "c5410_c.clm2": {
+      "bytes": 288,
+      "sha256": "956ff046deeb0b36"
+     }
+    },
+    "anibnd": {
+     "skeleton.hkx": {
+      "bytes": 19184,
+      "sha256": "889daaa19c6d94a1"
+     },
+     "c5410.tae": {
+      "bytes": 7584,
+      "sha256": "89a807fee4fc22ad"
+     },
+     "c5410.compendium": {
+      "bytes": 9364,
+      "sha256": "7dc09d7162126f80"
+     }
+    },
+    "behbnd": {
+     "c5410.hkx": {
+      "bytes": 11048,
+      "sha256": "1732b11d1114acf2"
+     },
+     "c9997.hkx": {
+      "bytes": 123564,
+      "sha256": "4c64891978ed8619"
+     }
+    },
+    "texbnd": {}
+   },
+   "tae_entries": 10,
+   "animations": 10,
+   "behavior_script_sha256": "eba1f172456b0284",
+   "model_summary": {
+    "materials": 13,
+    "bones": 749,
+    "meshes": 13,
+    "display_mask_materials": [
+     "#00#",
+     "#01#",
+     "#02#"
+    ]
+   },
+   "bones_not_in_c5400": {
+    "count": 23,
+    "names": [
+     "Collidable_Ctrl_Head001",
+     "Collidable_Ctrl_L_Thigh001",
+     "c1220_obi",
+     "c5400_eye",
+     "c5400_eyelash001",
+     "c5400_katana001",
+     "c5400_obi",
+     "c5410_acckimono",
+     "c5410_acckimono_sim",
+     "c5410_stand [o114120]001",
+     "c5430_Redesign_oldman_1",
+     "c5430_beard01",
+     "c5430_beard01_sim",
+     "c5430_beard3_old",
+     "c5430_body3",
+     "c5430_mouth",
+     "c7480_Liquor",
+     "c7480_Liquor_Monkey",
+     "mage",
+     "mage003",
+     "mage2",
+     "オブジェクト",
+     "オブジェクト003"
+    ]
+   },
+   "bones_shared_with_c5400": 726,
+   "placed_in_maps": [
+    "m11_01_00_00 (1 parts)"
+   ],
+   "cutscenes": []
+  },
+  {
+   "model": "c5420",
+   "role": "过场模型:剑圣出场的过场 s11_02_0040(事件 11125830)引用它;比 c5400 多 50 根骨骼(袖子等),没有动作文件",
+   "archives": {
+    "chrbnd": {
+     "c5420.flver": {
+      "bytes": 5528928,
+      "sha256": "caf716491b8299bc"
+     },
+     "c5420_c.hkx": {
+      "bytes": 895660,
+      "sha256": "e08a921e3dff5ea8"
+     },
+     "c5420_c.clm2": {
+      "bytes": 912,
+      "sha256": "0208cba46e0cc186"
+     }
+    }
+   },
+   "behavior_script_sha256": null,
+   "model_summary": {
+    "materials": 29,
+    "bones": 788,
+    "meshes": 32,
+    "display_mask_materials": [
+     "#10#",
+     "#11#_c5400_kimono",
+     "#11#_c5400_kimono_nontiling",
+     "#11#_cloth",
+     "#12#_c5400_hoture",
+     "#12#_c5400_kimono",
+     "#12#_c5400_kimono_nontiling",
+     "#12#_cloth",
+     "#20#",
+     "#21#"
+    ]
+   },
+   "bones_not_in_c5400": {
+    "count": 50,
+    "names": [
+     "Collidable_SpineArmor001",
+     "Ctrl_L_Sleeve101",
+     "Ctrl_L_Sleeve102",
+     "Ctrl_L_Sleeve103",
+     "Ctrl_L_Sleeve201",
+     "Ctrl_L_Sleeve202",
+     "Ctrl_L_Sleeve203",
+     "Ctrl_L_Sleeve301",
+     "Ctrl_L_Sleeve302",
+     "Ctrl_L_Sleeve303",
+     "Ctrl_L_Sleeve_Root",
+     "Ctrl_R_Sleeve101",
+     "Ctrl_R_Sleeve102",
+     "Ctrl_R_Sleeve103",
+     "Ctrl_R_Sleeve201",
+     "Ctrl_R_Sleeve202",
+     "Ctrl_R_Sleeve203",
+     "Ctrl_R_Sleeve301",
+     "Ctrl_R_Sleeve302",
+     "Ctrl_R_Sleeve303",
+     "Ctrl_R_Sleeve_Root",
+     "L_Sleeve101",
+     "L_Sleeve102",
+     "L_Sleeve103",
+     "L_Sleeve201",
+     "L_Sleeve202",
+     "L_Sleeve203",
+     "L_Sleeve301",
+     "L_Sleeve302",
+     "L_Sleeve303",
+     "R_Sleeve101",
+     "R_Sleeve102",
+     "R_Sleeve103",
+     "R_Sleeve201",
+     "R_Sleeve202",
+     "R_Sleeve203",
+     "R_Sleeve301",
+     "R_Sleeve302",
+     "R_Sleeve303",
+     "c5400_Adjust_cloth_02boneAnime"
+    ]
+   },
+   "bones_shared_with_c5400": 738,
+   "placed_in_maps": [],
+   "cutscenes": [
+    {
+     "cutscene": "s11_02_0040",
+     "reference": "layout",
+     "played_by_events": [
+      "m11_02_00_00:11125830"
+     ]
+    }
+   ]
+  },
+  {
+   "model": "c5430",
+   "role": "苇名一心(修罗结局)的模型,也有三个非战斗的放置;没有自己的动作文件(anibnd)",
+   "archives": {
+    "chrbnd": {
+     "c5430.flver": {
+      "bytes": 10598336,
+      "sha256": "42b6fb1d1496b0b1"
+     },
+     "c5430.hkx": {
+      "bytes": 79560,
+      "sha256": "511e9502c606de6b"
+     },
+     "c5430_c.hkx": {
+      "bytes": 841980,
+      "sha256": "8cea04503595d132"
+     },
+     "c5430_c.clm2": {
+      "bytes": 616,
+      "sha256": "ce69e8b72285efed"
+     }
+    }
+   },
+   "behavior_script_sha256": null,
+   "model_summary": {
+    "materials": 31,
+    "bones": 780,
+    "meshes": 33,
+    "display_mask_materials": [
+     "#00#",
+     "#01#",
+     "#08#",
+     "#09#",
+     "#10#",
+     "#11#_21",
+     "#11#_c5430_body",
+     "#11#_c5430_hair",
+     "#11#_c5430_hair_cloth",
+     "#11#_c5430_head",
+     "#11#_c5430_kimono",
+     "#11#_leg_cloth",
+     "#11#_sleeve_cloth",
+     "#12#",
+     "#12#_9_cloth",
+     "#12#_Material #455",
+     "#12#_Material #457",
+     "#12#_Material #459",
+     "#12#_Material #462",
+     "#12#_Material #465",
+     "#12#_c1450_bandage",
+     "#12#_c1450_kimono",
+     "#12#_c1450_nuno",
+     "#12#_c1450_rope_α",
+     "#13#_21",
+     "#13#_c5430_body",
+     "#13#_c5430_hair",
+     "#13#_c5430_head",
+     "#13#_c5430_kimono"
+    ]
+   },
+   "bones_not_in_c5400": {
+    "count": 52,
+    "names": [
+     "Collidable_Ctrl_Head001",
+     "Plane001",
+     "c1220_obi",
+     "c1220_obi001",
+     "c1450_kamen",
+     "c1450_kamen004",
+     "c5400_eye",
+     "c5400_eyelash001",
+     "c5400_eyelash002",
+     "c5400_karibuki02",
+     "c5400_katana",
+     "c5400_katana001",
+     "c5400_kimono_byousyou003",
+     "c5400_kimono_byousyou02",
+     "c5400_kimono_leg",
+     "c5400_kimono_leg001",
+     "c5400_obi",
+     "c5400_obi001",
+     "c5400_saya",
+     "c5400_sheath02",
+     "c5430_Redesign_oldman_#12#",
+     "c5430_Redesign_oldman_002",
+     "c5430_Redesign_oldman_1",
+     "c5430_bandage01",
+     "c5430_bandage02",
+     "c5430_beard002",
+     "c5430_beard01",
+     "c5430_beard01_sim",
+     "c5430_beard3_old",
+     "c5430_beard3_old001",
+     "c5430_body004",
+     "c5430_body3",
+     "c5430_body_#11#",
+     "c5430_hair007",
+     "c5430_hair008",
+     "c5430_hair009",
+     "c5430_hair01",
+     "c5430_hair010",
+     "c5430_hair011",
+     "c5430_hair02"
+    ]
+   },
+   "bones_shared_with_c5400": 728,
+   "placed_in_maps": [
+    "m11_00_00_00 (1 parts)",
+    "m11_01_00_00 (3 parts)"
+   ],
+   "cutscenes": []
+  },
+  {
+   "model": "c5440",
+   "role": "过场模型:天守阁过场 s11_01_0070、s11_01_0080 引用它,没有动作文件",
+   "archives": {
+    "chrbnd": {
+     "c5440.flver": {
+      "bytes": 8688912,
+      "sha256": "3b5fe4d5f81f3672"
+     },
+     "c5440_c.hkx": {
+      "bytes": 230116,
+      "sha256": "4dd076104373b7aa"
+     },
+     "c5440_c.clm2": {
+      "bytes": 400,
+      "sha256": "990fea15b540cf93"
+     }
+    },
+    "texbnd": {}
+   },
+   "behavior_script_sha256": null,
+   "model_summary": {
+    "materials": 21,
+    "bones": 831,
+    "meshes": 21,
+    "display_mask_materials": [
+     "#00#",
+     "#07#",
+     "#08#",
+     "#09#",
+     "#10#c5430_kimono",
+     "#11#MI_c5440_acc00_01",
+     "#11#MI_c5440_body00_01",
+     "#11#MI_c5440_eyelash00_01",
+     "#11#MI_c5440_hair00_01",
+     "#11#MI_c5440_hair00_02",
+     "#11#MI_c5440_head00_01",
+     "#12#_kimono",
+     "#12#_sleeve_cloth",
+     "#13#MI_c5440_eyelash00_00",
+     "#13#MI_c5440_eyeshadow00_00",
+     "#13#MI_c5440_eyeshadow00_01",
+     "#13#c5440_body",
+     "#13#c5440_hair",
+     "#13#c5440_hair_cloth",
+     "#13#c5440_head",
+     "#13#hair_a"
+    ]
+   },
+   "bones_not_in_c5400": {
+    "count": 112,
+    "names": [
+     "Collidable_Spine002",
+     "Ctrl_L_Sleeve1",
+     "Ctrl_L_Sleeve101",
+     "Ctrl_L_Sleeve102",
+     "Ctrl_L_Sleeve103",
+     "Ctrl_L_Sleeve1_Root",
+     "Ctrl_L_Sleeve2",
+     "Ctrl_L_Sleeve201",
+     "Ctrl_L_Sleeve202",
+     "Ctrl_L_Sleeve203",
+     "Ctrl_L_Sleeve2_Root",
+     "Ctrl_L_Sleeve3",
+     "Ctrl_L_Sleeve301",
+     "Ctrl_L_Sleeve302",
+     "Ctrl_L_Sleeve303",
+     "Ctrl_L_Sleeve3_Root",
+     "Ctrl_L_Sleeve4",
+     "Ctrl_L_Sleeve401",
+     "Ctrl_L_Sleeve402",
+     "Ctrl_L_Sleeve403",
+     "Ctrl_L_Sleeve4_Root",
+     "Ctrl_R_Sleeve1",
+     "Ctrl_R_Sleeve101",
+     "Ctrl_R_Sleeve102",
+     "Ctrl_R_Sleeve103",
+     "Ctrl_R_Sleeve1_Root",
+     "Ctrl_R_Sleeve2",
+     "Ctrl_R_Sleeve201",
+     "Ctrl_R_Sleeve202",
+     "Ctrl_R_Sleeve203",
+     "Ctrl_R_Sleeve2_Root",
+     "Ctrl_R_Sleeve3",
+     "Ctrl_R_Sleeve301",
+     "Ctrl_R_Sleeve302",
+     "Ctrl_R_Sleeve303",
+     "Ctrl_R_Sleeve3_Root",
+     "Ctrl_R_Sleeve4",
+     "Ctrl_R_Sleeve401",
+     "Ctrl_R_Sleeve402",
+     "Ctrl_R_Sleeve403"
+    ]
+   },
+   "bones_shared_with_c5400": 719,
+   "placed_in_maps": [],
+   "cutscenes": [
+    {
+     "cutscene": "s11_01_0070",
+     "reference": "layout",
+     "played_by_events": [
+      "m11_01_00_00:11110100"
+     ]
+    },
+    {
+     "cutscene": "s11_01_0080",
+     "reference": "layout",
+     "played_by_events": [
+      "m11_01_00_00:11115930"
+     ]
+    }
+   ]
+  }
+ ]
+}

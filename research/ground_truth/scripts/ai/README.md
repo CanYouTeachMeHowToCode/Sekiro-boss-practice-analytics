@@ -18,6 +18,7 @@ Run every script with `python -I` in the research environment. Paths to the game
 | `engine/owl_father_ai_reachability.csv` | The Owl (Father) fight's version of the castle table: one row per TAE entry of c5060 (phases 1-2) and c5070 (the bird, phase 2), with `fight_` columns; animations an event plays are listed as `event <id>`. No recording yet, so the status is `reachable` / `not_reachable`. |
 | `engine/owl_father_attack_windows.csv` | Every attack, throw, projectile and 危 window of c5060 and c5070. |
 | `engine/owl_father_behaviors.csv` | What each judge of those windows does: the behavior, attack and bullet params (physical and posture damage, throw type, SpEffects, child bullets), and the two smoke bullets the events fire. |
+| `engine/sword_saint_isshin_ai_reachability.csv`, `_attack_windows.csv`, `_behaviors.csv`, `_ai.md` | The same for the Sword Saint Isshin fight: c7110 (Way of Tomoe, phase 1, with 3711500) and c5400 (phases 2-4). One character can have several AIs: c5400 runs 540000 in phase 2 (animation set a000) and 540010 in phases 3-4 (set a100, IDs 100000000 + n). Proposals, waiting for a recording. |
 | `engine/owl_father_ai.md` | The Owl (Father) mechanics read from the AI, the events and the params (proposals, to check in a recording), and flowcharts of AI 506000 and the bird's 507000. |
 | `semantic/genichiro_catalog.csv`, `semantic/genichiro_catalog.md` | Draft move catalog for castle Genichiro (V3.1 M4): one entry per animation chain the castle AI can request, with its AI options, trigger, attack hits, recorded occurrences and first time seen in the 2026-10-09 recording, evidence status, and proposed family, variant and wiki candidate with their basis. The `.md` is the review sheet, in Chinese. Every entry waits for the owner's review. |
 
@@ -91,6 +92,14 @@ python -I research/ground_truth/scripts/ai/reachability.py --boss owl_father <ow
 python -I research/ground_truth/scripts/ai/attack_windows.py <owl> research/ground_truth/engine/owl_father_attack_windows.csv --models c5060,c5070
 python -I research/ground_truth/scripts/ai/behaviors.py research/ground_truth/engine/owl_father_attack_windows.csv research/ground_truth/engine/owl_father_behaviors.csv --npc c5060=50601010,c5070=50700000 --events c5060:990,c5070:100
 python -I research/ground_truth/scripts/ai/ai_flowchart.py <owl>/506000_battle.txt "AI 506000(c5060 义父)"
+```
+
+Sword Saint Isshin (AI scripts in m11_02_00_00.luabnd.dcx: 540000, 540010, 540300, 540310, 711000; 543000 in m11_01_00_00), with `<isshin>` outside the repository; c7110's TAE dump and 711300's moves are castle Genichiro's:
+
+```text
+python -I research/ground_truth/scripts/ai/reachability.py --boss sword_saint_isshin <isshin> <isshin> research/ground_truth/engine/sword_saint_isshin_ai_reachability.csv
+python -I research/ground_truth/scripts/ai/attack_windows.py <isshin> research/ground_truth/engine/sword_saint_isshin_attack_windows.csv --models c7110,c5400
+python -I research/ground_truth/scripts/ai/behaviors.py research/ground_truth/engine/sword_saint_isshin_attack_windows.csv research/ground_truth/engine/sword_saint_isshin_behaviors.csv --npc c7110=71101000,c5400=54000000
 ```
 
 The placements and models: see `characters/README.md`.

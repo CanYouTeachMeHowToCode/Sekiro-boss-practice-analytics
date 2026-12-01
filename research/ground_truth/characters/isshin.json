@@ -1,0 +1,192 @@
+{
+ "status": "encounter labels proposed 2026-12-01 from the maps, params and event scripts; not yet confirmed by the project owner",
+ "ruleset": "vanilla",
+ "game_version": "1.06",
+ "placements": [
+  {
+   "map": "m11_00_00_00",
+   "part": "c5430_0000",
+   "entity": 1100707,
+   "think_param": 54301080,
+   "ai_battle_goal": 11000,
+   "npc_param": 54301080,
+   "boss_spEffects_checked_by_ai": [
+    200051,
+    221000
+   ],
+   "position": [
+    -58.2,
+    -57.0,
+    34.2
+   ],
+   "boss_bars": [],
+   "encounter": "非战斗:苇名外围的 c5430(没有血条)",
+   "evidence": "m11_00_00_00;AI 11000(不是 Boss 的 AI),NpcParam 54301080;没有血条"
+  },
+  {
+   "map": "m11_01_00_00",
+   "part": "c5410_0000",
+   "entity": 1110705,
+   "think_param": 54300080,
+   "ai_battle_goal": 11000,
+   "npc_param": 54100000,
+   "boss_spEffects_checked_by_ai": [
+    221000
+   ],
+   "position": [
+    -71.7,
+    32.8,
+    192.1
+   ],
+   "boss_bars": [],
+   "encounter": "非战斗:天守阁的 c5410(没有血条)",
+   "evidence": "m11_01_00_00;AI 11000,NpcParam 54100000;没有血条"
+  },
+  {
+   "map": "m11_01_00_00",
+   "part": "c5430_0000",
+   "entity": 1110920,
+   "think_param": 54300000,
+   "ai_battle_goal": 543000,
+   "npc_param": 54300000,
+   "boss_spEffects_checked_by_ai": [
+    200004,
+    200051,
+    221000
+   ],
+   "position": [
+    -114.3,
+    54.0,
+    235.1
+   ],
+   "boss_bars": [
+    {
+     "event_file": "m11_01_00_00",
+     "name_id": 905401,
+     "name": {
+      "engus": "Isshin Ashina",
+      "zhocn": "苇名一心"
+     }
+    },
+    {
+     "event_file": "m11_01_54_10",
+     "name_id": 905401,
+     "name": {
+      "engus": "Isshin Ashina",
+      "zhocn": "苇名一心"
+     }
+    }
+   ],
+   "encounter": "苇名一心(修罗结局,拒绝)",
+   "evidence": "m11_01_00_00;NpcThinkParam 54300000 → AI 543000,NpcParam 54300000;血条名 905401 苇名一心(m11_01_00_00 和再战文件 m11_01_54_10)"
+  },
+  {
+   "map": "m11_01_00_00",
+   "part": "c5430_0002",
+   "entity": 1110707,
+   "think_param": 1,
+   "ai_battle_goal": 11000,
+   "npc_param": 54300180,
+   "boss_spEffects_checked_by_ai": [
+    200051,
+    221000
+   ],
+   "position": [
+    -118.5,
+    46.8,
+    235.3
+   ],
+   "boss_bars": [],
+   "encounter": "非战斗:天守阁的 c5430(没有血条)",
+   "evidence": "m11_01_00_00;AI 11000,NpcParam 54300180;没有血条"
+  },
+  {
+   "map": "m11_01_00_00",
+   "part": "c5430_0003",
+   "entity": 1110713,
+   "think_param": 54302080,
+   "ai_battle_goal": 11000,
+   "npc_param": 54302080,
+   "boss_spEffects_checked_by_ai": [
+    200051,
+    221000
+   ],
+   "position": [
+    59.7,
+    -31.3,
+    360.6
+   ],
+   "boss_bars": [],
+   "encounter": "非战斗:天守阁的 c5430(没有血条)",
+   "evidence": "m11_01_00_00;AI 11000,NpcParam 54302080;没有血条"
+  },
+  {
+   "map": "m11_02_00_00",
+   "part": "c5400_0000",
+   "entity": 1120860,
+   "think_param": 54000000,
+   "ai_battle_goal": 540000,
+   "npc_param": 54000000,
+   "boss_spEffects_checked_by_ai": [
+    200004,
+    200050,
+    221000
+   ],
+   "position": [
+    -396.0,
+    -44.3,
+    183.2
+   ],
+   "boss_bars": [
+    {
+     "event_file": "m11_02_00_00",
+     "name_id": 905400,
+     "name": {
+      "engus": "Isshin, the Sword Saint",
+      "zhocn": "剑圣 苇名一心"
+     }
+    },
+    {
+     "event_file": "m11_02_54_00",
+     "name_id": 905400,
+     "name": {
+      "engus": "Isshin, the Sword Saint",
+      "zhocn": "剑圣 苇名一心"
+     }
+    }
+   ],
+   "encounter": "芦苇地 剑圣 苇名一心 第 2–4 阶段",
+   "evidence": "m11_02_00_00;NpcThinkParam 54000000 → AI 540000,NpcParam 54000000(带 200004、200050);血条名 905400 剑圣 苇名一心(事件 11125870,再战文件 m11_02_54_00);第 1 阶段是同一场的巴流 苇名弦一郎 1120830(c7110,见 genichiro.json):它没有血条后事件 11125830 播过场 s11_02_0040 并换成 1120860;剩 2 段血以下且带 200031 时事件 11125872 把 AI 换成 54000100(战斗 AI 540010);血条数为 0 时事件 11125874 播专用忍杀 20200;事件消息 30 后事件 11125860 判定击败,设标记 9312"
+  },
+  {
+   "map": "m11_02_00_00",
+   "part": "c5400_0001",
+   "entity": 1120890,
+   "think_param": 54030000,
+   "ai_battle_goal": 540300,
+   "npc_param": 54000000,
+   "boss_spEffects_checked_by_ai": [
+    200004,
+    200050,
+    221000
+   ],
+   "position": [
+    -396.0,
+    -44.3,
+    183.2
+   ],
+   "boss_bars": [
+    {
+     "event_file": "m11_02_54_01",
+     "name_id": 905403,
+     "name": {
+      "engus": "Inner Isshin",
+      "zhocn": "心中的一心"
+     }
+    }
+   ],
+   "encounter": "心中的一心(回忆的力量,拒绝)",
+   "evidence": "m11_02_00_00;NpcThinkParam 54030000 → AI 540300,NpcParam 54000000(与剑圣相同);血条名 905403 心中的一心,只在事件文件 m11_02_54_01"
+  }
+ ]
+}

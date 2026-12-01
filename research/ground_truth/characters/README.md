@@ -6,6 +6,7 @@
 |---|---|
 | [`memory_bosses.csv`](memory_bosses.csv) | 本表的完整数据,由 [`scripts/ai/memory_bosses.py`](../scripts/ai/memory_bosses.py) 从游戏文件生成。每个 Boss 一行,包括实体编号、NPC 参数、血条名字编号、记忆掉落链和击败事件。 |
 | [`genichiro.json`](genichiro.json) | 弦一郎在游戏里的全部实例,以及每个实例对应哪场战斗。 |
+| [`isshin.json`](isshin.json)、[`isshin_models.json`](isshin_models.json) | 一心(c54xx)的全部实例和 9 个模型编号;标签和角色写在 [`isshin_labels.json`](isshin_labels.json)、[`isshin_model_roles.json`](isshin_model_roles.json),是 2026-12-01 的提议,**等你确认**。剑圣战第 1 阶段的巴流 弦一郎 1120830 在 `genichiro.json`。 |
 | [`owl.json`](owl.json)、[`owl_models.json`](owl_models.json) | 枭(c5060)和义父战里的鸟(c5070)的全部实例,以及枭的 5 个模型编号各是什么。标签和角色写在 [`owl_labels.json`](owl_labels.json)、[`owl_model_roles.json`](owl_model_roles.json),2026-12-01 提议,你当天确认。 |
 
 > 地图下的区域名(平田宅邸、苇名城……)是按 Boss 所在位置推断的,**不是**从文件里读出来的;其中 m11_02 的"芦苇地"由项目负责人确定。地图编号本身是读出来的。
@@ -227,3 +228,30 @@ python -I research/ground_truth/scripts/ai/genichiro_models.py research/ground_t
 ```
 
 `<work>` 里要有 506000、506001、506300、507000、507300 的 `_battle.txt`(见 `scripts/ai/README.md`)。
+
+---
+
+## 一心的模型编号(提议,待你确认)
+
+2026-12-01 从游戏文件读出。范围:你定的只做剑圣 苇名一心(芦苇地),第 1 阶段巴流 弦一郎 + 第 2–4 阶段一心。数据在 `isshin.json`、`isshin_models.json`,机制见 `engine/sword_saint_isshin_ai.md`。
+
+| 实体 | 模型 | 地图 | AI | 血条 | 是什么(提议) |
+|---|---|---|---|---|---|
+| 1120830 | c7110_0000 | m11_02 | 711000 | 907110 巴流 苇名弦一郎 | **剑圣战第 1 阶段**(已在 `genichiro.json`,你 2026-10-11 确认过) |
+| 1120860 | c5400_0000 | m11_02 | 540000 → 540010 | 905400 剑圣 苇名一心 | **剑圣战第 2–4 阶段**,要支持的这一场 |
+| 1120890 | c5400_0001 | m11_02 | 540300 | 905403 心中的一心 | 心中的一心,拒绝 |
+| 1110920 | c5430_0000 | m11_01 | 543000 | 905401 苇名一心 | 修罗结局的苇名一心,拒绝 |
+| 1100707、1110707、1110713 | c5430 | m11_00、m11_01 | 11000 | 无 | 非战斗 |
+| 1110705 | c5410_0000 | m11_01 | 11000 | 无 | 非战斗 |
+
+模型:c5400 是战斗模型,有两套动画:a000 给第 2 阶段,a100 给第 3、4 阶段(推断,见 AI 文档);c5420、c5440 是过场模型;c5430 是修罗一心;c5410 是非战斗模型;c5401、c5403 是空壳;c5408、c5409 只有贴图。
+
+- **从内存怎么认**:按实体编号。巴流 1120830 和一心 1120860 是同一场;只看 NpcParam 分不开剑圣和心中的一心(都是 54000000)。辅助程序现在把 1120830 当作"不支持的弦一郎",做一心时要改到一心这一场下面。
+- **阶段**:1120830 是第 1 阶段;1120860 出现后是第 2 阶段,以后每次忍杀血量回满就进下一阶段(第 3、4 阶段)。
+
+重新生成:
+
+```text
+python -I research/ground_truth/scripts/ai/encounters.py <work> research/ground_truth/characters/isshin.json --models c5400,c5401,c5403,c5410,c5420,c5430,c5440 --labels research/ground_truth/characters/isshin_labels.json
+python -I research/ground_truth/scripts/ai/genichiro_models.py research/ground_truth/characters/isshin_models.json --models c5400,c5401,c5403,c5408,c5409,c5410,c5420,c5430,c5440 --counterparts c5401:c5400,c5403:c5400,c5410:c5400,c5420:c5400,c5430:c5400,c5440:c5400 --roles research/ground_truth/characters/isshin_model_roles.json
+```
