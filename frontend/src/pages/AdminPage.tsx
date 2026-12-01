@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { listAdminFights, listAdminRecordings } from "../api/admin";
+import { companionLogUrl, listAdminFights, listAdminRecordings, listCompanionLogs } from "../api/admin";
 import { useAuth } from "../auth/authContext";
 import { useLanguage } from "../i18n/language";
-import type { AdminFight, AdminRecording } from "../types";
+import type { AdminCompanionLog, AdminFight, AdminRecording } from "../types";
 import { fightChecks, fightName, fightOutcome, fightRejectReason, fightStatusLabel } from "../utils/fights";
 import { LIST_POLL_MS, formatDuration, formatUploadTime, rejectReason, statusLabel } from "../utils/recordings";
 
@@ -15,6 +15,7 @@ export default function AdminPage() {
   const { language, t } = useLanguage();
   const [recordings, setRecordings] = useState<AdminRecording[] | null>(null);
   const [fights, setFights] = useState<AdminFight[] | null>(null);
+  const [logs, setLogs] = useState<AdminCompanionLog[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const isAdmin = user?.is_admin === true;
 
@@ -24,12 +25,13 @@ export default function AdminPage() {
     let timer: number | undefined;
     let loaded = false;
     const load = () => {
-      Promise.all([listAdminRecordings(), listAdminFights()])
-        .then(([recordingRows, fightRows]) => {
+      Promise.all([listAdminRecordings(), listAdminFights(), listCompanionLogs()])
+        .then(([recordingRows, fightRows, logRows]) => {
           if (cancelled) return;
           loaded = true;
           setRecordings(recordingRows);
           setFights(fightRows);
+          setLogs(logRows);
           setLoadFailed(false);
           timer = window.setTimeout(load, LIST_POLL_MS);
         })
@@ -166,6 +168,45 @@ export default function AdminPage() {
                       <td>{f.processed_at ? formatUploadTime(f.processed_at, language) : ""}</td>
                       <td className={f.chain_mismatches ? "admin-check-warn" : undefined}>{fightChecks(f, t)}</td>
                       <td>{fightProblem(f)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
+      {!loadFailed && logs !== null && (
+        <section className="admin-logs">
+          <h2>{t("admin.logs.heading")}</h2>
+          <p>{t("admin.logs.intro")}</p>
+          {logs.length === 0 ? (
+            <p>{t("admin.logs.empty")}</p>
+          ) : (
+            <div className="table-scroll">
+              <table className="admin-recordings">
+                <thead>
+                  <tr>
+                    <th scope="col">{t("admin.logs.col.number")}</th>
+                    <th scope="col">{t("admin.col.owner")}</th>
+                    <th scope="col">{t("admin.logs.col.app")}</th>
+                    <th scope="col">{t("admin.logs.col.sent")}</th>
+                    <th scope="col">{t("admin.logs.col.size")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {logs.map((l) => (
+                    <tr key={l.id}>
+                      <td>
+                        <a href={companionLogUrl(l.id)} target="_blank" rel="noreferrer">
+                          #{l.id}
+                        </a>
+                      </td>
+                      <td>{l.owner}</td>
+                      <td>{l.app_version}</td>
+                      <td>{formatUploadTime(l.created_at, language)}</td>
+                      <td>{t("admin.logs.size", { kb: Math.max(1, Math.round(l.size_bytes / 1024)) })}</td>
                     </tr>
                   ))}
                 </tbody>

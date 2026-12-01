@@ -1,5 +1,5 @@
 import { apiRequest, getBaseUrl } from "./client";
-import type { AdminFight, AdminFightReport, AdminRecording, AdminRecordingReport } from "../types";
+import type { AdminCompanionLog, AdminFight, AdminFightReport, AdminRecording, AdminRecordingReport } from "../types";
 
 /** The read-only admin view: every user's recordings. For anyone but an admin the backend answers 404. */
 export function listAdminRecordings(): Promise<AdminRecording[]> {
@@ -27,4 +27,14 @@ export function getAdminFightReport(fightId: string): Promise<AdminFightReport> 
 /** A failure's clip of any user's fight, for a <video> element. */
 export function adminFightClipUrl(fightId: string, failureId: string): string {
   return `${getBaseUrl()}/admin/fights/${encodeURIComponent(fightId)}/failures/${encodeURIComponent(failureId)}/clip`;
+}
+
+/** The logs testers sent from the companion app, newest first. */
+export function listCompanionLogs(): Promise<AdminCompanionLog[]> {
+  return apiRequest<AdminCompanionLog[]>("/admin/companion-logs");
+}
+
+/** One log as plain text, to open in a new tab. */
+export function companionLogUrl(logId: string): string {
+  return `${getBaseUrl()}/admin/companion-logs/${encodeURIComponent(logId)}`;
 }

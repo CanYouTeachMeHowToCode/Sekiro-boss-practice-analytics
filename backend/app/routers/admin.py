@@ -1,13 +1,13 @@
 import logging
 
 from fastapi import APIRouter, Depends
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from sqlalchemy.orm import Session
 
 from app.auth import get_admin_user, not_found
 from app.db import models
 from app.db.session import get_db
-from app.models.fight import AdminFight, AdminFightReport
+from app.models.fight import AdminCompanionLog, AdminFight, AdminFightReport
 from app.models.recording import AdminRecording, AdminRecordingReport
 from app.services import admin_service
 
@@ -66,3 +66,19 @@ def get_fight_clip(
         raise not_found()
     log.info("admin %s viewed clip %s of fight %s", admin.username, failure_id, fight_id)
     return FileResponse(path, media_type="video/mp4")
+
+
+@router.get("/companion-logs", response_model=list[AdminCompanionLog])
+def list_companion_logs(admin: models.User = Depends(get_admin_user), db: Session = Depends(get_db)):
+    return admin_service.list_app_logs(db)
+
+
+@router.get("/companion-logs/{log_id}", response_class=PlainTextResponse)
+def get_companion_log(log_id: str, admin: models.User = Depends(get_admin_user), db: Session = Depends(get_db)):
+    found = admin_service.app_log_text(db, log_id)
+    if found is None:
+        raise not_found()
+    owner, text = found
+    log.info("admin %s viewed companion log %s (owner %s)", admin.username, log_id, owner)
+    return PlainTextResponse(text)
+

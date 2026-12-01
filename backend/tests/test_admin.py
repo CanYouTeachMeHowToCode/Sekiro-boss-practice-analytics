@@ -286,3 +286,29 @@ def test_the_admin_fight_view_does_not_exist_for_anyone_else(client, anon_client
         for path in ("/api/admin/fights", f"/api/admin/fights/{fight_id}"):
             resp = who.get(path)
             assert (resp.status_code, resp.json()) == (404, NOT_FOUND), (path, resp.text)
+
+
+def test_admin_reads_the_logs_the_app_sent(admin_client, client, other_client, seeded_session, caplog, monkeypatch):
+    import gzip as gz
+
+    token = client.post("/api/companion/tokens").json()["token"]
+    app_ = TestClient(app)
+    app_.headers["Authorization"] = f"Bearer {token}"
+    log_id = app_.post("/api/companion/logs?app_version=0.2.1", content=gz.compress(b"app 0.2.1 started\n")).json()["id"]
+
+    [listed] = admin_client.get("/api/admin/companion-logs").json()
+    assert listed["id"] == log_id and listed["owner"] == "tester" and listed["app_version"] == "0.2.1"
+    assert listed["size_bytes"] == len(b"app 0.2.1 started\n")
+    monkeypatch.setattr(logging.getLogger("app.admin"), "disabled", False)
+    with caplog.at_level(logging.INFO, logger="app.admin"):
+        resp = admin_client.get(f"/api/admin/companion-logs/{log_id}")
+    assert resp.status_code == 200 and resp.text == "app 0.2.1 started\n"
+    assert resp.headers["content-type"].startswith("text/plain")
+    assert f"admin chief viewed companion log {log_id} (owner tester)" in caplog.text
+
+    # nobody else reads them, the sender included
+    for c in (client, other_client):
+        assert c.get("/api/admin/companion-logs").status_code == 404
+        assert c.get(f"/api/admin/companion-logs/{log_id}").status_code == 404
+    assert admin_client.get("/api/admin/companion-logs/999999").status_code == 404
+    assert admin_client.get("/api/admin/companion-logs/x").status_code == 404

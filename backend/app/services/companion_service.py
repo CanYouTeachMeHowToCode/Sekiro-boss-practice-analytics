@@ -47,6 +47,7 @@ from app.models.fight import (
     FightSummary,
     MoveCount,
     NewCompanionToken,
+    SentLog,
     UploadedFight,
 )
 from app.models.recording import FailureEvent, FailureType, MoveCandidate
@@ -62,6 +63,10 @@ LOG_COLUMNS = ["t_perf", "t_unix", "who", "chr", "entity", "npc_param", "think_p
 SUPPORTED_GAMES = {"637aca527538c0ec6e1f136c8ed66046e95dfbdbb1f51926e134d9916398b856": "1.06"}
 MIN_APP_VERSION = "0.1.0"
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
+# the app's own log, sent for the administrator (app 0.2.1): the app sends at most about 2 MB of text, a few hundred KB
+# compressed, under nginx's default 1 MB body limit
+MAX_APP_LOG_BYTES = 1024**2               # compressed
+MAX_APP_LOG_TEXT_BYTES = 8 * 1024**2      # decompressed
 CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 
 
@@ -469,3 +474,39 @@ def failure_clip(session: Session, row: db.Fight | None, failure_id: str) -> Pat
 
 def clip_path(session: Session, user_id: int, fight_id: str, failure_id: str) -> Path | None:
     return failure_clip(session, _own(session, user_id, fight_id), failure_id)
+
+
+# ------------------------------------------------------------------------------------------ the app's own log
+
+
+def app_logs_dir() -> Path:
+    """Where the logs the app sent are kept: RECORDINGS_DIR/companion-logs/<user>/."""
+    return recordings_dir() / "companion-logs"
+
+
+def receive_app_log(session: Session, token: db.CompanionToken, app_version: str, body: bytes) -> SentLog:
+    """Keeps a log the app sent for the administrator: gzip-compressed UTF-8 text, within the limits."""
+    if not VERSION_RE.match(app_version):
+        raise UploadError("bad_request", "app_version must look like 1.2.3")
+    if len(body) > MAX_APP_LOG_BYTES:
+        raise UploadError("too_large", "The log is larger than the limit")
+    try:
+        inflate = zlib.decompressobj(wbits=16 + zlib.MAX_WBITS)
+        text = inflate.decompress(body, MAX_APP_LOG_TEXT_BYTES + 1)
+        if len(text) > MAX_APP_LOG_TEXT_BYTES or inflate.unconsumed_tail:
+            raise UploadError("too_large", "The log is larger than the limit once decompressed")
+        if not inflate.eof or inflate.unused_data:
+            raise UploadError("not_a_log", "The log is cut off or has data after its end")
+        text.decode("utf-8")
+    except (zlib.error, UnicodeDecodeError) as exc:
+        raise UploadError("not_a_log", "The upload is not a gzip-compressed text log") from exc
+    relative = Path("companion-logs") / str(token.user_id) / f"{uuid.uuid4().hex}.log.gz"
+    path = recordings_dir() / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(body)
+    row = db.CompanionLog(user_id=token.user_id, token_id=token.id, app_version=app_version, size_bytes=len(text),
+                          storage_path=relative.as_posix())
+    session.add(row)
+    session.commit()
+    return SentLog(id=str(row.id))
+

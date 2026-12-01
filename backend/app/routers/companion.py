@@ -3,6 +3,7 @@
 /api/companion/tokens   the account page: create, list and revoke connection tokens (login required)
 /api/companion/fights   the app: upload a fight's log, list the user's fights (connection token required)
 /api/companion/version  the app, when it starts: the oldest version the site accepts (no login)
+/api/companion/logs     the app: send its own log for the private test's administrator (connection token required)
 
 The app's endpoints take only the token, never the session cookie, so a deployment can let them past a shared site
 password (companion/plan.md step 6) without opening anything else.
@@ -15,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.auth import get_companion_token, get_current_user
 from app.db import models
 from app.db.session import get_db
-from app.models.fight import CompanionToken, CompanionVersion, Fight, NewCompanionToken, UploadedFight
+from app.models.fight import CompanionToken, CompanionVersion, Fight, NewCompanionToken, SentLog, UploadedFight
 from app.services import companion_service
 
 router = APIRouter(prefix="/api/companion", tags=["companion"])
@@ -78,3 +79,24 @@ async def upload_fight(
 @router.get("/fights", response_model=list[Fight])
 def list_fights(token: models.CompanionToken = Depends(get_companion_token), db: Session = Depends(get_db)):
     return companion_service.list_fights(db, token.user_id)
+
+
+@router.post("/logs", response_model=SentLog, status_code=status.HTTP_201_CREATED)
+async def send_log(
+    request: Request,
+    app_version: str = Query(...),
+    token: models.CompanionToken = Depends(get_companion_token),
+    db: Session = Depends(get_db),
+):
+    """The app's own log (gzip-compressed text), sent by the user for the private test's administrator (app 0.2.1)."""
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > companion_service.MAX_APP_LOG_BYTES:
+            raise HTTPException(status_code=413, detail={"code": "too_large", "message": "The log is larger than the limit"})
+    try:
+        return companion_service.receive_app_log(db, token, app_version, bytes(body))
+    except companion_service.UploadError as exc:
+        code = 413 if exc.code == "too_large" else 400
+        raise HTTPException(status_code=code, detail={"code": exc.code, "message": str(exc)}) from exc
+

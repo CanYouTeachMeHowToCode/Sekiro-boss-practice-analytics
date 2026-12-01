@@ -16,6 +16,7 @@ vi.mock("../api/admin", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/admin")>()),
   listAdminRecordings: vi.fn(),
   listAdminFights: vi.fn(),
+  listCompanionLogs: vi.fn(),
 }));
 
 const admin = { ...testUser, username: "chief", is_admin: true };
@@ -46,6 +47,32 @@ function renderAdmin(language: Language = "en", auth: Partial<AuthState> = { use
 describe("AdminPage", () => {
   beforeEach(() => {
     vi.mocked(adminApi.listAdminFights).mockResolvedValue([]);
+    vi.mocked(adminApi.listCompanionLogs).mockResolvedValue([]);
+  });
+
+  it("lists the logs testers sent from the app, each opening as text", async () => {
+    vi.mocked(adminApi.listAdminRecordings).mockResolvedValue([]);
+    vi.mocked(adminApi.listCompanionLogs).mockResolvedValue([
+      { id: "12", owner: "tester_a", app_version: "0.2.1", size_bytes: 52_000, created_at: "2026-12-01T05:30:00Z" },
+    ]);
+
+    renderAdmin();
+
+    const section = (await screen.findByRole("heading", { name: "Companion App Logs" })).parentElement!;
+    const link = within(section).getByRole("link", { name: "#12" });
+    expect(link).toHaveAttribute("href", "/api/admin/companion-logs/12");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(within(section).getByText("tester_a")).toBeInTheDocument();
+    expect(within(section).getByText("0.2.1")).toBeInTheDocument();
+    expect(within(section).getByText("51 KB")).toBeInTheDocument();
+  });
+
+  it("says when no log was sent", async () => {
+    vi.mocked(adminApi.listAdminRecordings).mockResolvedValue([]);
+
+    renderAdmin("zh");
+
+    expect(await screen.findByText("还没有人发日志。")).toBeInTheDocument();
   });
 
   afterEach(() => {

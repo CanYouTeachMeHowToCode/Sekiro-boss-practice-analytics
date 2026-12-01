@@ -6,13 +6,14 @@ and open any report and clip, but nothing here changes, deletes or reassigns any
 the router (app.auth.get_admin_user); the reports are built by the same code as the owner's (recording_service).
 """
 
+import gzip
 from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.db import models as db
-from app.models.fight import AdminFight, AdminFightReport
+from app.models.fight import AdminCompanionLog, AdminFight, AdminFightReport
 from app.models.recording import AdminRecording, AdminRecordingReport
 from app.services import companion_service, recording_service
 
@@ -100,3 +101,25 @@ def fight_clip_path(session: Session, fight_id: str, failure_id: str) -> Path | 
     """The clip of one failure of any user's fight, or None."""
     row = session.get(db.Fight, int(fight_id)) if fight_id.isdigit() else None
     return companion_service.failure_clip(session, row, failure_id)
+
+
+def list_app_logs(session: Session) -> list[AdminCompanionLog]:
+    """Every log the companion app sent, newest first."""
+    rows = session.scalars(select(db.CompanionLog).options(selectinload(db.CompanionLog.user))
+                           .order_by(db.CompanionLog.created_at.desc(), db.CompanionLog.id.desc()))
+    return [AdminCompanionLog(id=str(r.id), owner=r.user.username, app_version=r.app_version, size_bytes=r.size_bytes,
+                              created_at=r.created_at) for r in rows]
+
+
+def app_log_text(session: Session, log_id: str) -> tuple[str, str] | None:
+    """One log the app sent, as text, with its owner's name; None when there is no such log (or its file is gone)."""
+    if not log_id.isdigit():
+        return None
+    row = session.get(db.CompanionLog, int(log_id))
+    if row is None:
+        return None
+    path = recording_service.recordings_dir() / row.storage_path
+    if not path.is_file():
+        return None
+    return row.user.username, gzip.decompress(path.read_bytes()).decode("utf-8")
+

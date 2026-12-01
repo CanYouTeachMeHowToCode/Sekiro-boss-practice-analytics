@@ -377,6 +377,15 @@ export interface AdminFight extends Fight, FightChecks {
   size_bytes: number;
 }
 
+/** A log the companion app sent for the administrator (app 0.2.1). */
+export interface AdminCompanionLog {
+  id: string;
+  owner: string;
+  app_version: string;
+  size_bytes: number;
+  created_at: string;
+}
+
 export interface AdminFightReport extends FightReport, FightChecks {
   owner: string;
 }

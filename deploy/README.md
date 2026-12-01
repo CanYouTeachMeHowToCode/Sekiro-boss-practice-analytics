@@ -104,8 +104,8 @@ gunzip -c /srv/sekiro/backups/sekiro-<date>.sql.gz | docker compose exec -T post
 
 ## End of the test
 
-Testers' recordings, the companion app's fight logs and every report are deleted when the test ends
-(`plan_m4.md`). If the server is not kept:
+Testers' recordings, the companion app's fight logs, the app logs testers sent (`companion_logs`, files under
+`companion-logs/`) and every report are deleted when the test ends (`plan_m4.md`). If the server is not kept:
 
 ```bash
 gcloud compute instances delete sekiro-test --zone=$ZONE
