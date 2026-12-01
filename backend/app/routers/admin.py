@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.auth import get_admin_user, not_found
 from app.db import models
 from app.db.session import get_db
-from app.models.fight import AdminCompanionLog, AdminFight, AdminFightReport
+from app.models.fight import AdminCompanionLog, AdminFight, AdminFightReport, AdminUser, AdminUserSummary
 from app.models.recording import AdminRecording, AdminRecordingReport
 from app.services import admin_service
 
@@ -82,3 +82,17 @@ def get_companion_log(log_id: str, admin: models.User = Depends(get_admin_user),
     log.info("admin %s viewed companion log %s (owner %s)", admin.username, log_id, owner)
     return PlainTextResponse(text)
 
+
+@router.get("/users", response_model=list[AdminUser])
+def list_users(admin: models.User = Depends(get_admin_user), db: Session = Depends(get_db)):
+    return admin_service.list_users(db)
+
+
+@router.get("/users/{user_id}/summary", response_model=AdminUserSummary)
+def user_summary(user_id: str, admin: models.User = Depends(get_admin_user), db: Session = Depends(get_db)):
+    """One user's fights and recordings summed up, read-only (owner, 2026-12-01)."""
+    summary = admin_service.summarize_user(db, user_id)
+    if summary is None:
+        raise not_found()
+    log.info("admin %s viewed the summary of user %s (%s)", admin.username, user_id, summary.username)
+    return summary

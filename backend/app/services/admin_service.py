@@ -9,11 +9,11 @@ the router (app.auth.get_admin_user); the reports are built by the same code as 
 import gzip
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.db import models as db
-from app.models.fight import AdminCompanionLog, AdminFight, AdminFightReport
+from app.models.fight import AdminCompanionLog, AdminFight, AdminFightReport, AdminUser, AdminUserSummary
 from app.models.recording import AdminRecording, AdminRecordingReport
 from app.services import companion_service, recording_service
 
@@ -123,3 +123,25 @@ def app_log_text(session: Session, log_id: str) -> tuple[str, str] | None:
         return None
     return row.user.username, gzip.decompress(path.read_bytes()).decode("utf-8")
 
+
+def list_users(session: Session) -> list[AdminUser]:
+    """Every user, with how many recordings and fights they sent, those who sent the most first."""
+    recordings = dict(session.execute(select(db.Recording.user_id, func.count()).group_by(db.Recording.user_id)).all())
+    fights = dict(session.execute(select(db.Fight.user_id, func.count()).group_by(db.Fight.user_id)).all())
+    users = [AdminUser(id=str(u.id), username=u.username, is_admin=u.is_admin, recordings=recordings.get(u.id, 0),
+                       fights=fights.get(u.id, 0)) for u in session.scalars(select(db.User))]
+    users.sort(key=lambda u: (-(u.recordings + u.fights), u.username))
+    return users
+
+
+def summarize_user(session: Session, user_id: str) -> AdminUserSummary | None:
+    """One user's fights and recordings, each summed as for the user (companion_service.summarize_fights,
+    recording_service.summarize_recordings), only ever that user's; None when there is no such user."""
+    if not user_id.isdigit():
+        return None
+    user = session.get(db.User, int(user_id))
+    if user is None:
+        return None
+    return AdminUserSummary(user_id=str(user.id), username=user.username,
+                            fights=companion_service.summarize_fights(session, user.id),
+                            recordings=recording_service.summarize_recordings(session, user.id))

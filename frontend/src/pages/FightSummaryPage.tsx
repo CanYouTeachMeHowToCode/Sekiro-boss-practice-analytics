@@ -17,7 +17,8 @@ import { formatUploadTime } from "../utils/recordings";
 /** How many of the moves that killed the player most the summary names, each with how to deal with it. */
 const DEADLIEST = 3;
 
-function BossSummary({ summary, boss }: { summary: FightSummary; boss: Boss | null }) {
+/** One boss's fights summed up; also the admin's view of one user (AdminUserSummaryPage). */
+export function BossSummary({ summary, boss }: { summary: FightSummary; boss: Boss | null }) {
   const { language, t } = useLanguage();
   const bossId = summary.boss_id;
   const total = (kind: (typeof FAILURE_KINDS)[number]) =>

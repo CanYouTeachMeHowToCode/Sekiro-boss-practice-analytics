@@ -312,3 +312,63 @@ def test_admin_reads_the_logs_the_app_sent(admin_client, client, other_client, s
         assert c.get(f"/api/admin/companion-logs/{log_id}").status_code == 404
     assert admin_client.get("/api/admin/companion-logs/999999").status_code == 404
     assert admin_client.get("/api/admin/companion-logs/x").status_code == 404
+
+
+# --- one user's summary (owner, 2026-12-01) ------------------------------------
+
+def test_admin_reads_one_users_summary_and_only_theirs(admin_client, client, other_client, seeded_session,
+                                                       recordings_dir, caplog, monkeypatch):
+    from app.worker import jobs
+    from app.worker.analyzer import GameLogAnalyzer
+
+    # the tester: one fight and two recordings (one analysed with a sure and an unsure failure, one waiting)
+    upload_fight(client)
+    done = upload(client)
+    add_failure_with_clip(seeded_session, done, recordings_dir)
+    rec = seeded_session.get(db.Recording, int(done))
+    seeded_session.add(db.RecordingFailure(recording=rec, time_s=40.0, type="death", phase=2, sure=False, move=None,
+                                           candidates=[], events=[{"type": "death", "time_s": 40.0}]))
+    upload(client, filename="waiting.mp4")
+    # someone else: a fight and an analysed recording, never in the tester's summary
+    upload_fight(other_client, client_fight_id="fight-other-1")
+    add_failure_with_clip(seeded_session, upload(other_client), recordings_dir)
+    seeded_session.commit()
+    for _ in range(2):
+        jobs.process_next_fight(seeded_session, GameLogAnalyzer())
+
+    users = {u["username"]: u for u in admin_client.get("/api/admin/users").json()}
+    assert users["tester"] == {"id": users["tester"]["id"], "username": "tester", "is_admin": False,
+                               "recordings": 2, "fights": 1}
+    assert users["chief"]["is_admin"] is True and users["chief"]["recordings"] == 0
+
+    monkeypatch.setattr(logging.getLogger("app.admin"), "disabled", False)
+    with caplog.at_level(logging.INFO, logger="app.admin"):
+        summary = admin_client.get(f"/api/admin/users/{users['tester']['id']}/summary").json()
+    assert f"admin chief viewed the summary of user {users['tester']['id']} (tester)" in caplog.text
+    assert summary["username"] == "tester"
+    # the fights: exactly what the tester's own Summary page shows
+    assert summary["fights"] == client.get("/api/fights/summary").json()
+    assert [f["fights"] for f in summary["fights"]] == [1]
+    # the recordings: failure counts of the analysed one only, the unsure failure apart
+    [recordings] = summary["recordings"]
+    assert recordings["boss_id"] == "genichiro-ashina" and recordings["recordings"] == 1
+    assert recordings["by_move"] == [{"move_id": "floating-passage", "damage": 1, "posture_break": 0, "death": 0, "total": 1}]
+    assert recordings["uncertain"] == 1
+
+
+def test_a_user_without_data_has_an_empty_summary(admin_client, client):
+    tester = next(u for u in admin_client.get("/api/admin/users").json() if u["username"] == "tester")
+    summary = admin_client.get(f"/api/admin/users/{tester['id']}/summary").json()
+    assert summary["fights"] == [] and summary["recordings"] == []
+
+
+@pytest.mark.parametrize("user_id", ["999999", "x", "-1"])
+def test_unknown_users_are_not_found_for_the_admin(admin_client, user_id):
+    assert admin_client.get(f"/api/admin/users/{user_id}/summary").status_code == 404
+
+
+def test_only_an_admin_reads_user_summaries(admin_client, client, other_client):
+    tester = next(u for u in admin_client.get("/api/admin/users").json() if u["username"] == "tester")
+    for c in (client, other_client, TestClient(app)):                 # the user themselves, someone else, logged out
+        assert c.get("/api/admin/users").status_code == 404
+        assert c.get(f"/api/admin/users/{tester['id']}/summary").status_code == 404

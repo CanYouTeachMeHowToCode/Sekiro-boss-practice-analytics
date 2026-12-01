@@ -377,6 +377,34 @@ export interface AdminFight extends Fight, FightChecks {
   size_bytes: number;
 }
 
+/** A user's analysed recordings of one boss, added up: failure counts only, since a recording does not say how often
+ * each move came. */
+export interface RecordingsSummary {
+  boss_id: string;
+  recordings: number;
+  first_at: string | null;
+  last_at: string | null;
+  by_move: MoveFailureCount[];
+  uncertain: number;
+}
+
+/** A user in the admin view, to pick whose summary to read. */
+export interface AdminUser {
+  id: string;
+  username: string;
+  is_admin: boolean;
+  recordings: number;
+  fights: number;
+}
+
+/** One user's data for the admin: fights (with move occurrences) and recordings (failure counts only), apart. */
+export interface AdminUserSummary {
+  user_id: string;
+  username: string;
+  fights: FightSummary[];
+  recordings: RecordingsSummary[];
+}
+
 /** A log the companion app sent for the administrator (app 0.2.1). */
 export interface AdminCompanionLog {
   id: string;

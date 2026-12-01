@@ -520,9 +520,11 @@ describe("frontend calling the real backend", () => {
 
     // the admin view (made admin in the case above) shows it read-only, with its owner and the analysis's checks
     const ownReportNow = await getFightReport(uploaded.id);
+    const ownSummaryNow = await getFightSummary();
     const getFightReportAsOwner = async () => ownReportNow;
     const { login } = await import("../src/api/auth");
-    const { companionLogUrl, getAdminFightReport, listAdminFights, listCompanionLogs } = await import("../src/api/admin");
+    const { companionLogUrl, getAdminFightReport, getAdminUserSummary, listAdminFights, listAdminUsers, listCompanionLogs } =
+      await import("../src/api/admin");
     cookieJar.clear();
     try {
       await login({ username: "integration_admin", password: "kusabimaru" });
@@ -533,6 +535,12 @@ describe("frontend calling the real backend", () => {
         ...(await getFightReportAsOwner()), owner: "integration_wolf", error: null, cut_plays: 4, reversals: 3,
         chain_mismatches: 0, video_offset_s: null, video_matched: null, video_error: null,
       });
+      // one user's summary for the admin: their fights exactly as they see them
+      const wolf = (await listAdminUsers()).find((u) => u.username === "integration_wolf")!;
+      expect(wolf.fights).toBe(1);
+      const userSummary = await getAdminUserSummary(wolf.id);
+      expect(userSummary.username).toBe("integration_wolf");
+      expect(userSummary.fights).toEqual(ownSummaryNow);
       expect((await listCompanionLogs()).find((l) => l.id === sentLogId)).toMatchObject({
         owner: "integration_wolf", app_version: "0.2.1",
       });
