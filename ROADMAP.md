@@ -768,9 +768,9 @@ Do not introduce them until actual research demonstrates the required cardinalit
 
 ---
 
-# Deferred — Boss Expansion
+# Boss Expansion
 
-Not part of V3.1 (owner decision, 2026-10-13). It starts after the V4 end-to-end flow works for Genichiro and is publicly deployed (V4 Milestone 4); when exactly is the project owner's decision.
+Not part of V3.1 (owner decision, 2026-10-13). It was to start after the V4 end-to-end flow works for Genichiro. It starts now, with Owl (Father), ahead of Milestones 8 and 7 (owner decision, 2026-12-01): through the companion app, Milestones 5 and 6 work for castle Genichiro, and a new boss needs only its ground truth and its action-to-move table, no video references.
 
 Each new boss then goes through the whole pipeline once: the ground truth and the data that V4's recognition needs. Expanding earlier would mean redoing those bosses once V4 shows what it needs.
 
@@ -1016,7 +1016,9 @@ Choose hosting from these actual requirements. Do not introduce infrastructure t
 
 ---
 
-## V4 Milestone 5 — Automatic Move Detection
+## V4 Milestone 5 — Automatic Move Detection ✅
+
+Done for castle Genichiro through the companion app (owner confirmed, 2026-12-01).
 
 Detect every boss move in a fight, not only the ones before a failure. Move occurrences are the denominator that true per-move rates need.
 
@@ -1051,7 +1053,9 @@ Expand coverage from what the system could not attribute in users' recordings: a
 
 ---
 
-## V4 Milestone 6 — Per-Move Counts
+## V4 Milestone 6 — Per-Move Counts ✅
+
+Done (owner confirmed, 2026-12-01): each fight report and the summary of all fights show, per move, how often it came, how often it hit, and its hit rate (hit / came). Uploaded recordings keep failure counts only, since they do not observe occurrences.
 
 Once Milestone 5 observes every move occurrence, the report can say how often each move came and how often it hit:
 
