@@ -5,7 +5,7 @@ from enum import Enum
 
 from pydantic import BaseModel
 
-from app.models.recording import FailureEvent, FailureType, MoveCandidate
+from app.models.recording import FailureEvent, FailureType, MoveCandidate, RecordingsSummary
 
 
 class CompanionToken(BaseModel):
@@ -186,3 +186,24 @@ class AdminFightReport(FightReport):
     video_offset_s: float | None = None
     video_matched: int | None = None
     video_error: str | None = None
+
+
+class AdminUser(BaseModel):
+    """A user in the admin view, to pick whose summary to read: how many recordings and fights they sent."""
+
+    id: str
+    username: str
+    is_admin: bool
+    recordings: int
+    fights: int
+
+
+class AdminUserSummary(BaseModel):
+    """One user's data as the admin reads it (owner, 2026-12-01): their companion-app fights, summed as on their own
+    Summary page, and apart from them their uploaded recordings, which give failure counts only. The two are never
+    merged into one per-move number."""
+
+    user_id: str
+    username: str
+    fights: list[FightSummary]
+    recordings: list[RecordingsSummary]

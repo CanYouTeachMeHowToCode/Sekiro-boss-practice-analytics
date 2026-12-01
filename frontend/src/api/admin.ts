@@ -1,5 +1,5 @@
 import { apiRequest, getBaseUrl } from "./client";
-import type { AdminCompanionLog, AdminFight, AdminFightReport, AdminRecording, AdminRecordingReport } from "../types";
+import type { AdminCompanionLog, AdminFight, AdminFightReport, AdminRecording, AdminRecordingReport, AdminUser, AdminUserSummary } from "../types";
 
 /** The read-only admin view: every user's recordings. For anyone but an admin the backend answers 404. */
 export function listAdminRecordings(): Promise<AdminRecording[]> {
@@ -37,4 +37,14 @@ export function listCompanionLogs(): Promise<AdminCompanionLog[]> {
 /** One log as plain text, to open in a new tab. */
 export function companionLogUrl(logId: string): string {
   return `${getBaseUrl()}/admin/companion-logs/${encodeURIComponent(logId)}`;
+}
+
+/** Every user, to pick whose summary to read. */
+export function listAdminUsers(): Promise<AdminUser[]> {
+  return apiRequest<AdminUser[]>("/admin/users");
+}
+
+/** One user's fights and recordings summed up, read-only. */
+export function getAdminUserSummary(userId: string): Promise<AdminUserSummary> {
+  return apiRequest<AdminUserSummary>(`/admin/users/${encodeURIComponent(userId)}/summary`);
 }

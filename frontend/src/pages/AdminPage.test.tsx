@@ -17,6 +17,7 @@ vi.mock("../api/admin", async (importOriginal) => ({
   listAdminRecordings: vi.fn(),
   listAdminFights: vi.fn(),
   listCompanionLogs: vi.fn(),
+  listAdminUsers: vi.fn(),
 }));
 
 const admin = { ...testUser, username: "chief", is_admin: true };
@@ -48,6 +49,28 @@ describe("AdminPage", () => {
   beforeEach(() => {
     vi.mocked(adminApi.listAdminFights).mockResolvedValue([]);
     vi.mocked(adminApi.listCompanionLogs).mockResolvedValue([]);
+    vi.mocked(adminApi.listAdminUsers).mockResolvedValue([]);
+  });
+
+  it("lists the users, each with a link to their summary", async () => {
+    vi.mocked(adminApi.listAdminRecordings).mockResolvedValue([]);
+    vi.mocked(adminApi.listAdminUsers).mockResolvedValue([
+      { id: "3", username: "tester_a", is_admin: false, recordings: 2, fights: 5 },
+      { id: "1", username: "chief", is_admin: true, recordings: 0, fights: 0 },
+    ]);
+
+    renderAdmin();
+
+    const section = (await screen.findByRole("heading", { name: "Users" })).parentElement!;
+    const rows = within(section)
+      .getAllByRole("row")
+      .slice(1)
+      .map((r) => Array.from(r.querySelectorAll("td")).map((c) => c.textContent));
+    expect(rows).toEqual([
+      ["tester_a", "5", "2", "Summary"],
+      ["chief (admin)", "0", "0", "Summary"],
+    ]);
+    expect(within(section).getAllByRole("link", { name: "Summary" })[0]).toHaveAttribute("href", "/admin/users/3/summary");
   });
 
   it("lists the logs testers sent from the app, each opening as text", async () => {

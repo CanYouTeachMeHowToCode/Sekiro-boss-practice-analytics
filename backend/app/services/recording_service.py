@@ -28,6 +28,7 @@ from app.models.recording import (
     RecordingFailure,
     RecordingReport,
     RecordingStatus,
+    RecordingsSummary,
 )
 from app.services import boss_service
 from app.worker.checks import RECOMMENDED_MIN_HEIGHT, validated_frame_rate
@@ -243,3 +244,31 @@ def delete_recording(session: Session, user_id: int, recording_id: str) -> bool:
 def clips_dir(video: Path) -> Path:
     """Where the worker puts a recording's clips: next to the video, in a folder named after it."""
     return video.with_name(video.stem + "_clips")
+
+
+def summarize_recordings(session: Session, user_id: int) -> list[RecordingsSummary]:
+    """A user's analysed recordings added up, one summary per boss, counted as build_report counts one recording.
+    Recordings not analysed (waiting, rejected, failed) are left out."""
+    rows = session.scalars(
+        select(db.Recording).where(db.Recording.user_id == user_id, db.Recording.status == "done")
+        .options(selectinload(db.Recording.boss),
+                 selectinload(db.Recording.failures).selectinload(db.RecordingFailure.move))
+    ).all()
+    summaries = []
+    for boss in sorted({r.boss.slug for r in rows}):
+        mine = [r for r in rows if r.boss.slug == boss]
+        counts: dict[str, Counter] = {}
+        uncertain = 0
+        for r in mine:
+            for f in r.failures:
+                if not f.sure:
+                    uncertain += 1
+                elif f.move is not None:
+                    counts.setdefault(f.move.slug, Counter())[f.type] += 1
+        by_move = [MoveFailureCount(move_id=move, damage=c["damage"], posture_break=c["posture_break"],
+                                    death=c["death"], total=sum(c.values())) for move, c in counts.items()]
+        by_move.sort(key=lambda m: (-m.total, m.move_id))
+        times = [r.created_at for r in mine if r.created_at is not None]
+        summaries.append(RecordingsSummary(boss_id=boss, recordings=len(mine), first_at=min(times, default=None),
+                                           last_at=max(times, default=None), by_move=by_move, uncertain=uncertain))
+    return summaries

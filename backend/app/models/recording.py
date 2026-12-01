@@ -99,3 +99,17 @@ class AdminRecording(Recording):
 
 class AdminRecordingReport(RecordingReport):
     owner: str
+
+
+class RecordingsSummary(BaseModel):
+    """A user's analysed recordings of one boss, added up the way a recording report counts one recording: failures
+    per move from the failures whose move is sure, and the unsure ones apart. Failure counts only: a recording does not
+    say how often each move came (CLAUDE.md sections 7.2 and 40)."""
+
+    boss_id: str
+    recordings: int
+    first_at: datetime | None
+    last_at: datetime | None
+    by_move: list[MoveFailureCount]
+    # failures whose move the system is not sure of
+    uncertain: int

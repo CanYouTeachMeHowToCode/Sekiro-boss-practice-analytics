@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { companionLogUrl, listAdminFights, listAdminRecordings, listCompanionLogs } from "../api/admin";
+import { companionLogUrl, listAdminFights, listAdminRecordings, listAdminUsers, listCompanionLogs } from "../api/admin";
 import { useAuth } from "../auth/authContext";
 import { useLanguage } from "../i18n/language";
-import type { AdminCompanionLog, AdminFight, AdminRecording } from "../types";
+import type { AdminCompanionLog, AdminFight, AdminRecording, AdminUser } from "../types";
 import { fightChecks, fightName, fightOutcome, fightRejectReason, fightStatusLabel } from "../utils/fights";
 import { LIST_POLL_MS, formatDuration, formatUploadTime, rejectReason, statusLabel } from "../utils/recordings";
 
@@ -16,6 +16,7 @@ export default function AdminPage() {
   const [recordings, setRecordings] = useState<AdminRecording[] | null>(null);
   const [fights, setFights] = useState<AdminFight[] | null>(null);
   const [logs, setLogs] = useState<AdminCompanionLog[] | null>(null);
+  const [users, setUsers] = useState<AdminUser[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const isAdmin = user?.is_admin === true;
 
@@ -25,13 +26,14 @@ export default function AdminPage() {
     let timer: number | undefined;
     let loaded = false;
     const load = () => {
-      Promise.all([listAdminRecordings(), listAdminFights(), listCompanionLogs()])
-        .then(([recordingRows, fightRows, logRows]) => {
+      Promise.all([listAdminRecordings(), listAdminFights(), listCompanionLogs(), listAdminUsers()])
+        .then(([recordingRows, fightRows, logRows, userRows]) => {
           if (cancelled) return;
           loaded = true;
           setRecordings(recordingRows);
           setFights(fightRows);
           setLogs(logRows);
+          setUsers(userRows);
           setLoadFailed(false);
           timer = window.setTimeout(load, LIST_POLL_MS);
         })
@@ -168,6 +170,44 @@ export default function AdminPage() {
                       <td>{f.processed_at ? formatUploadTime(f.processed_at, language) : ""}</td>
                       <td className={f.chain_mismatches ? "admin-check-warn" : undefined}>{fightChecks(f, t)}</td>
                       <td>{fightProblem(f)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
+      {!loadFailed && users !== null && (
+        <section className="admin-users">
+          <h2>{t("admin.users.heading")}</h2>
+          <p>{t("admin.users.intro")}</p>
+          {users.length === 0 ? (
+            <p>{t("admin.users.empty")}</p>
+          ) : (
+            <div className="table-scroll">
+              <table className="admin-recordings">
+                <thead>
+                  <tr>
+                    <th scope="col">{t("admin.col.owner")}</th>
+                    <th scope="col">{t("admin.users.col.fights")}</th>
+                    <th scope="col">{t("admin.users.col.recordings")}</th>
+                    <th scope="col">{t("admin.users.summary")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {users.map((u) => (
+                    <tr key={u.id}>
+                      <td>
+                        {u.username}
+                        {u.is_admin ? ` (${t("admin.users.admin")})` : ""}
+                      </td>
+                      <td>{u.fights}</td>
+                      <td>{u.recordings}</td>
+                      <td>
+                        <Link to={`/admin/users/${encodeURIComponent(u.id)}/summary`}>{t("admin.users.summary")}</Link>
+                      </td>
                     </tr>
                   ))}
                 </tbody>

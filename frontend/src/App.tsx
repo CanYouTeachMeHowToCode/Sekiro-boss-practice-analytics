@@ -1,6 +1,7 @@
 import { Route, Routes } from "react-router-dom";
 import NavBar from "./components/NavBar";
 import AdminPage from "./pages/AdminPage";
+import AdminUserSummaryPage from "./pages/AdminUserSummaryPage";
 import AuthPage from "./pages/AuthPage";
 import BossSelectionPage from "./pages/BossSelectionPage";
 import BossDashboardPage from "./pages/BossDashboardPage";
@@ -33,6 +34,7 @@ export default function App() {
         <Route path="/admin" element={<AdminPage />} />
         <Route path="/admin/recordings/:recordingId" element={<RecordingReportPage admin />} />
         <Route path="/admin/fights/:fightId" element={<FightReportPage admin />} />
+        <Route path="/admin/users/:userId/summary" element={<AdminUserSummaryPage />} />
       </Routes>
     </>
   );
