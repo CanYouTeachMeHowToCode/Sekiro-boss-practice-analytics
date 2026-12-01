@@ -8,6 +8,7 @@ import CompanionPage from "./pages/CompanionPage";
 import FightReportPage from "./pages/FightReportPage";
 import FightSummaryPage from "./pages/FightSummaryPage";
 import HomePage from "./pages/HomePage";
+import MovesetPage from "./pages/MovesetPage";
 import RecordingReportPage from "./pages/RecordingReportPage";
 import RecordingsPage from "./pages/RecordingsPage";
 import UploadRecordingPage from "./pages/UploadRecordingPage";
@@ -22,6 +23,7 @@ export default function App() {
         <Route path="/register" element={<AuthPage mode="register" />} />
         <Route path="/bosses" element={<BossSelectionPage />} />
         <Route path="/bosses/:bossId" element={<BossDashboardPage />} />
+        <Route path="/bosses/:bossId/moves" element={<MovesetPage />} />
         <Route path="/recordings" element={<RecordingsPage />} />
         <Route path="/recordings/upload" element={<UploadRecordingPage />} />
         <Route path="/recordings/:recordingId" element={<RecordingReportPage />} />

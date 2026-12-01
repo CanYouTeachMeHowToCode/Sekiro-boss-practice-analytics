@@ -7,10 +7,10 @@ import type { FailureMetric } from "../utils/moveCounts";
 import { moveLabel } from "../utils/moves";
 
 const METRICS: { metric: FailureMetric; label: MessageKey }[] = [
+  { metric: "all", label: "chart.metric.all" },
   { metric: "death", label: "report.stat.death" },
   { metric: "posture_break", label: "report.stat.posture_break" },
   { metric: "damage", label: "report.stat.damage" },
-  { metric: "all", label: "chart.metric.all" },
 ];
 
 interface Bar {
@@ -21,8 +21,9 @@ interface Bar {
   move: MoveCount | null;
 }
 
-/** Which moves caused the failures, one horizontal bar per move, most first (owner, 2026-11-30): deaths at first, or
- * every failure when there was no death; the failures whose move is not certain get a grey bar of their own, last.
+/** Which moves caused the failures, one horizontal bar per move, most first (owner, 2026-11-30): every failure at first
+ * (owner, 2026-11-30, after trying it), or one kind; the failures whose move is not certain get a grey bar of their own,
+ * last.
  * Each bar shows its count and its share; hovering or focusing it adds how often the move came and hit. The table
  * beside the chart has every number, so nothing is only in the chart. */
 export default function FailureBars({
@@ -35,8 +36,7 @@ export default function FailureBars({
   boss: Boss | null;
 }) {
   const { language, t } = useLanguage();
-  const anyDeath = uncertain.death + rows.reduce((sum, m) => sum + m.death, 0) > 0;
-  const [metric, setMetric] = useState<FailureMetric>(anyDeath ? "death" : "all");
+  const [metric, setMetric] = useState<FailureMetric>("all");
   const metricLabel = t(METRICS.find((m) => m.metric === metric)!.label);
 
   const bars: Bar[] = rows

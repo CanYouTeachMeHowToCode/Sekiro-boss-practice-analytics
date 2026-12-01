@@ -80,7 +80,7 @@ describe("FightSummaryPage", () => {
     expect(items).toHaveLength(2);
     expect(within(items[0]).getByRole("link", { name: "Hawk Shot" })).toHaveAttribute(
       "href",
-      "/bosses/genichiro-ashina#move-hawk-shot"
+      "/bosses/genichiro-ashina/moves#move-hawk-shot"
     );
     expect(within(items[0]).getByText("Deaths: 3 (60% of all)")).toBeInTheDocument();
     expect(within(items[0]).getByText("Came: 4 · Hit you: 3")).toBeInTheDocument();
@@ -94,7 +94,7 @@ describe("FightSummaryPage", () => {
       within(chart)
         .getAllByRole("listitem")
         .map((li) => `${li.querySelector(".bar-name")!.textContent} ${li.querySelector(".bar-value")!.textContent}`)
-    ).toEqual(["Hawk Shot 3 · 60%", "Floating Passage 1 · 20%", "Move Unsure 1 · 20%"]);
+    ).toEqual(["Floating Passage 4 · 40%", "Hawk Shot 3 · 30%", "Counter Slash 1 · 10%", "Move Unsure 2 · 20%"]);
 
     const rows = within(screen.getByRole("table"))
       .getAllByRole("row")
@@ -114,7 +114,7 @@ describe("FightSummaryPage", () => {
     expect(within(deadliest).getByText("死亡 3 次，占全部死亡的 60%")).toBeInTheDocument();
     expect(within(deadliest).getByText("来了 4 次，打中你 3 次")).toBeInTheDocument();
     expect(within(deadliest).getByText("应对：在起手时打断。")).toBeInTheDocument();
-    expect(screen.getByText("死亡共 5 次，从多到少排列；全部数字见每一招的表。")).toBeInTheDocument();
+    expect(screen.getByText("全部失败共 10 次，从多到少排列；全部数字见每一招的表。")).toBeInTheDocument();
   });
 
   it("says when you did not die", async () => {
@@ -128,7 +128,6 @@ describe("FightSummaryPage", () => {
     renderSummary();
 
     expect(await screen.findByText("You did not die in these fights.")).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "All failures" })).toHaveAttribute("aria-checked", "true");
   });
 
   it("says when there is nothing to add up yet", async () => {
