@@ -20,7 +20,8 @@ analysis stays on the server.
 - **Only Sekiro 1.06 without mods.** `sekiro.exe` is checked by SHA-256; a `dinput8.dll` in the game folder must be
   the debug menu (`GameChecks.KnownDinput8`), so Mod Engine (Resurrection) and unknown mods are turned away
   (decision 6).
-- **Only castle Genichiro** is recorded. Inner Genichiro and the Sword Saint fight's Genichiro are recognised and
+- **Only castle Genichiro** is recorded (`Bosses` in `GameState.cs`: each boss fight the app records, by entity ID,
+  with its slug, which the upload sends). Inner Genichiro and the Sword Saint fight's Genichiro are recognised and
   shown as not supported.
 - **The connection.** On the first run the player types the site's address from the invitation (no server address is
   built in: the private test's holds the server's IP). Logging in on the site inside the window connects the app: with

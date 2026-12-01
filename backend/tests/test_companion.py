@@ -156,6 +156,7 @@ def test_a_retried_upload_is_stored_once(client, seeded_session, recordings_dir)
 
 @pytest.mark.parametrize("params,code", [
     ({"game_sha256": "0" * 64}, "unsupported_game"),
+    ({"boss": "owl-father"}, "unsupported_boss"),          # not yet analysed (research/ground_truth/plan_owl_father.md)
     ({"app_version": "0.0.9"}, "app_too_old"),
     ({"app_version": "latest"}, "bad_request"),
     ({"client_fight_id": "x"}, "bad_request"),
@@ -270,7 +271,7 @@ def test_a_log_without_castle_genichiro_is_rejected(client, seeded_session):
 class BrokenAnalyzer:
     version = "broken"
 
-    def analyze(self, log):
+    def analyze(self, log, boss):
         raise RuntimeError("boom")
 
 
@@ -285,8 +286,8 @@ def test_a_move_the_boss_does_not_have_fails_the_fight(client, seeded_session):
     class Unknown:
         version = "x"
 
-        def analyze(self, log):
-            fight = GameLogAnalyzer().analyze(log)[0]
+        def analyze(self, log, boss):
+            fight = GameLogAnalyzer().analyze(log, boss)[0]
             failure = fight.failures[0].__class__(time_s=1.0, type="damage", phase=3, sure=True, move="no-such-move",
                                                    candidates=(("no-such-move", 1.0),), events=(("damage", 1.0),))
             return [fight.__class__(**{**fight.__dict__, "failures": (failure,)})]
@@ -344,7 +345,7 @@ class FakeAligner:
     def __init__(self, result=(Alignment(offset_s=5.0, matched=6, considered=6), None), error=None):
         self.result, self.error, self.calls = result, error, []
 
-    def align(self, log, video):
+    def align(self, log, video, boss):
         self.calls.append((log, video))
         if self.error:
             raise self.error

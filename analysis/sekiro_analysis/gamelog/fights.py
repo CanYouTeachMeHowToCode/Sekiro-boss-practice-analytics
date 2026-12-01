@@ -1,12 +1,13 @@
-"""Failures and move occurrences of castle Genichiro from a game-state log (companion plan steps 2-3; moved here from
+"""Failures and move occurrences of a boss fight from a game-state log (companion plan steps 2-3; moved here from
 research/game_state/log_answers.py, which now writes its research outputs with this). analyze() is what the worker
-calls.
+calls. What differs between bosses (who the boss is, attempts, phases, the win, the tables, a boss's own rules) is in
+bosses.py; castle Genichiro is the default and the only boss so far.
 
 A log is what the companion app (and research/game_state/sekiro_state.py `fights`) records 60 times a second: one row
 per character per frame, Wolf and every Genichiro placement found by entity ID, with the raw bytes of the animation
 record (character module slot 2). The older `log` format of the feasibility test (the locked-on character only;
-castle Genichiro told by his maximum HP on the owner's save) is read too. Only castle Genichiro is analysed: entities
-1110800 (phases 1-2, c7100) and 1110801 (phase 3, c7110).
+castle Genichiro told by his maximum HP on the owner's save) is read too. Only the boss's own characters are analysed
+(Boss.characters); castle Genichiro: entities 1110800 (phases 1-2, c7100) and 1110801 (phase 3, c7110).
 
 The rules are the overlay answers' (attribution.py), which the owner reviewed: the log takes the overlay's place. A
 LogOverlay answers the same questions as the overlay reader: which animations the boss is playing at a frame and how
@@ -25,13 +26,15 @@ The events come from Wolf's state in the log (the owner approved these rules, 20
     break. The move: an attack that can hit at the break frame, as for a hit; when there is none, the hit in the
     BREAK_AFTER_HIT before it that took Wolf's posture to BREAK_FROM or less (a break while knocked down plays when he
     gets up).
-  - lightning reversal (the owner's rule of 2026-11-13): an HP loss is a reversal, not a failure, when Wolf starts one
+  - lightning reversal (the owner's rule of 2026-11-13; castle Genichiro, Boss.reversal): an HP loss is a reversal, not a failure, when Wolf starts one
     of CHARGE_ANIMS (caught in the air) within CHARGE_AFTER of it and then one of SEND_ANIMS (sent back) within
     SEND_WITHIN, unless it killed him. Check: the reversed lightning striking Genichiro, seen as c7110 losing
     REVERSAL_HP or more in one frame to more than 1 HP (not in the first PLACEHOLDER_S of c7110, while his placeholder
     HP is set).
-Phase: c7100 is phase 1 until his first deathblow (his HP refills from 1), phase 2 after; c7110 is phase 3. A fight
-runs from a new c7100 character (or the start of the log) until no boss is seen for GONE.
+Phase (Boss.phases): a character's phase goes up by one each time its HP refills after a deathblow, and a later
+character takes over once seen. Castle Genichiro: c7100 is phase 1 until his first deathblow (his HP refills from 1),
+phase 2 after; c7110 is phase 3. A fight runs from a new instance of Boss.attempt (c7100; or the start of the log)
+until no boss is seen for GONE.
 
 Move occurrences (the whole-fight timeline, M5), by the rules the owner set on 2026-11-29: an occurrence is one play
 of a product move under the version-2 rules. Plays are joined by the chain check (a chain step or a visible interrupt
@@ -50,10 +53,10 @@ from collections import defaultdict
 from dataclasses import dataclass
 
 from . import attribution as fa
-from . import chains
+from . import bosses, chains
 
-CASTLE = {1110800: "c7100", 1110801: "c7110"}
-OLD_HPMAX = {13183: "c7100", 21087: "c7110"}        # the older log: the owner's save (2026-11-28)
+CASTLE = bosses.GENICHIRO.characters                # castle Genichiro's, under the names the research scripts import
+OLD_HPMAX = bosses.GENICHIRO.old_hpmax              # the older log: the owner's save (2026-11-28)
 RESURRECT_QUIET = 0.5
 BREAK_FROM, BREAK_ANIM = 30, 0.1
 # Wolf's posture-break animations: the states his behavior graph names *DamageBreak* or *DeflectBreak* / *GuardBreak*
@@ -87,7 +90,7 @@ CHARGE_AFTER, SEND_WITHIN = 0.1, 2.0
 REVERSAL_HP, REVERSAL_WINDOW, PLACEHOLDER_S = 3000, (0.3, 3.0), 3.0   # the check: Genichiro struck by the lightning
 BREAK_AFTER_HIT = 1.0  # a hit can break the posture when its hit reaction ends (2026-11-28 log 132.07 -> 132.80 s)
 GONE = 3.0             # the boss not seen for this long: the fight is over
-REFILL = 500           # an HP rise of more than this on c7100 is the refill after a deathblow
+REFILL = 500           # an HP rise of more than this is the refill after a deathblow
 DAMAGE = ("attack", "throw", "bullet")
 MIN_FRAMES = 60        # a stretch with the boss shorter than this is no fight
 
@@ -120,8 +123,9 @@ def open_log(path):
     return open(path, encoding="utf-8")
 
 
-def read_frames(path):
-    """[(t, wolf (hp, post, postmax, entries), {model: (chr, hp, entries)})], t in seconds from the start of the log."""
+def read_frames(path, boss=bosses.GENICHIRO):
+    """[(t, wolf (hp, post, postmax, entries), {model: (chr, hp, entries)})], t in seconds from the start of the log;
+    only the boss's characters."""
     with open_log(path) as fh:
         rows = list(csv.DictReader(fh))
     frames, t0 = [], float(rows[0]["t_perf"])
@@ -135,32 +139,33 @@ def read_frames(path):
             if r["who"] == "wolf":
                 if r["hp"]:
                     cur[1] = (int(r["hp"]), int(r["post"]), int(r["postmax"]), entries(r["raw"]) if r["raw"] else [])
-            elif int(r["entity"]) in CASTLE and r["raw"]:
-                cur[2][CASTLE[int(r["entity"])]] = (r["chr"], int(r["hp"]), entries(r["raw"]))
+            elif int(r["entity"]) in boss.characters and r["raw"]:
+                cur[2][boss.characters[int(r["entity"])]] = (r["chr"], int(r["hp"]), entries(r["raw"]))
     else:
         for r in rows:
             wolf = (int(r["wolf_hp"]), int(r["wolf_post"]), int(r["wolf_postmax"]),
                     entries(r["wolf_raw"]) if r["wolf_raw"] else []) if r["wolf_hp"] else None
             f = [float(r["t_perf"]) - t0, wolf, {}]
-            model = OLD_HPMAX.get(int(r["boss_hpmax"])) if r["boss_hpmax"] else None
+            model = boss.old_hpmax.get(int(r["boss_hpmax"])) if r["boss_hpmax"] else None
             if model and r["boss_raw"]:
                 f[2][model] = (r["target_chr"], int(r["boss_hp"]), entries(r["boss_raw"]))
             frames.append(f)
     return frames
 
 
-def split_fights(frames):
-    """Fights of castle Genichiro: from a new c7100 character (or the start of the log) until the boss is gone."""
-    fights, cur, last_seen, c7100 = [], None, None, None
-    for k, (t, wolf, bosses) in enumerate(frames):
-        if bosses:
-            chr7100 = bosses.get("c7100", (None,))[0]
-            if cur is None or cur["end"] is not None or (chr7100 and c7100 and chr7100 != c7100):
+def split_fights(frames, boss=bosses.GENICHIRO):
+    """Fights of a boss: from a new instance of Boss.attempt (castle Genichiro: a new c7100 character; or the start
+    of the log) until the boss is gone."""
+    fights, cur, last_seen, attempt = [], None, None, None
+    for k, (t, wolf, present) in enumerate(frames):
+        if present:
+            now = present.get(boss.attempt, (None,))[0]
+            if cur is None or cur["end"] is not None or (now and attempt and now != attempt):
                 if cur is not None and cur["end"] is None:
                     cur["end"] = k
                 cur = {"start": k, "end": None, "from_log_start": k == 0}
                 fights.append(cur)
-            c7100 = chr7100 or c7100
+            attempt = now or attempt
             last_seen = t
         elif cur is not None and cur["end"] is None and t - last_seen > GONE:
             cur["end"] = k
@@ -172,28 +177,34 @@ def split_fights(frames):
 class LogOverlay(fa.Animations):
     """The overlay reader's questions, answered from a game-state log (see the module docstring)."""
 
-    def __init__(self, name, frames):
+    def __init__(self, name, frames, boss=bosses.GENICHIRO):
         self.name = name
         self.frames = frames
+        self.boss = boss
         self.fps = (len(frames) - 1) / (frames[-1][0] - frames[0][0])
         self.active, self.chars, self.phase = [], [], []
-        refills, prev_hp, seen_c7110 = 0, None, False
-        for t, wolf, bosses in frames:
-            seen_c7110 = seen_c7110 or "c7110" in bosses
-            model = "c7110" if "c7110" in bosses else ("c7100" if "c7100" in bosses and not seen_c7110 else None)
-            if "c7100" in bosses:
-                hp = bosses["c7100"][1]
-                if prev_hp is not None and hp > prev_hp + REFILL:
-                    refills += 1
-                prev_hp = hp
-            self.active.append(lines(bosses[model][2]) if model else {})
-            self.chars.append(model or (self.chars[-1] if self.chars else "c7100"))
-            self.phase.append(3 if model == "c7110" or seen_c7110 else min(2, 1 + refills))
+        order = {ch: i for i, (ch, _, _) in enumerate(boss.phases)}
+        refills, prev_hp, latest = defaultdict(int), {}, None
+        for t, wolf, present in frames:
+            here = [order[ch] for ch in present if ch in order]
+            if here:
+                latest = max(here + ([latest] if latest is not None else []))
+            model = boss.phases[latest][0] if latest is not None and boss.phases[latest][0] in present else None
+            for ch in present:
+                if ch in order:
+                    hp = present[ch][1]
+                    if ch in prev_hp and hp > prev_hp[ch] + REFILL:
+                        refills[ch] += 1
+                    prev_hp[ch] = hp
+            self.active.append(lines(present[model][2]) if model else {})
+            self.chars.append(model or (self.chars[-1] if self.chars else boss.phases[0][0]))
+            ch, first, last = boss.phases[latest if latest is not None else 0]
+            self.phase.append(min(last, first + refills[ch]))
         self.plays = self._plays()
         self.occ = defaultdict(list)
         for p in self.plays:
             self.occ[p["id"]].append((p["sf"], p["ef"], p["st"]))
-        self.chain_rows = chains.transitions(name, [self._occ_row(p) for p in self.plays])
+        self.chain_rows = chains.transitions(name, [self._occ_row(p) for p in self.plays], boss=boss)
         self.set_chain([dict(r) for r in self.chain_rows])
 
     def _plays(self):
@@ -268,7 +279,7 @@ def break_starts(frames, start, end):
 
 def move_occurrences(ov, failures):
     """The fight's move occurrences and the plays cut before any damage window (see the module docstring)."""
-    members = [p for p in ov.plays if str(p["id"]) in chains.MEMBERS.get(p["char"], ())]
+    members = [p for p in ov.plays if str(p["id"]) in chains.chains_of(ov.boss).members.get(p["char"], ())]
     rows = ov.chain_rows
     assert len(members) == len(rows), (len(members), len(rows))
     out, cut, current, n, seg = [], [], None, 0, 0
@@ -287,13 +298,13 @@ def move_occurrences(ov, failures):
     for st in steps:
         p = st["p"]
         narrowed = set.intersection(*by_seg[st["seg"]]) & st["entries"] or st["entries"]
-        wins = [w for w in fa.WINDOWS.get((p["char"], p["id"]), ()) if w[0] in DAMAGE]
+        wins = [w for w in fa.tables(ov.boss).windows.get((p["char"], p["id"]), ()) if w[0] in DAMAGE]
         reached = [w for w in wins if p["last"] + 1 / 60 >= w[2]]
         if not reached:
             if wins and (current is None or current["play"] != st["play"]):
                 cut.append(p)
             continue
-        moves, note = fa.moves_of_hit(p["char"], p["id"], sorted(narrowed), p["phase"], st["prev"])
+        moves, note = fa.moves_of_hit(p["char"], p["id"], sorted(narrowed), p["phase"], st["prev"], ov.boss)
         slugs = tuple(sorted(m["slug"] for m in moves))
         first = p["st"] + min(w[2] for w in reached)
         if current and current["play"] == st["play"] and current["moves"] == slugs:
@@ -314,13 +325,15 @@ def move_occurrences(ov, failures):
     return out, cut
 
 
-def reversal_times(frames, start, end):
-    """Times at which Genichiro (c7110) loses REVERSAL_HP or more in one frame, to more than 1 HP: the reversed
-    lightning striking him."""
+def reversal_times(frames, start, end, boss=bosses.GENICHIRO):
+    """Times at which Boss.reversal (Genichiro's c7110) loses REVERSAL_HP or more in one frame, to more than 1 HP: the
+    reversed lightning striking him. None for a boss without the rule."""
     out, prev, first = [], None, None
+    if not boss.reversal:
+        return out
     for k in range(start, end):
-        t, _, bosses = frames[k]
-        b = bosses.get("c7110")
+        t, _, present = frames[k]
+        b = present.get(boss.reversal)
         if b is None:
             continue
         first = t if first is None else first
@@ -343,7 +356,7 @@ def wolf_events(frames, ov, start, end):
     def reversed_at(t):
         return any(0 <= c - t <= CHARGE_AFTER and any(0 < s - c <= SEND_WITHIN for s in sent) for c in charged)
     for k in range(start, end):
-        t, wolf, bosses = frames[k]
+        t, wolf, _ = frames[k]
         if wolf is None:
             continue
         hp, post = wolf[0], wolf[1]
@@ -370,7 +383,7 @@ def wolf_events(frames, ov, start, end):
                         break
             elif hp < prev and t > quiet_until:
                 i = k - start
-                if hp > 0 and reversed_at(t):
+                if hp > 0 and ov.boss.reversal and reversed_at(t):
                     reversals.append((t, prev, hp))
                     prev = hp
                     continue
@@ -384,7 +397,7 @@ def wolf_events(frames, ov, start, end):
                                    "note": "not resurrected"})
         prev = hp
     ov.reversals = reversals
-    ov.struck = reversal_times(frames, start, end)
+    ov.struck = reversal_times(frames, start, end, ov.boss)
     return events
 
 
@@ -418,7 +431,7 @@ class Fight:
     start_s: float                                  # seconds from the start of the log
     duration_s: float
     from_log_start: bool                            # the boss was already there when the log began
-    won: bool                                       # castle Genichiro's phase-3 HP reached 0
+    won: bool                                       # Boss.winner's HP reached 0 (castle Genichiro: phase 3)
     phase_reached: int
     failures: tuple[Failure, ...]
     occurrences: tuple[Occurrence, ...]
@@ -430,16 +443,17 @@ class Fight:
     hp_drops: tuple[tuple[float, int, int], ...] = ()
 
 
-def analyze(path):
-    """The castle Genichiro fights of a log, in order."""
-    frames = read_frames(path)
+def analyze(path, boss="genichiro-ashina"):
+    """The fights of a boss (its product slug, bosses.BOSSES) in a log, in order."""
+    boss = bosses.get(boss)
+    frames = read_frames(path, boss)
     out = []
-    for n, f in enumerate(split_fights(frames), 1):
+    for n, f in enumerate(split_fights(frames, boss), 1):
         sub = frames[f["start"]:f["end"]]
         if len(sub) < MIN_FRAMES or not any(b for _, _, b in sub):
             continue
         t0 = sub[0][0]
-        ov = LogOverlay(f"fight-{n}", sub)
+        ov = LogOverlay(f"fight-{n}", sub, boss)
         events = wolf_events(frames, ov, f["start"], f["end"])
         rows = fa.merge(events)
         occs, cut = move_occurrences(ov, rows)
@@ -457,7 +471,7 @@ def analyze(path):
             for o in occs)
         out.append(Fight(
             start_s=round(t0, 3), duration_s=round(sub[-1][0] - t0, 3), from_log_start=f["from_log_start"],
-            won=any(b.get("c7110", (None, 1))[1] == 0 for _, _, b in sub), phase_reached=max(ov.phase),
+            won=any(b.get(boss.winner, (None, 1))[1] == 0 for _, _, b in sub), phase_reached=max(ov.phase),
             failures=tuple(failures), occurrences=occurrences, cut_plays=len(cut),
             chain_mismatches=sum(r["verdict"] == "对不上" for r in ov.chain_rows), reversals=len(ov.reversals),
             hp_drops=tuple(sorted([(round(e["t"] - t0, 3), e["hp_before"], e["hp_after"])

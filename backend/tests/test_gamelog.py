@@ -40,6 +40,39 @@ def test_the_package_has_no_other_tables():
     assert names == set(TABLES)
 
 
+def test_every_boss_names_tables_the_package_has():
+    from sekiro_analysis.gamelog import bosses
+
+    for boss in bosses.BOSSES.values():
+        named = {boss.windows, boss.moveset, boss.catalog, *boss.classes} | ({boss.v2_actions} if boss.v2_actions else set())
+        assert named <= set(TABLES), boss.slug
+        assert boss.attempt == boss.phases[0][0] and boss.winner == boss.phases[-1][0]
+        assert {ch for ch, _, _ in boss.phases} <= set(boss.characters.values())
+
+
+def test_castle_genichiro_is_found_by_the_owner_confirmed_entities():
+    import json
+
+    from sekiro_analysis.gamelog import bosses
+
+    placements = json.loads((REPO / "research/ground_truth/characters/genichiro.json").read_text(encoding="utf-8"))
+    castle = {p["entity"]: p["part"][:5] for p in placements["placements"] if p["encounter"].startswith("天守阁")}
+    assert bosses.GENICHIRO.characters == castle
+
+
+def test_the_site_takes_fights_of_the_bosses_the_analysis_knows():
+    from app.services.companion_service import DEFAULT_FIGHT_BOSS, FIGHT_BOSSES
+    from sekiro_analysis.gamelog import bosses
+
+    assert set(FIGHT_BOSSES) == set(bosses.BOSSES)
+    assert DEFAULT_FIGHT_BOSS == bosses.GENICHIRO.slug       # apps before 0.3.0 name no boss
+
+
+def test_a_boss_the_analysis_does_not_know_is_an_error():
+    with pytest.raises(KeyError):
+        fights.analyze(LOG, "owl-father")
+
+
 @pytest.fixture(scope="module")
 def fight():
     found = fights.analyze(LOG)

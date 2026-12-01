@@ -176,11 +176,12 @@ def process_next_fight(session: Session, analyzer: LogAnalyzer) -> db.Fight | No
         return None
     fight_id = row.id
     try:
-        found = analyzer.analyze(recordings_dir() / row.storage_path)
+        found = analyzer.analyze(recordings_dir() / row.storage_path, row.boss.slug)
         if not found:
+            # the code dates from when castle Genichiro was the only boss: the log holds no fight of its boss
             row.status, row.reject_code = "rejected", "not_genichiro"
             session.commit()
-            log.info("fight %s rejected: no castle Genichiro fight in the log", fight_id)
+            log.info("fight %s rejected: no %s fight in the log", fight_id, row.boss.slug)
             return row
         if len(found) > 1:
             # the app uploads one fight per log; more means the app and the analysis split the log differently
@@ -250,7 +251,7 @@ def align_next_video(session: Session, aligner: VideoAligner) -> db.Fight | None
         problem = checks.format_problem(info)
         if problem:
             return _video_rejected(session, row, problem)
-        alignment, why = aligner.align(recordings_dir() / row.storage_path, video)
+        alignment, why = aligner.align(recordings_dir() / row.storage_path, video, row.boss.slug)
         if alignment is None:
             return _video_rejected(session, row, why)
         out_dir = companion_service.fight_clips_dir(row)

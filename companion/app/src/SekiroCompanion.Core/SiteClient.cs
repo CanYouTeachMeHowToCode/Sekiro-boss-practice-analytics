@@ -51,7 +51,8 @@ public sealed class SiteClient(ConnectionCode connection, HttpClient? http = nul
     public async Task<UploadResult> UploadAsync(FightLog log, string gameSha256, CancellationToken ct = default)
     {
         string query = $"client_fight_id={log.ClientFightId}&app_version={AppVersion.Current}" +
-                       $"&game_sha256={gameSha256}&started_at={Uri.EscapeDataString(log.StartedAt.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ"))}";
+                       $"&game_sha256={gameSha256}&started_at={Uri.EscapeDataString(log.StartedAt.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ"))}" +
+                       (log.Boss is null ? "" : $"&boss={Uri.EscapeDataString(log.Boss)}");
         try
         {
             await using var file = File.OpenRead(log.Path);

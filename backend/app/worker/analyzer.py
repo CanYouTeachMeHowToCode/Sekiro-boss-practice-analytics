@@ -71,8 +71,8 @@ class LogAnalyzer(Protocol):
 
     version: str
 
-    def analyze(self, log: Path) -> list:
-        """The castle Genichiro fights in the log (gamelog.fights.Fight), in order."""
+    def analyze(self, log: Path, boss: str) -> list:
+        """The fights of the boss (its slug) in the log (gamelog.fights.Fight), in order."""
         ...
 
 
@@ -84,15 +84,15 @@ class GameLogAnalyzer:
         self._fights = fights
         self.version = gamelog.VERSION
 
-    def analyze(self, log: Path) -> list:
-        return self._fights.analyze(log)
+    def analyze(self, log: Path, boss: str) -> list:
+        return self._fights.analyze(log, boss)
 
 
 class VideoAligner(Protocol):
     """Lines up a recording with a fight's log (sekiro_analysis.gamelog.align): (the alignment, None), or (None, why it
     is not this fight)."""
 
-    def align(self, log: Path, video: Path) -> tuple:
+    def align(self, log: Path, video: Path, boss: str) -> tuple:
         ...
 
 
@@ -104,8 +104,8 @@ class GameLogVideoAligner:
 
         self._align, self._fights = align, fights
 
-    def align(self, log: Path, video: Path) -> tuple:
-        found = self._fights.analyze(log)
+    def align(self, log: Path, video: Path, boss: str) -> tuple:
+        found = self._fights.analyze(log, boss)
         if len(found) != 1:
             raise ValueError(f"the log holds {len(found)} fights, not one")
         drops = [self._align.Drop(t, a, b) for t, a, b in found[0].hp_drops]

@@ -4,8 +4,8 @@ namespace SekiroCompanion.Core;
 
 /// <summary>
 /// The app's recording loop, on its own thread: finds the game, checks it is a supported one (GameChecks), and while
-/// castle Genichiro is there writes each frame to the fight's log, 60 times a second, as research/game_state/
-/// sekiro_state.py `fights` does. A finished fight's log goes to the pending folder for the UploadQueue.
+/// a boss the app records (Bosses; castle Genichiro) is there writes each frame to the fight's log, 60 times a second,
+/// as research/game_state/sekiro_state.py `fights` does. A finished fight's log goes to the pending folder for the UploadQueue.
 /// </summary>
 public sealed class Recorder : IDisposable
 {
@@ -116,6 +116,7 @@ public sealed class Recorder : IDisposable
         var leadIn = new Queue<string>();
         FightLogWriter? writer = null;
         List<Tracked> tracked = [];
+        BossFight? fightBoss = null;
         bool unsupportedFight = false;
         double lastList = double.NegativeInfinity;
         long t0 = Stopwatch.GetTimestamp();
@@ -128,9 +129,9 @@ public sealed class Recorder : IDisposable
                 double now = (Stopwatch.GetTimestamp() - t0) / (double)Stopwatch.Frequency;
                 if (now - lastList > 1.0)                    // the character list changes rarely: once a second
                 {
-                    tracked = reader.Genichiros();
-                    bool unsupported = tracked.Any(t => Placements.Unsupported.Contains(t.Entity));
-                    if (unsupported && !unsupportedFight) AppLog.Write("a Genichiro other than castle Genichiro is here: not recorded");
+                    tracked = reader.Watched();
+                    bool unsupported = tracked.Any(t => Bosses.IsUnsupported(t.Entity));
+                    if (unsupported && !unsupportedFight) AppLog.Write("a placement of a boss the app does not record is here: not recorded");
                     unsupportedFight = unsupported;
                     lastList = now;
                 }
@@ -140,10 +141,13 @@ public sealed class Recorder : IDisposable
                 var lockPoint = reader.LockPoint();
                 var bossRows = new List<string>();
                 bool present = false;
-                ulong? c7100 = null;
+                ulong? attempt = null;
+                // the boss of the fight in progress, or the first one whose character is loaded
+                fightBoss = segmenter.InFight && fightBoss is not null ? fightBoss
+                    : tracked.Select(t => Bosses.Of(t.Entity)).FirstOrDefault(b => b is not null);
                 foreach (var t in tracked)
                 {
-                    if (!Placements.Castle.Contains(t.Entity)) continue;
+                    if (fightBoss is null || !fightBoss.Entities.Contains(t.Entity)) continue;
                     var c = reader.Character(t.Chr);
                     if (c is null) continue;
                     byte[]? raw = reader.Raw(t.Chr);
@@ -152,15 +156,16 @@ public sealed class Recorder : IDisposable
                     if (raw is not null)
                     {
                         present = true;
-                        if (t.Entity == Placements.CastlePhases12) c7100 = t.Chr;
+                        if (t.Entity == fightBoss.Attempt) attempt = t.Chr;
                     }
                 }
-                var d = segmenter.Next(now, present, c7100);
+                var d = segmenter.Next(now, present, attempt);
                 if (d.EndBefore) Finish(ref writer);
                 if (d.StartBefore)
                 {
-                    writer = new FightLogWriter(Settings.PendingFolder, DateTimeOffset.UtcNow, exeSha256, leadIn);
-                    AppLog.Write($"fight started: {writer.ClientFightId}");
+                    writer = new FightLogWriter(Settings.PendingFolder, fightBoss!.Slug, DateTimeOffset.UtcNow, exeSha256,
+                                                leadIn);
+                    AppLog.Write($"fight started: {writer.ClientFightId} ({writer.Boss})");
                 }
                 if (d.Write)
                 {
