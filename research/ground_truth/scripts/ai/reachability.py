@@ -7,8 +7,9 @@ Usage:
 
     moves_dir     ai_moves.py output: <ai>_moves.json for the fight's AIs and the related AIs below
     tae_dir       tae_dump.py output: <character>_tae.json
-    coverage.csv  observations/vanilla/<boss>/<recording>/coverage.csv (recorded occurrences per phase); without it
-                  (no recording yet) the recorded_phaseN columns stay empty and the status is reachable / not_reachable
+    coverage.csv  observations/vanilla/<boss>/<recording>/coverage.csv (recorded occurrences per phase; one with a
+                  `character` column, from scripts/log/log_observation.py, is read per character); without it (no
+                  recording yet) the recorded_phaseN columns stay empty and the status is reachable / not_reachable
 
 One row per TAE entry of each fight character (Genichiro: c7100 compared with castle phases 1-2, c7110 with phase 3;
 Owl (Father): c5060 in phases 1-2, the bird c5070 in phase 2).
@@ -40,8 +41,8 @@ Read from the decompiled scripts and applied on top of ai_moves.py:
 Encounters of the other AIs: 710000 also runs the prologue fight (with 200051), 711000 the Way of Tomoe phase of the
 Isshin fight (with 3711500), 710300 / 711300 run Inner Genichiro. Their reachability is not computed here.
 
-Owl (Father) wiring (map m10_00, events in m10_00_00_00; see characters/owl.json), proposed 2026-12-01, not yet
-checked in a recording:
+Owl (Father) wiring (map m10_00, events in m10_00_00_00; see characters/owl.json), proposed 2026-12-01 and checked
+against three logged fights of 2026-12-02 (observations/vanilla/owl_father/2026-12-02-log):
   Owl     entity 1000900, AI 506000, NpcParam 50601010 (has 200004, so Interrupt runs). One character for both phases.
           Phase 2 starts when he gets event message 20: event 11005912 gives him SpEffect 200051, and when he has
           3506022 (his back steps 5201-5203 emit it) he vanishes in smoke (bullet 250600990, no attack) and the bird
@@ -55,9 +56,11 @@ Read from the decompiled scripts and the events, applied on top of ai_moves.py:
           Interrupt on 3506000 (put on Wolf by judge 130): 3006 without 200051, 3007 with it
   507000  Act11 needs number 15 = 1, which the script never sets            -> never chosen
   events  c5060 3035 after the bird leaves with 3507000 (event 11005931); c5060 20001 when he comes back
-          (11005931); c5060 20020 at the start (11005910); c5060 401 / 402 before the start (11005910); c5060 20200
+          (11005931); c5060 20020 at the first opening only (11005910: flag 1255 or 1256, set by that opening, skips
+          it and he loops 402); c5060 401 / 402 before the start (11005910); c5060 20200
           the final deathblow (11005920); c5070 3032 when Owl has 5033, before the bird's command-20 attack (11005936);
-          c5070 20000 / 20001 the bird appearing and leaving (11005912, 11005922, 11005923, 11005931)
+          c5070 20000 / 20001 the bird appearing and leaving (11005912, 11005922, 11005923, 11005931); c5070 3030
+          then 20000 from its logic script on AI command 30 (11005935, 3 s after Owl reappears)
 Related AIs, listed in requested_by_other_ai: 506300 Inner Father, 506001 Great Shinobi Owl, 507300 Inner Father's bird.
 
 Sword Saint Isshin wiring (map m11_02, events in m11_02_00_00; see characters/isshin.json), proposed 2026-12-01, not yet
@@ -154,7 +157,8 @@ elif BOSS == "owl_father":
         ("c5070", 20001): ({"2"}, "11005922 11005923 11005931"),
     }
     # Owl's throws, paired by judge numbers (catch judge N, follow-up Throw Atk N+1): 3040 (judge 800, Act40 after
-    # Wolf's posture breaks) -> 4100 (801); 3041 (judge 810, Parry) -> 4110 (811, 812). Not in a recording yet.
+    # Wolf's posture breaks) -> 4100 (801), not seen yet; 3041 (judge 810, Parry) -> 4110 (811, 812), five times out of
+    # five in the 2026-12-02 log.
     OWL_FOLLOW_UPS = {("c5060", 3040): 4100, ("c5060", 3041): 4110}
     FOLLOW_UPS = {(c, follow): catch for (c, catch), follow in OWL_FOLLOW_UPS.items()}
     RELATED = {"c5060": {"506300": "心中的义父", "506001": "巨型忍者 枭"}, "c5070": {"507300": "心中的义父战的鸟"}}
@@ -208,7 +212,11 @@ def special(ai, fn, anim):
     """The phase rule of one request (SPECIAL; "*" stands for every function of that AI), or None."""
     return SPECIAL.get((ai, fn, anim)) or SPECIAL.get((ai, "*", anim))
 moves = {ai: json.load(open(f"{moves_dir}/{ai}_moves.json", encoding="utf-8")) for ai in LOAD}
-cov = {r["anim"]: r for r in csv.DictReader(open(cov_path, encoding="utf-8"))} if cov_path else None
+cov = {(r.get("character"), r["anim"]): r for r in csv.DictReader(open(cov_path, encoding="utf-8"))} if cov_path else None
+
+
+def recorded_row(char, anim):
+    return cov.get((char, anim)) or cov[(None, anim)]
 
 
 def requests(ai, anim, live):
@@ -247,7 +255,7 @@ for char in dict.fromkeys(c for c, _ in FIGHT.values()):
         attacks = [e for e in evs if e["type"] == 1]
         bullets = [e for e in evs if e["type"] == 2 and not is_marker(e, char)]
         anim = a["id_int"]
-        c = cov[a["id"]] if cov else None
+        c = recorded_row(char, a["id"]) if cov else None
         catch = FOLLOW_UPS.get((char, anim))
         if catch is not None:      # a throw follow-up plays wherever its catch can (no AI function requests it)
             for p in phases:

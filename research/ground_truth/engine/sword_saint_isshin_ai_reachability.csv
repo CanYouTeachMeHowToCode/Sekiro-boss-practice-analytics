@@ -80,8 +80,8 @@ c5400,a000_003105,other,plays a000_003100,,no,,no,,no,,,not_reachable,540000 从
 c5400,a000_004100,throw,,,yes,,no,,no,,3075,reachable,,
 c5400,a000_005200,other,,,no,,no,,no,,,not_reachable,只在从不被选中的函数里: Act30,
 c5400,a000_005201,other,,,yes,,no,,no,540000:Kengeki08,,reachable,,"540300(心中的一心,剑): Kengeki08; 543000(苇名一心(修罗)): Act44, Parry, Kengeki08, Kengeki42"
-c5400,a000_005202,other,,,no,,no,,no,,,not_reachable,540000 从不请求,
-c5400,a000_005203,other,,,no,,no,,no,,,not_reachable,540000 从不请求,
+c5400,a000_005202,other,,,yes,,no,,no,540000:Act22,,reachable,,"540300(心中的一心,剑): Act22; 543000(苇名一心(修罗)): Act22"
+c5400,a000_005203,other,,,yes,,no,,no,540000:Act22,,reachable,,"540300(心中的一心,剑): Act22; 543000(苇名一心(修罗)): Act22"
 c5400,a000_005400,other,,,no,,no,,no,,,not_reachable,540000 从不请求,
 c5400,a000_005401,other,,,no,,no,,no,,,not_reachable,540000 从不请求,
 c5400,a000_005402,other,,,no,,no,,no,,,not_reachable,540000 从不请求,

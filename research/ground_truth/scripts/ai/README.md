@@ -15,11 +15,11 @@ Run every script with `python -I` in the research environment. Paths to the game
 | `engine/genichiro_castle_ai_reachability.csv` | One row per TAE entry of c7100 (compared with castle phases 1–2) and c7110 (castle phase 3). Columns: category (`attack` / `throw` / `bullet` / `other`), recorded occurrences per phase, whether the castle AI can request it in each phase and through which functions, why not when it cannot, which other Genichiro AI requests it, and `throw_after`: for a throw's follow-up, the catch it follows. |
 | `engine/genichiro_castle_ai.md` | Flowcharts of the castle AI: the move-selection ladder, adjustments, the choice after a deflect, interrupt reactions, and the animations each option plays. |
 | `characters/owl.json`, `characters/owl_models.json` | Every Owl (c5060) and bird (c5070) placement and the five Owl-family model IDs, labelled from `characters/owl_labels.json` and `owl_model_roles.json`. Confirmed by the project owner on 2026-12-01. |
-| `engine/owl_father_ai_reachability.csv` | The Owl (Father) fight's version of the castle table: one row per TAE entry of c5060 (phases 1-2) and c5070 (the bird, phase 2), with `fight_` columns; animations an event plays are listed as `event <id>`. No recording yet, so the status is `reachable` / `not_reachable`. |
+| `engine/owl_father_ai_reachability.csv` | The Owl (Father) fight's version of the castle table: one row per TAE entry of c5060 (phases 1-2) and c5070 (the bird, phase 2), with `fight_` columns; animations an event plays are listed as `event <id>`. The recorded counts are the plays in the game-state log of 2026-12-02 (`observations/vanilla/owl_father/2026-12-02-log`, three fights). |
 | `engine/owl_father_attack_windows.csv` | Every attack, throw, projectile and 危 window of c5060 and c5070. |
 | `engine/owl_father_behaviors.csv` | What each judge of those windows does: the behavior, attack and bullet params (physical and posture damage, throw type, SpEffects, child bullets), and the two smoke bullets the events fire. |
 | `engine/sword_saint_isshin_ai_reachability.csv`, `_attack_windows.csv`, `_behaviors.csv`, `_ai.md` | The same for the Sword Saint Isshin fight, Isshin himself only (c5400, phases 2-4; the owner skips the Way of Tomoe phase, 2026-12-01). One character can have several AIs: c5400 runs 540000 in phase 2 (animation set a000) and 540010 in phases 3-4 (set a100, IDs 100000000 + n). The placements and models were confirmed by the owner on 2026-12-01; the AI mechanics are proposals, waiting for a recording. |
-| `engine/owl_father_ai.md` | The Owl (Father) mechanics read from the AI, the events and the params (proposals, to check in a recording), and flowcharts of AI 506000 and the bird's 507000. |
+| `engine/owl_father_ai.md` | The Owl (Father) mechanics read from the AI, the events and the params, checked against the 2026-12-02 log (proposals until the owner confirms them), and flowcharts of AI 506000 and the bird's 507000. |
 | `semantic/genichiro_catalog.csv`, `semantic/genichiro_catalog.md` | Draft move catalog for castle Genichiro (V3.1 M4): one entry per animation chain the castle AI can request, with its AI options, trigger, attack hits, recorded occurrences and first time seen in the 2026-10-09 recording, evidence status, and proposed family, variant and wiki candidate with their basis. The `.md` is the review sheet, in Chinese. Every entry waits for the owner's review. |
 
 `castle_status` values:
@@ -84,11 +84,12 @@ Owl (Father), with `<owl>` outside the repository (the AI scripts are in m10_00_
 python -I research/ground_truth/scripts/engine/bnd_extract.py <game>/script/m10_00_00_00.luabnd.dcx 506000_battle.lua <owl>/506000_battle.lua
 python -I research/ground_truth/scripts/ai/lua50_decompile.py <owl>/506000_battle.lua <owl>/506000_battle.txt
 python -I research/ground_truth/scripts/ai/ai_moves.py <owl>/506000_battle.txt <owl>/506000_moves.json
-    (repeat for 506001, 506300, 507000, 507300)
+    (repeat for 506001, 506300, 507000, 507300; for 507000 and 507300 add the decompiled logic script as a third argument: the bird answers AI command 30 there)
 python -I research/ground_truth/scripts/engine/bnd_extract.py <game>/chr/c5060.anibnd.dcx c5060.tae <owl>/c5060.tae
 python -I research/ground_truth/scripts/engine/tae_dump.py <owl>/c5060.tae <DS Anim Studio>/Res/TAE.Template.SDT.xml <owl>/c5060_tae.json
     (repeat for c5070)
-python -I research/ground_truth/scripts/ai/reachability.py --boss owl_father <owl> <owl> research/ground_truth/engine/owl_father_ai_reachability.csv
+python -I research/ground_truth/scripts/log/log_observation.py owl_father <fights.csv> research/ground_truth/observations/vanilla/owl_father/2026-12-02-log
+python -I research/ground_truth/scripts/ai/reachability.py --boss owl_father <owl> <owl> research/ground_truth/engine/owl_father_ai_reachability.csv research/ground_truth/observations/vanilla/owl_father/2026-12-02-log/coverage.csv
 python -I research/ground_truth/scripts/ai/attack_windows.py <owl> research/ground_truth/engine/owl_father_attack_windows.csv --models c5060,c5070
 python -I research/ground_truth/scripts/ai/behaviors.py research/ground_truth/engine/owl_father_attack_windows.csv research/ground_truth/engine/owl_father_behaviors.csv --npc c5060=50601010,c5070=50700000 --events c5060:990,c5070:100
 python -I research/ground_truth/scripts/ai/ai_flowchart.py <owl>/506000_battle.txt "AI 506000(c5060 义父)"
@@ -109,7 +110,7 @@ The placements and models: see `characters/README.md`.
 | Script | What it does |
 |---|---|
 | `lua50_decompile.py` | Decompiles stripped Lua 5.0 bytecode (FromSoftware AI scripts) into readable pseudo-Lua: registers become r0, r1, …; single-use temporaries are inlined; if / elseif / else are rebuilt where the jumps allow. |
-| `ai_moves.py` | For each function of a battle goal, lists the animation IDs it requests (`AddSubGoal`), and whether Activate / Kengeki_Activate ever weights it or something calls it. Also lists the IDs that appear only as cooldown keys. |
+| `ai_moves.py` | For each function of a battle goal, lists the animation IDs it requests (`AddSubGoal`, also as `5202 + r6`), and whether Activate / Kengeki_Activate ever weights it or something calls it. Also lists the IDs that appear only as cooldown keys. |
 | `reachability.py` | The castle result table, or with `--boss owl_father` the Owl (Father) one. The fight-specific rules it applies on top of `ai_moves.py`, each read from the decompiled scripts and the event scripts, are listed in its docstring. |
 | `behaviors.py` | For each judge of `attack_windows.py`'s table: the BehaviorParam row (from the NpcParam's behavior variation), and the AtkParam_Npc or Bullet row behind it, child bullets followed. Field names come from a param editor's Sekiro layouts on this machine (`scripts/engine/param_layout.py`, `param_layouts_dir` in local.config); the layouts are never committed. |
 | `encounters.py` | Finds every c7100 / c7110 placement (or, with `--models`, another boss's models, labelled from a `--labels` file) and what it is wired to (maps, params, events, text). |
