@@ -1,12 +1,16 @@
 """Which animation IDs can a decompiled battle goal request, and through which functions?
 
-Usage: python -I ai_moves.py <decompiled_battle.txt> <out.json>
+Usage: python -I ai_moves.py <decompiled_battle.txt> <out.json> [<decompiled_logic.txt>]
+
+With the logic script, the animations its functions request (AddTopGoal / AddSubGoal) are listed too, as "Logic.Main"
+and so on: some characters answer an event's AI command there and not in the battle goal (Owl's bird, 3030).
 
 The JSON also lists `cooldown_ids`: animation IDs that only appear as the key of a SetCoolTime call in
 Activate / Kengeki_Activate (a cooldown on that animation, not a request to play it).
 
 Reads the pseudo-Lua written by lua50_decompile.py. For every function it collects the IDs passed as the
-third argument of AddSubGoal (literal numbers, or a register holding numbers assigned in that function).
+third argument of AddSubGoal: literal numbers, a register holding numbers assigned in that function, or a literal plus
+such a register (5202 + r6 with r6 = 0 or 1: the side steps 5202 and 5203).
 Reachability:
   - Activate gives weights to Act functions (table r3[N] = w > 0)  -> those Acts are "selected by Activate";
   - Kengeki_Activate gives weights to Kengeki functions (r5[N] = w > 0) -> "selected after a deflect exchange";
@@ -27,7 +31,8 @@ for block in re.split(r"(?m)^-- function #\d+: ", text)[1:]:
     funcs[name] = block
     order.append(name)
 
-ADD = re.compile(r"AddSubGoal\((GOAL_\w+), ([^,]+), ([^,)]+)")
+ADD = re.compile(r"Add(?:Sub|Top)Goal\((GOAL_\w+), ([^,]+), ([^,)]+)")
+OFFSET_ARG = re.compile(r"(\d+) \+ (r\d+)|(r\d+) \+ (\d+)")
 ASSIGN_NUM = re.compile(r"\b(r\d+) = (\d+)\b\s*$", re.M)
 
 
@@ -44,6 +49,13 @@ def requested(body):
             for v in sorted(regs[arg]):
                 if v >= 1000:
                     out.append((goal, v))
+        else:
+            m = OFFSET_ARG.fullmatch(arg)
+            if m:
+                base, reg = int(m[1] or m[4]), m[2] or m[3]
+                out += [(goal, base + v) for v in sorted(regs.get(reg, ())) if base + v >= 1000]
+            elif arg[:1] not in "Tr" and not arg.lstrip("-").replace(".", "", 1).isdigit():
+                print(f"NOT READ: animation argument {arg!r}", file=sys.stderr)
     return out
 
 
@@ -89,6 +101,12 @@ for name in order:
     if short in ("Activate", "Interrupt", "Kengeki_Activate", "Update", "Terminate", "Initialize"):
         reasons.append("engine entry point")
     result["functions"][short] = {"requests": requested(funcs[name]), "reachable_by": reasons}
+if len(sys.argv) > 3:
+    logic = open(sys.argv[3], encoding="utf-8").read()
+    for block in re.split(r"(?m)^-- function #\d+: ", logic)[1:]:
+        name = block.split("  (", 1)[0].strip()
+        if requested(block):
+            result["functions"][name] = {"requests": requested(block), "reachable_by": ["logic script"]}
 json.dump(result, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
 # readable summary
