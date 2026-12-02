@@ -61,16 +61,15 @@ Read from the decompiled scripts and the events, applied on top of ai_moves.py:
 Related AIs, listed in requested_by_other_ai: 506300 Inner Father, 506001 Great Shinobi Owl, 507300 Inner Father's bird.
 
 Sword Saint Isshin wiring (map m11_02, events in m11_02_00_00; see characters/isshin.json), proposed 2026-12-01, not yet
-checked in a recording. One character can be driven by several AIs (FIGHT), each playing its own animation set (OFFSET):
-  phase 1     c7110 (1120830), AI 711000, NpcParam 71101000 with 3711500: castle phase 3's AI, with its 3711500
-              branches taken: Act17-19 and Kengeki32/33/45-47 are zeroed, Act09 ends with 3086 instead of 3067, Act13
-              does not follow with 3039
+checked in a recording. Only Isshin himself is analysed (owner, 2026-12-01): the story fight's first phase, the Way of
+Tomoe Genichiro (c7110, 1120830), is skipped, and the Reflection of Strength rematch (m11_02_54_00) starts with Isshin.
+One character can be driven by several AIs (FIGHT), each playing its own animation set (OFFSET):
   phase 2     c5400 (1120860), AI 540000, set a000. After the first deathblow (remaining deathblows <= 2) it chooses only
               Act40 / Kengeki40 (3015), which therefore counts in phase 3
   phases 3-4  c5400, AI 540010 (event 11125872 sets think param 54000100), set a100 (IDs 100000000 + n): three of its
               requests exist only in a100. 3055 / 3056 replace 3022 / 3009 once remaining deathblows <= 1 and timer 11
               has run out; Act45 (3090) needs remaining deathblows <= 1: phase 4 only
-Related AIs: 711300 Inner Genichiro (c7110); 540300 / 540310 Inner Isshin, 543000 Isshin Ashina (c5400).
+Related AIs: 540300 / 540310 Inner Isshin, 543000 Isshin Ashina.
 """
 import csv
 import json
@@ -167,23 +166,17 @@ elif BOSS == "owl_father":
         return [f"{o}({label}): " + ", ".join(requests(o, anim, True))
                 for o, label in RELATED[char].items() if requests(o, anim, True)]
 else:
-    FIGHT = {"711000": ("c7110", ("1",)), "540000": ("c5400", ("2",)), "540010": ("c5400", ("3", "4"))}
+    FIGHT = {"540000": ("c5400", ("2",)), "540010": ("c5400", ("3", "4"))}
     # 540010 plays the a100 set: three of its requests (3055, 3056, 3066) exist only there, and every one is there
     OFFSET = {"540010": 100_000_000, "540310": 100_000_000}
-    PHASES, PREFIX = ("1", "2", "3", "4"), "fight"
-    WITH_3711500 = "Boss 带 3711500 时权重被清零"
+    PHASES, PREFIX = ("2", "3", "4"), "fight"           # the site's numbering: phase 1 is the skipped Tomoe phase
     EXCLUDE_FUNCS = {
-        "711000": {f: WITH_3711500 for f in ("Act17", "Act18", "Act19", "Kengeki32", "Kengeki33", "Kengeki45",
-                                              "Kengeki46", "Kengeki47")},
         "540000": {"Kengeki20": "Boss 带 200050 时权重被清零"},
         "540010": {},
     }
     AFTER_FIRST = "剩余忍杀数 ≤ 2:第一次忍杀之后、事件换 AI(54000100)之前"
     LIGHTNING = "剩余忍杀数 ≤ 1(第 4 阶段)且计时器 11 已结束"
     SPECIAL = {
-        ("711000", "Act09", 3067): (set(), "带 3711500 时这一步换成 3086"),
-        ("711000", "Act13", 3039): (set(), "带 3711500 时不接"),
-        ("711000", "Interrupt", 3016): (set(), "随机数条件永远不成立"),
         ("540000", "Act40", 3015): ({"3"}, AFTER_FIRST),
         ("540000", "Kengeki40", 3015): ({"3"}, AFTER_FIRST),
         ("540010", "*", 3055): ({"4"}, LIGHTNING),
@@ -191,16 +184,12 @@ else:
         ("540010", "Act45", 3090): ({"4"}, "剩余忍杀数 ≤ 1(第 4 阶段)"),
     }
     FORCED = {("c5400", 20200): ({"4"}, "11125874")}
-    # Tomoe's grab is castle phase 3's (owner-confirmed 2026-11-27); Isshin's 4100 shares judge 230 with the attack of
-    # 3075, which his phase-2 AI requests: paired by that, to confirm in a recording
-    FOLLOW_UPS = {("c7110", 4110): 3009, ("c5400", 4100): 3075}
-    RELATED = {"c7110": {"711300": "心中的弦一郎"},
-               "c5400": {"540300": "心中的一心,剑", "540310": "心中的一心,枪", "543000": "苇名一心(修罗)"}}
+    # Isshin's 4100 shares judge 230 with the attack of 3075, which his phase-2 AI requests: paired by that, to confirm
+    # in a recording
+    FOLLOW_UPS = {("c5400", 4100): 3075}
+    RELATED = {"c5400": {"540300": "心中的一心,剑", "540310": "心中的一心,枪", "543000": "苇名一心(修罗)"}}
 
     def is_marker(e, char):
-        if char == "c7110":         # castle Genichiro's rule for his model
-            return e["type"] == 2 and 980 <= e["params"].get("BehaviorJudgeID", 0) <= 989 and \
-                e["params"].get("DummyPolyID") == 6
         return e["type"] == 2 and 980 <= e["params"].get("BehaviorJudgeID", 0) <= 989
 
     def other_requests(ais, char, anim):
