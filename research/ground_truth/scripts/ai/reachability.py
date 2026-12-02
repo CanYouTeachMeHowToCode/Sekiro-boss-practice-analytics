@@ -3,6 +3,7 @@
 Usage:
     python -I reachability.py <moves_dir> <tae_dir> <coverage.csv> <out.csv>                      castle Genichiro
     python -I reachability.py --boss owl_father <moves_dir> <tae_dir> <out.csv> [<coverage.csv>]  Owl (Father)
+    python -I reachability.py --boss sword_saint_isshin <moves_dir> <tae_dir> <out.csv>          Sword Saint Isshin
 
     moves_dir     ai_moves.py output: <ai>_moves.json for the fight's AIs and the related AIs below
     tae_dir       tae_dump.py output: <character>_tae.json
@@ -58,6 +59,17 @@ Read from the decompiled scripts and the events, applied on top of ai_moves.py:
           the final deathblow (11005920); c5070 3032 when Owl has 5033, before the bird's command-20 attack (11005936);
           c5070 20000 / 20001 the bird appearing and leaving (11005912, 11005922, 11005923, 11005931)
 Related AIs, listed in requested_by_other_ai: 506300 Inner Father, 506001 Great Shinobi Owl, 507300 Inner Father's bird.
+
+Sword Saint Isshin wiring (map m11_02, events in m11_02_00_00; see characters/isshin.json), proposed 2026-12-01, not yet
+checked in a recording. Only Isshin himself is analysed (owner, 2026-12-01): the story fight's first phase, the Way of
+Tomoe Genichiro (c7110, 1120830), is skipped, and the Reflection of Strength rematch (m11_02_54_00) starts with Isshin.
+One character can be driven by several AIs (FIGHT), each playing its own animation set (OFFSET):
+  phase 2     c5400 (1120860), AI 540000, set a000. After the first deathblow (remaining deathblows <= 2) it chooses only
+              Act40 / Kengeki40 (3015), which therefore counts in phase 3
+  phases 3-4  c5400, AI 540010 (event 11125872 sets think param 54000100), set a100 (IDs 100000000 + n): three of its
+              requests exist only in a100. 3055 / 3056 replace 3022 / 3009 once remaining deathblows <= 1 and timer 11
+              has run out; Act45 (3090) needs remaining deathblows <= 1: phase 4 only
+Related AIs: 540300 / 540310 Inner Isshin, 543000 Isshin Ashina.
 """
 import csv
 import json
@@ -74,7 +86,7 @@ if args[:1] == ["--boss"]:
     BOSS, args = args[1], args[2:]
 if BOSS == "genichiro":
     moves_dir, tae_dir, cov_path, out_path = args
-elif BOSS == "owl_father":
+elif BOSS in ("owl_father", "sword_saint_isshin"):
     moves_dir, tae_dir, out_path = args[:3]
     cov_path = args[3] if len(args) > 3 else None
 else:
@@ -103,10 +115,13 @@ if BOSS == "genichiro":
     GATED_FUNCS_3711500 = {("711000", f) for f in ("Act40", "Act41", "Kengeki22")}
     GATED_REQUESTS_3711500 = {k for k, (ph, why) in SPECIAL.items() if "3711500" in why or "5031" in why}
 
-    def is_marker(e):
+    OFFSET = {}
+
+    def is_marker(e, char):
         return e["type"] == 2 and 980 <= e["params"].get("BehaviorJudgeID", 0) <= 989 and e["params"].get("DummyPolyID") == 6
 
-    def other_requests(ai, char, anim):
+    def other_requests(ais, char, anim):
+        (ai,) = ais
         other = []
         if any((ai, fn) in GATED_FUNCS_3711500 or (ai, fn, anim) in GATED_REQUESTS_3711500 for fn in requests(ai, anim, True)):
             other.append(f"{ai} 带 3711500(剑圣战巴流)")
@@ -117,8 +132,9 @@ if BOSS == "genichiro":
             if o not in (ai, INNER[char]) and requests(o, anim, True):
                 other.append(f"{o}(另一个角色的 AI)")
         return other
-else:
+elif BOSS == "owl_father":
     FIGHT = {"506000": ("c5060", ("1", "2")), "507000": ("c5070", ("2",))}
+    OFFSET = {}
     PHASES, PREFIX = ("1", "2"), "fight"
     PHASE2 = "只在 Boss 带 200051 时(第 2 阶段,事件 11005912 加上)"
     EXCLUDE_FUNCS = {"506000": {}, "507000": {"Act11": "需要 number 15 = 1,脚本里从不设置"}}
@@ -143,15 +159,54 @@ else:
     FOLLOW_UPS = {(c, follow): catch for (c, catch), follow in OWL_FOLLOW_UPS.items()}
     RELATED = {"c5060": {"506300": "心中的义父", "506001": "巨型忍者 枭"}, "c5070": {"507300": "心中的义父战的鸟"}}
 
-    def is_marker(e):
+    def is_marker(e, char):
         return e["type"] == 2 and 980 <= e["params"].get("BehaviorJudgeID", 0) <= 989
 
-    def other_requests(ai, char, anim):
+    def other_requests(ais, char, anim):
         return [f"{o}({label}): " + ", ".join(requests(o, anim, True))
                 for o, label in RELATED[char].items() if requests(o, anim, True)]
+else:
+    FIGHT = {"540000": ("c5400", ("2",)), "540010": ("c5400", ("3", "4"))}
+    # 540010 plays the a100 set: three of its requests (3055, 3056, 3066) exist only there, and every one is there
+    OFFSET = {"540010": 100_000_000, "540310": 100_000_000}
+    PHASES, PREFIX = ("2", "3", "4"), "fight"           # the site's numbering: phase 1 is the skipped Tomoe phase
+    EXCLUDE_FUNCS = {
+        "540000": {"Kengeki20": "Boss 带 200050 时权重被清零"},
+        "540010": {},
+    }
+    AFTER_FIRST = "剩余忍杀数 ≤ 2:第一次忍杀之后、事件换 AI(54000100)之前"
+    LIGHTNING = "剩余忍杀数 ≤ 1(第 4 阶段)且计时器 11 已结束"
+    SPECIAL = {
+        ("540000", "Act40", 3015): ({"3"}, AFTER_FIRST),
+        ("540000", "Kengeki40", 3015): ({"3"}, AFTER_FIRST),
+        ("540010", "*", 3055): ({"4"}, LIGHTNING),
+        ("540010", "*", 3056): ({"4"}, LIGHTNING),
+        ("540010", "Act45", 3090): ({"4"}, "剩余忍杀数 ≤ 1(第 4 阶段)"),
+    }
+    FORCED = {("c5400", 20200): ({"4"}, "11125874")}
+    # Isshin's 4100 shares judge 230 with the attack of 3075, which his phase-2 AI requests: paired by that, to confirm
+    # in a recording
+    FOLLOW_UPS = {("c5400", 4100): 3075}
+    RELATED = {"c5400": {"540300": "心中的一心,剑", "540310": "心中的一心,枪", "543000": "苇名一心(修罗)"}}
+
+    def is_marker(e, char):
+        return e["type"] == 2 and 980 <= e["params"].get("BehaviorJudgeID", 0) <= 989
+
+    def other_requests(ais, char, anim):
+        out = []
+        for o, label in RELATED[char].items():
+            base = anim - OFFSET.get(o, 0)
+            if 0 <= base < 100_000_000 and requests(o, base, True):
+                out.append(f"{o}({label}): " + ", ".join(requests(o, base, True)))
+        return out
 
 LOAD = list(FIGHT) + ([a for a in RELATED if a not in FIGHT] if BOSS == "genichiro" else
                       [a for r in RELATED.values() for a in r])
+
+
+def special(ai, fn, anim):
+    """The phase rule of one request (SPECIAL; "*" stands for every function of that AI), or None."""
+    return SPECIAL.get((ai, fn, anim)) or SPECIAL.get((ai, "*", anim))
 moves = {ai: json.load(open(f"{moves_dir}/{ai}_moves.json", encoding="utf-8")) for ai in LOAD}
 cov = {r["anim"]: r for r in csv.DictReader(open(cov_path, encoding="utf-8"))} if cov_path else None
 
@@ -163,17 +218,23 @@ def requests(ai, anim, live):
 
 
 rows = []
-for ai, (char, phases) in FIGHT.items():
+for char in dict.fromkeys(c for c, _ in FIGHT.values()):
+    drivers = [(ai, phases, OFFSET.get(ai, 0)) for ai, (c, phases) in FIGHT.items() if c == char]
+    phases = tuple(p for p in PHASES if any(p in ph for _, ph, _ in drivers) or
+                   any(p in special_phases for (a, _, _), (special_phases, _) in SPECIAL.items()
+                       if a in [d[0] for d in drivers]))
     tae = json.load(open(f"{tae_dir}/{char}_tae.json", encoding="utf-8"))["animations"]
     by = {a["id"]: a for a in tae}
     reach = defaultdict(lambda: defaultdict(list))
-    for fn, info in moves[ai]["functions"].items():
-        if not info["reachable_by"] or fn in EXCLUDE_FUNCS[ai]:
-            continue
-        for _, anim in info["requests"]:
-            for ph in SPECIAL.get((ai, fn, anim), (set(phases), ""))[0]:
-                if fn not in reach[anim][ph]:
-                    reach[anim][ph].append(fn)
+    for ai, ai_phases, offset in drivers:
+        for fn, info in moves[ai]["functions"].items():
+            if not info["reachable_by"] or fn in EXCLUDE_FUNCS[ai]:
+                continue
+            for _, anim in info["requests"]:
+                rule = special(ai, fn, anim)
+                for ph in (rule[0] if rule else set(ai_phases)):
+                    if f"{ai}:{fn}" not in reach[anim + offset][ph]:
+                        reach[anim + offset][ph].append(f"{ai}:{fn}")
     for (c, anim), (phs, event) in FORCED.items():
         if c == char:
             for ph in phs:
@@ -184,7 +245,7 @@ for ai, (char, phases) in FIGHT.items():
             src = by[src["imports_from"]]
         evs = src["events"]
         attacks = [e for e in evs if e["type"] == 1]
-        bullets = [e for e in evs if e["type"] == 2 and not is_marker(e)]
+        bullets = [e for e in evs if e["type"] == 2 and not is_marker(e, char)]
         anim = a["id_int"]
         c = cov[a["id"]] if cov else None
         catch = FOLLOW_UPS.get((char, anim))
@@ -200,9 +261,8 @@ for ai, (char, phases) in FIGHT.items():
         for p in PHASES:
             row[f"recorded_phase{p}"] = c[f"occ_phase{p}"] if p in phases and c else ""
             row[f"{PREFIX}_ai_phase{p}"] = ("yes" if reach[anim][p] else "no") if p in phases else ""
-        row[f"{PREFIX}_ai_paths"] = "; ".join(fn if fn.startswith("event ") else f"{ai}:{fn}"
-                                              for fn in sorted({f for p in phases for f in reach[anim][p]})
-                                              if not fn.startswith(CONDITION))
+        row[f"{PREFIX}_ai_paths"] = "; ".join(x for x in sorted({f for p in phases for f in reach[anim][p]})
+                                              if not x.startswith(CONDITION))
         row["throw_after"] = f"{catch:04d}" if catch is not None else ""
         recorded = any(int(c[f"occ_phase{p}"]) for p in phases) if c else False
         reachable = any(reach[anim][p] for p in phases)
@@ -213,18 +273,24 @@ for ai, (char, phases) in FIGHT.items():
             row[f"{PREFIX}_status"] = "reachable" if reachable else "not_reachable"
         why = []
         if not reachable:
-            gated = [fn for fn in requests(ai, anim, True) if fn in EXCLUDE_FUNCS[ai] or (ai, fn, anim) in SPECIAL]
-            for fn in gated:
-                why.append(f"{fn}: {EXCLUDE_FUNCS[ai].get(fn) or SPECIAL[(ai, fn, anim)][1]}")
-            dead = requests(ai, anim, False)
-            if dead:
-                why.append("只在从不被选中的函数里: " + ", ".join(dead))
-            if anim in moves[ai]["cooldown_ids"] and not gated and not dead:
-                why.append("只作为冷却编号出现")
-            if not why:
-                why.append(f"{ai} 从不请求")
+            own = [(ai, anim - offset) for ai, _, offset in drivers if 0 <= anim - offset < 100_000_000]
+            for ai, base in own:
+                part = []
+                gated = [fn for fn in requests(ai, base, True) if fn in EXCLUDE_FUNCS[ai] or special(ai, fn, base)]
+                for fn in gated:
+                    part.append(f"{fn}: {EXCLUDE_FUNCS[ai].get(fn) or special(ai, fn, base)[1]}")
+                dead = requests(ai, base, False)
+                if dead:
+                    part.append("只在从不被选中的函数里: " + ", ".join(dead))
+                if base in moves[ai]["cooldown_ids"] and not gated and not dead:
+                    part.append("只作为冷却编号出现")
+                if not part:
+                    part.append(f"{ai} 从不请求")
+                why += [f"{ai} " + x for x in part] if len(own) > 1 else part
+            if not own:
+                why.append("这一组动画没有 AI 用")
         row[f"{PREFIX}_not_reachable_reason"] = "; ".join(why)
-        row["requested_by_other_ai"] = "; ".join(other_requests(ai, char, anim))
+        row["requested_by_other_ai"] = "; ".join(other_requests([d[0] for d in drivers], char, anim))
         rows.append(row)
 
 with open(out_path, "w", newline="", encoding="utf-8") as fh:
