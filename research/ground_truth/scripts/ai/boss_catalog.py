@@ -1,4 +1,4 @@
-"""Draft a boss's move catalog from its AI chains, TAE, params and game-state logs (the bosses after castle Genichiro).
+"""List a boss's AI move chains from its battle AI, TAE, params and game-state logs (the bosses after castle Genichiro).
 
 Usage: python -I boss_catalog.py <boss> <decompiled_ai_dir> <out.csv> <out.md>
     boss                 owl_father (its names, triggers and candidates are in catalog_data/<boss>.py)
@@ -10,9 +10,10 @@ occurrences.csv of the observations named in catalog_data.
 An AI option (ActNN, KengekiNN, a request inside Interrupt or Parry) usually requests one complete move chain. Options
 with the same chain become one entry. An entry is a move candidate when its chain has an attack, throw or projectile
 animation; the rest (guards, steps, the bird's flight) are listed as not moves. The throw follow-ups the game plays are
-part of their catch's chain. Families, wiki candidates and triggers are proposals with their basis; the project owner
-confirms every entry in the 审核 and 理由 columns of the .md, which are read back and kept when the catalog is
-regenerated (matched by options, not by entry number).
+part of their catch's chain. Wiki candidates and triggers are proposals with their basis.
+
+The catalog is evidence, not a list to review: the owner reviews what each action counts for (boss_actions.py, owner
+2026-12-02).
 
 `steps_seen` is what the log shows: of the plays of an animation, how many were followed directly by the chain's next one
 (the next animation began within GAP of its end; reactions, guards and locomotion in between break the step). The
@@ -199,9 +200,8 @@ for (char, chain), e in entries.items():
             if (a, b) not in pairs and a != b:
                 pairs.append((a, b))
     pick = lambda table, default: next((table[k] for k in keys if k in table), default)      # noqa: E731
-    fam, wiki = pick(D.FAMILY, ("", "", "")), pick(D.WIKI, ("", ""))
+    wiki = pick(D.WIKI, ("", ""))
     notes = [D.NOTES[k] for k in keys if k in D.NOTES]
-    ask = [D.ASK[k] for k in keys if k in D.ASK]
     trig = [D.TRIGGERS[k] for k in keys if k in D.TRIGGERS] or ([D.BIRD] if char == "c5070" else [])
     rows.append({
         "character": char, "phases": "、".join(phases), "kind": "move" if combat else "not_move",
@@ -215,9 +215,7 @@ for (char, chain), e in entries.items():
         "recorded": " ".join(f"{a}:" + "/".join(str(rec[a][p]) for p in D.PHASES) for a in anims),
         "steps_seen": " ".join(f"{a}→{b}:{steps[(char, a, b)]}/{total[(char, a)]}" for a, b in pairs),
         "evidence": evidence,
-        "family_proposed": fam[0], "variant_proposed": fam[1], "family_basis": fam[2] and f"动画 {fam[2]}",
-        "wiki_candidate": wiki[0], "wiki_basis": wiki[1], "owner_labels": "",
-        "notes": "；".join(notes), "ask_owner": "；".join(ask),
+        "wiki_candidate": wiki[0], "wiki_basis": wiki[1], "notes": "；".join(notes),
     })
 
 rows.sort(key=lambda r: (r["character"], r["kind"], min(e for e in (
@@ -236,99 +234,52 @@ for r in rows:
         x for a in (r["attack_anims"] + " " + r["throw_anims"] + " " + r["bullet_anims"]).split()
         for x in shared[(r["character"], a)] if x != r["entry"]}))
 
-# ---------------------------------------------------------------- the owner's review, kept on regeneration
-HEAD = "| 条目 | 审核 | 理由 |"
-STATUS = (("通过", "✅"), ("不通过", "❌"), ("待审核", "☐"))
-
-
-def status(mark):
-    return "不通过" if "❌" in mark else "通过" if "✅" in mark else "待审核"
-
-
-def previous():
-    if not (Path(OUT_CSV).exists() and Path(OUT_MD).exists()):
-        return {}
-    key = {r["entry"]: (r["character"], r["ai_options"]) for r in csv.DictReader(open(OUT_CSV, encoding="utf-8"))}
-    out = {}
-    for line in open(OUT_MD, encoding="utf-8").read().splitlines():
-        m = re.match(r"^\| (\w(?:-N)?-\d+) \|([^|]*)\|([^|]*)\|", line)
-        if m and m[1] in key:
-            reason = m[3].strip()
-            out[key[m[1]]] = (m[2].strip() or "☐", "" if reason in ("", "—") else reason)
-    return out
-
-
-kept = previous()
-for r in rows:
-    r["review_mark"], r["owner_reason"] = kept.get((r["character"], r["ai_options"]), ("☐", ""))
-    r["owner_review"] = status(r["review_mark"])
-
 FIELDS = ["entry", "character", "phases", "kind", "ai_options", "chain", "trigger", "damage", "attack_anims", "throw_anims",
-          "bullet_anims", "other_anims", "recorded", "steps_seen", "evidence", "family_proposed", "variant_proposed",
-          "family_basis", "wiki_candidate", "wiki_basis", "owner_labels", "shares_animations_with", "notes", "ask_owner",
-          "owner_review", "owner_reason"]
+          "bullet_anims", "other_anims", "recorded", "steps_seen", "evidence", "wiki_candidate",
+          "wiki_basis", "shares_animations_with", "notes"]
 with open(OUT_CSV, "w", newline="", encoding="utf-8") as fh:
     w = csv.DictWriter(fh, fieldnames=FIELDS)
     w.writeheader()
     w.writerows({k: r[k] for k in FIELDS} for r in rows)
 
-# ---------------------------------------------------------------- the review sheet
+# ---------------------------------------------------------------- the readable sheet
 moves = [r for r in rows if r["kind"] == "move"]
 chars = list(D.CHARACTERS)
 
 
-def cell(x):
-    return (str(x) or "—").replace("|", "｜")
+def table(heads, lines):
+    return ["| " + " | ".join(heads) + " |", "|---" * len(heads) + "|"] + [
+        "| " + " | ".join((str(x) or "—").replace("|", "｜") for x in ln) + " |" for ln in lines]
 
 
 def count(**want):
     return [sum(all(r[k] == v for k, v in want.items()) and r["character"] == c for r in rows) for c in chars]
 
 
-def line(label, numbers):
-    return f"| {label} | " + " | ".join(map(str, numbers)) + " |"
-
-
-md = [f"# {D.TITLE}招式目录(草稿,待你审核)", "",
+md = [f"# {D.TITLE}的 AI 连段(证据,不用审)", "",
       f"由 `scripts/ai/boss_catalog.py` 生成,数据在 `{Path(OUT_CSV).name}`。依据是反编译的战斗 AI、TAE、参数,和读内存的日志 "
-      + "、".join(f"`{o}`" for o in D.OBSERVATIONS) + "。没有画面,画面请在 DS Anim Studio 里看(别保存游戏文件)。", "",
-      "- 一行是 AI 能请求的一整串动画,通常就是玩家眼中的一招。同一个动画可能出现在几行里,见“共用动画”。",
+      + "、".join(f"`{o}`" for o in D.OBSERVATIONS) + "(没有画面)。", "",
+      f"招式怎么归类在 `{D.SLUG}_actions.md`:被哪个动作打中就算哪一招(你定,2026-12-02)。这里只说明每个动作会在哪些连段里、什么时候出。", "",
+      "- 一行是 AI 能请求的一整串动画。同一个动画可能出现在几行里,见“共用动画”。",
       "- “伤害”是每个动画里判定的数值:`物` 物理、`躯` 躯干;编号后的“危”是动画里有危字。",
-      "- “录到”是三场日志里的次数,写成 第 1 阶段/第 2 阶段。",
-      "- “每一步”是动画链里前一个动画之后,紧接着出下一个的次数 / 前一个动画一共出的次数(分母包括别的选项请求的);中间被你打断、弹刀的不算。",
-      "- 招式族、wiki 候选和触发条件都是**建议**,依据写在后面。没有一条是你确认过的。",
-      "- “想问你”是文件里看不出来、要你看画面才能定的。", "",
-      "## 怎么审核", "",
-      f"用鼠标审核:在终端运行 `python -I research/ground_truth/scripts/ai/catalog_review.py 8765 {BOSS}`,"
-      "然后在 VS Code 里 Ctrl+Shift+P → Simple Browser: Show,打开 http://127.0.0.1:8765。点击会直接写进这个文件。", "",
-      "也可以直接改这个文件:把“审核”栏的 ☐ 改成 ✅ 或 ❌,❌ 时在“理由”栏写原因(不要用竖线)。部分同意也标 ❌,把哪里不对写在理由里。", "",
-      "## 统计", "",
-      line("", [D.CHARACTERS[c][1] for c in chars]), "|---|" + "---|" * len(chars)]
-for ev in ("日志里见过", "部分见过", "仅静态证据"):
-    md.append(line(ev, count(kind="move", evidence=ev)))
-md += [line("招式候选合计", count(kind="move")), line("不算招式", count(kind="not_move"))]
-for st, mark in STATUS:
-    md.append(line(f"审核 {mark} {st}", count(owner_review=st)))
-md.append("")
-
-COLS = "| 阶段 | 动画链 | 触发 | 伤害 | 录到 | 每一步 | 证据 | 建议的招式族 | wiki 候选 | 共用动画 | 说明 | 想问你 |"
+      "- “录到”是日志里的次数,写成 第 1 阶段/第 2 阶段。",
+      "- “每一步”是连段里前一个动画之后,紧接着出下一个的次数 / 前一个动画一共出的次数(分母包括别的选项请求的);中间被你打断、弹刀的不算。",
+      "- 触发条件和 wiki 候选都是建议,依据写在后面。", "", "## 统计", ""]
+md += table([""] + [D.CHARACTERS[c][1] for c in chars],
+            [[ev] + count(kind="move", evidence=ev) for ev in ("日志里见过", "部分见过", "仅静态证据")]
+            + [["能打中你的连段合计"] + count(kind="move"), ["没有伤害的选项"] + count(kind="not_move")])
 for char in chars:
-    md += [f"## 招式候选:{D.CHARACTERS[char][1]}", "", HEAD + COLS[1:], "|---" * 15 + "|"]
-    for r in (x for x in moves if x["character"] == char):
-        fam = " / ".join(x for x in (r["family_proposed"], r["variant_proposed"]) if x)
-        wiki = r["wiki_candidate"] + (f"(依据:{r['wiki_basis']})" if r["wiki_basis"] else "")
-        md.append("| " + " | ".join([r["entry"], r["review_mark"], r["owner_reason"]] + [cell(x) for x in (
-            r["phases"], r["chain"], r["trigger"], r["damage"], r["recorded"], r["steps_seen"], r["evidence"], fam, wiki,
-            r["shares_animations_with"], r["notes"], r["ask_owner"])]) + " |")
-    md.append("")
-md += ["## 不算招式(建议)", "", "这些选项请求的动画没有攻击判定、投技或飞行物。全集里其余的编号(受击、忍杀、移动等)在完整性审查里分类。", "",
-       HEAD + " 阶段 | AI 选项 | 动画 | 录到 | 触发 |", "|---|---|---|---|---|---|---|---|"]
-for r in rows:
-    if r["kind"] == "not_move":
-        md.append("| " + " | ".join([r["entry"], r["review_mark"], r["owner_reason"]] + [cell(x) for x in (
-            r["phases"], r["ai_options"], r["other_anims"], r["recorded"], r["trigger"])]) + " |")
-md.append("")
-open(OUT_MD, "w", encoding="utf-8", newline="\n").write("\n".join(md))
+    md += ["", f"## 能打中你的连段:{D.CHARACTERS[char][1]}", ""]
+    md += table(["条目", "阶段", "动画链", "触发", "伤害", "录到", "每一步", "证据", "wiki 候选", "共用动画", "说明"],
+                [[r["entry"], r["phases"], r["chain"], r["trigger"], r["damage"], r["recorded"], r["steps_seen"], r["evidence"],
+                  r["wiki_candidate"] + (f"(依据:{r['wiki_basis']})" if r["wiki_basis"] else ""),
+                  r["shares_animations_with"], r["notes"]] for r in moves if r["character"] == char])
+md += ["", "## 没有伤害的选项", "",
+       "这些选项请求的动画没有攻击判定、投技或飞行物。全集里其余的编号(受击、忍杀、移动等)在完整性审查里分类。", ""]
+md += table(["条目", "阶段", "AI 选项", "动画", "录到", "触发"],
+            [[r["entry"], r["phases"], r["ai_options"], r["other_anims"], r["recorded"], r["trigger"]]
+             for r in rows if r["kind"] == "not_move"])
+open(OUT_MD, "w", encoding="utf-8", newline="\n").write("\n".join(md) + "\n")
 
 sys.stdout.reconfigure(encoding="utf-8")
 print(len(rows), "entries:", len(moves), "move candidates,", len(rows) - len(moves), "not moves")

@@ -1,5 +1,5 @@
-"""Owl (Father): what boss_catalog.py cannot read from the files by itself. Everything here is a proposal with its
-evidence; the project owner approves every entry. Sources: the decompiled AI 506000 / 507000, the events of
+"""Owl (Father): what boss_catalog.py and boss_actions.py cannot read from the files by themselves. Everything here is a
+proposal with its evidence, except what is marked as decided by the project owner. Sources: the decompiled AI 506000 / 507000, the events of
 m10_00_00_00, the TAE and params (engine/owl_father_*.csv), the game-state log of 2026-12-02, and the two wikis as mapped
 in semantic/wiki_mapping/owl-father.json. Clash types: 200200 / 200201 you deflect him; 200210 / 200211 he deflects you
 hard (3101); 200215 / 200216 he deflects you lightly (3100). Read from which options follow 3100 and 3101 in the log."""
@@ -123,37 +123,79 @@ WIKI = {
     ("506000", "Kengeki03"): ("firecrackers", "3064 放 5 枚爆竹(判定 190–194),和 3010 同一组"),
     ("506000", "Kengeki04"): ("five-slash-firecracker-combo(后半)", "3068 的判定和 3013 相同,之后接 3017 爆竹斩"),
 }
-FAMILY = {
-    ("506000", "Act04"): ("后空翻", "", "3005 → 3006 / 3007"),
-    ("506000", "Act40"): ("踩踏", "", "3040 → 4100"),
-    ("506000", PARRY): ("识破反击", "", "3041 → 4110"),
-    ("506000", "Act37"): ("枭之瞬移", "近距离", "3036"), ("506000", "Act39"): ("枭之瞬移", "远距离", "3038"),
-    ("event", "c5060 3035"): ("枭之瞬移", "鸟先俯冲", "3035"),
-    ("506000", "Kengeki08"): ("枭之瞬移", "被弹开后的下段", "3090"), ("506000", "Kengeki09"): ("枭之瞬移", "被弹开后的下劈", "3091"),
-    ("506000", "Act17"): ("秘传·巨型忍者落杀", "爆竹或突进后", "3033"),
-    ("506000", "Act20"): ("火枭接落杀", "", "3042 / 3043 → 鸟 3004 → 3033"),
-    ("506000", "Interrupt:3034"): ("秘传·巨型忍者落杀", "命中后的两记大斩", "3034"),
-    ("506000", "Interrupt:3028"): ("大幅度下劈", "改成横斩", "3028"), ("506000", "Interrupt:3029"): ("大幅度下劈", "改成横斩,远", "3029"),
-    ("506000", "Kengeki11"): ("大幅度下劈", "", "3026"),
-}
 NOTES = {
     ("506000", "Act03"): "3023、3021 是突进步,不伤人;3024 带 400200(跳踩伤害 ×8)",
     ("506000", "Act20"): "3042、3043 带 5033,约 1.4 秒后鸟的 3004(危,判定 130,物理 128)出现;日志里 7 次,没有一次打中你",
     ("506000", PARRY): "日志里 5 次全都打中:先掉 163 血,再受第二段,5 次你都死了。狼的攻击带 109970 时共 43 次,其中 5 次他出 3041,都在 0.05 秒内;另 38 次他没反应",
     ("506000", "Act40"): "日志里只出过 1 次,没踩中,4100 还没见到",
-    ("506000", "Act01"): "3001 之后 80% 先接 3023 突进,20% 直接接 3024",
+    ("506000", "Act01"): "两处随机是同一个数:30% 走 3001 → 3013 → 3017,50% 走 3001 → 3023,20% 走 3001 → 3024;每一段都要你还在距离内。日志里 3000 → 3001 之后:3013 4 次、3023 16 次、3024 6 次、2 次没接下去;这 16 次 3023 之后没有一次接 3024",
     ("507000", "Act20"): "鸟唯一会用、能伤到狼的动画;和义父的 3042 / 3043 是同一招",
 }
-# Each of these needs the owner to say what it is; nothing is claimed here.
-ASK = {
-    ("506000", "Act15"): "3004 和 3024 都是危·下段(判定 120,带 400200),请确认",
-    ("506000", "Kengeki08"): "3090 带 400200,像危·下段;请确认",
-    ("506000", "Parry:20006"): "20006 放飞行物(判定 720,没有伤害数值),像烟雾弹;请看一眼是不是他的招式",
-    ("506000", "Act08"): "3011、3016、3063 都是普通斩击还是有名字的招,请你看",
-    ("506000", "Act09"): "3015 这个起手叫什么,请你看",
-    ("506000", "Kengeki01"): "拼刀后的普通斩击,要不要单独算招,请你定",
-    ("506000", "Kengeki02"): "拼刀后的普通斩击,要不要单独算招,请你定",
-    ("506000", "Kengeki05"): "拼刀后的两段斩击,要不要单独算招,请你定",
-    ("506000", "Kengeki06"): "拼刀后的普通斩击,要不要单独算招,请你定",
-    ("506000", "Kengeki07"): "拼刀后的普通斩击,要不要单独算招,请你定",
+
+# ---------------------------------------------------------------- action -> move (boss_actions.py)
+# The owner's rule (2026-12-02): a hit counts for the move of the action that hit, by the response it needs; the AI chains
+# are only evidence. Decided the same day: 3000 and 3001 are one move whose name lists what may follow, and a hit by the
+# firecracker slash or the sweep that follows counts for that move, not for this one; the sweep 3024 is one move in every
+# chain. Everything else is a proposal. Names are the site's current ones, unless the owner gave another.
+RULES = [
+    "被哪个动作打中，就算哪一招；AI 连段只作证据。",
+    "3000、3001 合成一招“连斩（后续可能接鞭炮斩 / 危·下段 / 变招）”。被这两刀砍到算连斩；被后面的鞭炮斩或危·下段打到，算对应的招式，不算连斩。",
+    "危·下段横扫 3024 在几条连段里都有，合成一招（弦一郎的“下段危不跨招式合并”不用在义父上）。",
+]
+MOVES = {  # slug -> (Chinese name, English name, response, where the response comes from)
+    "chain-slash": ("连斩（后续可能接鞭炮斩 / 危·下段 / 变招）", "Chain Slash (may lead into Firecracker Slash / Perilous Sweep / feint)",
+                    "弹刀或防御", "建议"),
+    "five-slash-firecracker-combo": ("鞭炮斩", "Firecracker Slash", "弹开或防御，扔出爆竹时向右闪避", "wiki"),
+    "perilous-sweep": ("危·下段横扫", "Perilous Sweep", "跳", "wiki；TAE 带 400200（跳踩躯干伤害 ×8）"),
+    "large-overhead-slash": ("大幅度下劈", "Large Overhead Slash", "最后一刻闪避，或者后退到范围外", "wiki"),
+    "firecrackers": ("爆竹", "Firecrackers", "向后闪避", "wiki"),
+    "shuriken-throw": ("投掷手里剑", "Shuriken Throw", "防御、弹刀或侧闪", "wiki"),
+    "shuriken-slash": ("手里剑 + 斩击", "Shuriken Slash", "防御或弹刀", "wiki"),
+    "double-shuriken-flip": ("双手里剑 + 后翻", "Double Shuriken + Flip", "弹开手里剑，侧闪躲开空翻斩", "wiki"),
+    "shadowfall": ("秘传·巨型忍者落杀", "Shadowfall", "识破", "wiki"),
+    "fire-owl": ("火枭", "Fire Owl", "跳过火枭", "wiki"),
+    "backflip": ("后空翻", "Backflip", "弹刀", "wiki"),
+    "backflip-shuriken": ("后空翻 + 手里剑", "Backflip + Shuriken", "防御或弹刀", "wiki"),
+    "owl-teleport": ("枭之瞬移", "Owl Teleport", "弹刀，或者跑开", "wiki"),
+    "running-slash": ("冲刺斩", "Running Slash", "防御、弹刀或向左闪避", "wiki"),
+    "clash-slash": ("拼刀后的斩击", "Clash Follow-up Slash", "弹刀或防御", "建议"),
+    "stomp-deathblow": ("踩踏（忍杀）", "Stomp (Deathblow)", "向后闪避或受身翻滚", "wiki"),
+    "mikiri-counter": ("识破反击", "Mikiri Counter", "别在他能弹刀时出突刺", "从触发条件推出"),
+    "": ("不算招（建议）", "", "", ""),
 }
+OWNER_RULED = {("c5060", a) for a in (3000, 3001, 3017, 3024)}     # the move was decided on 2026-12-02
+ACTIONS = [  # (character, animations, slug, why, what to ask the owner)
+    ("c5060", (3000, 3001), "chain-slash", "你定的：两刀合成一招", ""),
+    ("c5060", (3013,), "five-slash-firecracker-combo", "3013 有两段（肘击判定 140、斩击 141），日志里 5 次全都接 3017",
+     "被 3013 这一下（还没扔爆竹）打中，算鞭炮斩可以吗？"),
+    ("c5060", (3017,), "five-slash-firecracker-combo", "扔 5 枚爆竹再砍一刀；你说的鞭炮斩", ""),
+    ("c5060", (3068,), "five-slash-firecracker-combo", "判定和 3013 相同，日志里 11 次全都接 3017；多在他弹开你之后出",
+     "拼刀后直接出的 3068 → 3017 不是五连，也算鞭炮斩吗？"),
+    ("c5060", (3024,), "perilous-sweep", "你定的：几条连段里的 3024 合成一招", ""),
+    ("c5060", (3004,), "perilous-sweep", "和 3024 同一个判定 120、同样带 400200", "和 3024 是同一种横扫吗？"),
+    ("c5060", (3090,), "perilous-sweep", "危字，带 400200；拼刀类型 200226 之后出（Fandom：瞬移斩被弹开后接横扫）；没录到",
+     "动作是下段横扫吗？"),
+    ("c5060", (3026, 3027, 3091), "large-overhead-slash", "同一个判定 210（物理 208、躯干 36）", "三个动作都是蓄力下劈吗？"),
+    ("c5060", (3028, 3029), "large-overhead-slash", "wiki：闪避太早他会改成快速横斩；3028 的 2 次都在 3027 之后",
+     "改成的横斩算大幅度下劈，还是单独一招？（应对不同：横斩要弹）"),
+    ("c5060", (3010, 3064), "firecrackers", "同一组爆竹（判定 190–194）", "两个都是扔爆竹吗？"),
+    ("c5060", (3009, 3014, 3025), "shuriken-throw", "同一种飞行物（判定 150）；照弦一郎的做法，连段里的手里剑单独算", ""),
+    ("c5060", (3003,), "shuriken-slash", "手里剑之后的斩击（判定 110）；你在 5–9.7 米用道具时也会直接出", "单独出的 3003 也叫手里剑 + 斩击吗？"),
+    ("c5060", (3018,), "double-shuriken-flip", "一个动画里既有手里剑（判定 150）又有空翻下砸（判定 200）", "被这里的手里剑打中，也算这一招吗？"),
+    ("c5060", (3033,), "shadowfall", "危·突刺（判定 310），单独出、爆竹后、火枭后都是同一个动作", "是突刺、要识破吗？"),
+    ("c5060", (3034,), "shadowfall", "3033 打中你之后必接的两记大斩，像投技的后续一样算进落杀；没录到", ""),
+    ("c5070", (3004,), "fire-owl", "鸟唯一会用、能伤到你的动画；在义父 3042 / 3043 之后约 1.4 秒。网站现在的“火枭 + 落杀”按动作拆成火枭和落杀两招",
+     "是着火的枭冲过来吗？"),
+    ("c5060", (3005,), "backflip", "物理 1、躯干 15，和 wiki 的“不掉血、掉大量躯干”一致；两个阶段都有", ""),
+    ("c5060", (3007,), "backflip-shuriken", "第 2 阶段 3005 碰到你之后接，放一枚飞行物（判定 131）", "单独算一招，还是并进“投掷手里剑”（照弦一郎的普通箭）？"),
+    ("c5060", (3035, 3036, 3038), "owl-teleport", "从鸟的位置重新出现（20001）后立刻出的一斩，只在第 2 阶段", "三种都算同一招吗？"),
+    ("c5060", (3011,), "running-slash", "7 米外冲过来的第一刀", "是冲刺斩吗？"),
+    ("c5060", (3016,), "running-slash", "3011 之后的两段斩（判定 171、172，和 3063 相同）", "算冲刺斩的后半，还是单独一招？"),
+    ("c5060", (3015,), "running-slash", "7 米外的另一种起手，日志里 4 次全都接 3000", "这个动作是什么？算冲刺斩吗？"),
+    ("c5060", (3060, 3061, 3065, 3066), "clash-slash", "只在拼刀后出的单刀；3060 的判定 101 和 3001 相同", "合成一招“拼刀后的斩击”，还是并进连斩？"),
+    ("c5060", (3063,), "clash-slash", "只在拼刀后出，两段（判定 171、172，和 3016 相同）", "和上面的单刀算同一招吗？"),
+    ("c5060", (3040, 4100), "stomp-deathblow", "你的架势被打崩时出；4100 是踩中后游戏接着播的，没录到", ""),
+    ("c5060", (3041, 4110), "mikiri-counter", "日志里 5 次全都接 4110；狼带 109970 时出，这个特效只在按住攻击的动画里",
+     "那 5 次是你按住攻击、出了突刺吗？"),
+    ("c5060", (20006,), "", "飞行物 720 没有伤害数值；他带 3506080 时你攻击他才出，没录到", "是烟雾弹之类、不会伤人的动作吗？"),
+]
