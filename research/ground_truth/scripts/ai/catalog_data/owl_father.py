@@ -143,6 +143,7 @@ RULES = [
     "危·下段横扫 3024 在几条连段里都有，合成一招（弦一郎的“下段危不跨招式合并”不用在义父上）。",
     "鞭炮斩 = 3013、3068（扔爆竹前的肘击和斩击）加 3017（扔爆竹再砍）；AI 里 3013 和 3068 的下一步都只有 3017。",
     "大幅度下劈蓄力时他改出的横斩 3028、3029 单独是一招“下劈变招横斩”。",
+    "手里剑之后或你用道具时出的 3003 是“突进重斩（手里剑后 / 用道具时）”，只算这一斩。",
     "拼刀后的 3060、3061、3065、3066 是一招“拼刀反斩”，不并进连斩；3063 和 3016（冲刺斩之后的两段）是“二连斩”，以后做巨型忍者枭时沿用同一个名字。",
 ]
 MOVES = {  # slug -> (Chinese name, English name, response, where the response comes from)
@@ -154,7 +155,7 @@ MOVES = {  # slug -> (Chinese name, English name, response, where the response c
     "overhead-cut-short": ("下劈变招横斩", "Horizontal Slash (Overhead Slash Cut Short)", "弹刀", "日志里两次都弹开了"),
     "firecrackers": ("爆竹", "Firecrackers", "向后闪避", "wiki"),
     "shuriken-throw": ("投掷手里剑", "Shuriken Throw", "防御、弹刀或侧闪", "wiki"),
-    "shuriken-slash": ("手里剑 + 斩击", "Shuriken Slash", "防御或弹刀", "wiki"),
+    "shuriken-slash": ("突进重斩（手里剑后 / 用道具时）", "Lunging Heavy Slash (After Shuriken / On Item Use)", "防御或弹刀", "wiki"),
     "double-shuriken-flip": ("双手里剑 + 后翻", "Double Shuriken + Flip", "弹开手里剑，侧闪躲开空翻斩", "wiki"),
     "shadowfall": ("秘传·巨型忍者落杀", "Shadowfall", "识破", "wiki"),
     "fire-owl": ("火枭", "Fire Owl", "跳过火枭", "wiki"),
@@ -168,7 +169,7 @@ MOVES = {  # slug -> (Chinese name, English name, response, where the response c
     "mikiri-counter": ("识破反击", "Mikiri Counter", "突刺留到他收招时再用", "你定，2026-12-02；日志里他收招时 10 次都没识破"),
     "": ("不算招（建议）", "", "", ""),
 }
-OWNER_RULED = {("c5060", a) for a in (3000, 3001, 3017, 3024, 3016, 3060, 3061, 3063, 3065, 3066, 3041, 4110, 3013, 3068, 3028, 3029)}     # the move was decided on 2026-12-02
+OWNER_RULED = {("c5060", a) for a in (3000, 3001, 3017, 3024, 3016, 3060, 3061, 3063, 3065, 3066, 3041, 4110, 3013, 3068, 3028, 3029, 3003)}     # the move was decided on 2026-12-02
 ACTIONS = [  # (character, animations, slug, why, what to ask the owner)
     ("c5060", (3000, 3001), "slash-combo", "你定的：两刀合成一招", ""),
     ("c5060", (3013,), "five-slash-firecracker-combo", "你定的：算鞭炮斩。3013 有两段（肘击判定 140、斩击 141），接在 3001 后面。AI 里只有 Act01、Act08 请求它，下一步都固定是 3017，没有别的分支；成功距离 6 米减他的半径 0.7，你退出去才不接。日志里 5 次全接，间隔约 1.0 秒",
@@ -185,7 +186,7 @@ ACTIONS = [  # (character, animations, slug, why, what to ask the owner)
      ""),
     ("c5060", (3010, 3064), "firecrackers", "同一组爆竹（判定 190–194）", "两个都是扔爆竹吗？"),
     ("c5060", (3009, 3014, 3025), "shuriken-throw", "同一种飞行物（判定 150）；照弦一郎的做法，连段里的手里剑单独算", ""),
-    ("c5060", (3003,), "shuriken-slash", "三种出法：Act06 3009 → 3014 → 3003；Act11 3021 → 3025 → 60% 3003（另 40% 3018）；你在 5–9 米用道具时直接出（前面没有手里剑）。三种都没有固定后续。日志里 3 次：喝药 2 次（你在 8.9、7.8 米，都是喝药 0.12 秒后出），3025 之后 1 次；另外 9 次用道具都不在 5–9 米内，他都没出 3003", "单独出的 3003 也叫手里剑 + 斩击吗？"),
+    ("c5060", (3003,), "shuriken-slash", "你定的名字：只算这一斩，前面的手里剑算投掷手里剑。三种出法：Act06 3009 → 3014 → 3003；Act11 3021 → 3025 → 60% 3003（另 40% 3018）；你在 5–9 米用道具时直接出（前面没有手里剑）。三种都没有固定后续。日志里 3 次：喝药 2 次（你在 8.9、7.8 米，都是喝药 0.12 秒后出），3025 之后 1 次；另外 9 次用道具都不在 5–9 米内，他都没出 3003", ""),
     ("c5060", (3018,), "double-shuriken-flip", "一个动画里既有手里剑（判定 150）又有空翻下砸（判定 200）", "被这里的手里剑打中，也算这一招吗？"),
     ("c5060", (3033,), "shadowfall", "危·突刺（判定 310），单独出、爆竹后、火枭后都是同一个动作", "是突刺、要识破吗？"),
     ("c5060", (3034,), "shadowfall", "3033 打中你之后必接的两记大斩，像投技的后续一样算进落杀；没录到", ""),
