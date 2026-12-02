@@ -141,10 +141,10 @@ RULES = [
     "被哪个动作打中，就算哪一招；AI 连段只作证据。",
     "3000、3001 合成一招“连斩（后续可能接鞭炮斩 / 危·下段 / 变招）”。被这两刀砍到算连斩；被后面的鞭炮斩或危·下段打到，算对应的招式，不算连斩。",
     "危·下段横扫 3024 在几条连段里都有，合成一招（弦一郎的“下段危不跨招式合并”不用在义父上）。",
-    "拼刀后的 3060、3061、3065、3066 是一招“拼刀反斩”，不并进连斩；3063 是“二连斩”，以后做巨型忍者枭时沿用同一个名字。",
+    "拼刀后的 3060、3061、3065、3066 是一招“拼刀反斩”，不并进连斩；3063 和 3016（冲刺斩之后的两段）是“二连斩”，以后做巨型忍者枭时沿用同一个名字。",
 ]
 MOVES = {  # slug -> (Chinese name, English name, response, where the response comes from)
-    "chain-slash": ("连斩（后续可能接鞭炮斩 / 危·下段 / 变招）", "Chain Slash (may lead into Firecracker Slash / Perilous Sweep / feint)",
+    "slash-combo": ("连斩（后续可能接鞭炮斩 / 危·下段 / 变招）", "Slash Combo (May Lead into Firecracker Slash / Perilous Sweep / Cut Short)",
                     "弹刀或防御", "建议"),
     "five-slash-firecracker-combo": ("鞭炮斩", "Firecracker Slash", "弹开或防御，扔出爆竹时向右闪避", "wiki"),
     "perilous-sweep": ("危·下段横扫", "Perilous Sweep", "跳", "wiki；TAE 带 400200（跳踩躯干伤害 ×8）"),
@@ -159,15 +159,15 @@ MOVES = {  # slug -> (Chinese name, English name, response, where the response c
     "backflip-shuriken": ("后空翻 + 手里剑", "Backflip + Shuriken", "防御或弹刀", "wiki"),
     "owl-teleport": ("枭之瞬移", "Owl Teleport", "弹刀，或者跑开", "wiki"),
     "running-slash": ("冲刺斩", "Running Slash", "防御、弹刀或向左闪避", "wiki"),
-    "clash-counter-slash": ("拼刀反斩", "Clash Counter Slash", "弹刀或防御", "建议"),
+    "counter-slash": ("拼刀反斩", "Counter Slash", "弹刀或防御", "建议"),
     "double-slash": ("二连斩", "Double Slash", "弹刀或防御", "建议"),
     "stomp-deathblow": ("踩踏（忍杀）", "Stomp (Deathblow)", "向后闪避或受身翻滚", "wiki"),
     "mikiri-counter": ("识破反击", "Mikiri Counter", "别在他能弹刀时出突刺", "从触发条件推出"),
     "": ("不算招（建议）", "", "", ""),
 }
-OWNER_RULED = {("c5060", a) for a in (3000, 3001, 3017, 3024, 3060, 3061, 3063, 3065, 3066)}     # the move was decided on 2026-12-02
+OWNER_RULED = {("c5060", a) for a in (3000, 3001, 3017, 3024, 3016, 3060, 3061, 3063, 3065, 3066)}     # the move was decided on 2026-12-02
 ACTIONS = [  # (character, animations, slug, why, what to ask the owner)
-    ("c5060", (3000, 3001), "chain-slash", "你定的：两刀合成一招", ""),
+    ("c5060", (3000, 3001), "slash-combo", "你定的：两刀合成一招", ""),
     ("c5060", (3013,), "five-slash-firecracker-combo", "3013 有两段（肘击判定 140、斩击 141），日志里 5 次全都接 3017",
      "被 3013 这一下（还没扔爆竹）打中，算鞭炮斩可以吗？"),
     ("c5060", (3017,), "five-slash-firecracker-combo", "扔 5 枚爆竹再砍一刀；你说的鞭炮斩", ""),
@@ -192,9 +192,9 @@ ACTIONS = [  # (character, animations, slug, why, what to ask the owner)
     ("c5060", (3007,), "backflip-shuriken", "第 2 阶段 3005 碰到你之后接，放一枚飞行物（判定 131）", "单独算一招，还是并进“投掷手里剑”（照弦一郎的普通箭）？"),
     ("c5060", (3035, 3036, 3038), "owl-teleport", "从鸟的位置重新出现（20001）后立刻出的一斩，只在第 2 阶段", "三种都算同一招吗？"),
     ("c5060", (3011,), "running-slash", "7 米外冲过来的第一刀", "是冲刺斩吗？"),
-    ("c5060", (3016,), "running-slash", "3011 之后的两段斩（判定 171、172，和 3063 相同）", "算冲刺斩的后半，还是也算二连斩（判定和 3063 相同）？"),
+    ("c5060", (3016,), "double-slash", "你定的：3011 冲刺斩之后的两段斩，判定和 3063 相同（171、172），也算二连斩", ""),
     ("c5060", (3015,), "running-slash", "7 米外的另一种起手，日志里 4 次全都接 3000", "这个动作是什么？算冲刺斩吗？"),
-    ("c5060", (3060, 3061, 3065, 3066), "clash-counter-slash", "你定的名字：只在拼刀后出的单刀（Kengeki06、01、07、02），不在任何主动连段里", ""),
+    ("c5060", (3060, 3061, 3065, 3066), "counter-slash", "你定的名字：只在拼刀后出的单刀（Kengeki06、01、07、02），不在任何主动连段里", ""),
     ("c5060", (3063,), "double-slash", "你定的名字：两段；平田义父只在拼刀后出（Kengeki05），天守阁的巨型忍者枭也会主动出（506001 的 Act01、Act09），两边统一叫二连斩", ""),
     ("c5060", (3040, 4100), "stomp-deathblow", "你的架势被打崩时出；4100 是踩中后游戏接着播的，没录到", ""),
     ("c5060", (3041, 4110), "mikiri-counter", "日志里 5 次全都接 4110；狼带 109970 时出，这个特效只在按住攻击的动画里",
