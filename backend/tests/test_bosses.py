@@ -61,8 +61,13 @@ def test_get_second_boss(client):
     assert len(data["phases"]) == 2
     phase_1_move_ids = {m["id"] for m in data["phases"][0]["moves"]}
     phase_2_move_ids = {m["id"] for m in data["phases"][1]["moves"]}
-    assert {"owl-teleport", "backflip-shuriken", "fire-owl-shadowfall"} <= phase_2_move_ids
+    # The moveset rebuilt from the approved action table (2026-12-02): 20 moves, three of them phase 2 only.
+    assert len(phase_2_move_ids) == 20
+    assert phase_2_move_ids - phase_1_move_ids == {"owl-teleport", "backflip-shuriken", "fire-owl"}
     assert phase_1_move_ids <= phase_2_move_ids
+    # The thrust and the slashes after it are two moves; the combined moves are gone.
+    assert {"shadowrush", "shadowfall"} <= phase_1_move_ids
+    assert not {"fire-owl-shadowfall", "double-slash-perilous-sweep"} & phase_2_move_ids
 
 
 def test_get_third_boss(client):
