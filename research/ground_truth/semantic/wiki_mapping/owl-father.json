@@ -16,7 +16,7 @@
     }
   },
   "notes": [
-    "2026-12-02: the moveset was rebuilt from the owner-approved action table (a hit counts for the action that hit). engine_evidence names the actions of each product move. The wiki rows themselves are still unverified."
+    "2026-12-02: the moveset was rebuilt from the owner-approved action table (a hit counts for the action that hit). engine_evidence names the actions of each product move. Every row is owner-confirmed (2026-12-03)."
   ],
   "entries": [
     {
@@ -32,7 +32,7 @@
       ],
       "relation": "split",
       "notes": "Both wikis describe the perilous thrust and the two slashes after it as one move, Wolf's Mushin combat art. The product separates them (owner, 2026-12-02): the thrust is countered by Mikiri, the slashes by deflecting, and a perfect deflect of the thrust brings them too.",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5060 3033",
@@ -53,7 +53,7 @@
       ],
       "relation": "same",
       "notes": "Stomps a posture-broken Wolf and stabs; no Perilous indicator.",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5060 3040",
@@ -74,7 +74,7 @@
       ],
       "relation": "same",
       "notes": "Two shuriken, then a somersault smash. Fandom: he skips the shuriken when Wolf heals nearby. The owner (2026-12-02) names it Shuriken + Chasing Slice and keeps it one move, shuriken included: Wolf has the same combo.",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5060 3018"
@@ -95,7 +95,7 @@
       ],
       "relation": "split",
       "notes": "Both describe the switch to a turning slash if you dodge sideways. Fandom: starts with a forward roll. The product makes the switched slash its own move (owner, 2026-12-02), because it is deflected, not dodged.",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5060 3026",
@@ -119,7 +119,7 @@
       ],
       "relation": "partial",
       "notes": "Both wikis put the shuriken and the slash together; Fandom: the slash breaks guard. The product's move is only the slash, which also comes out alone when Wolf uses an item; a hit by the shuriken is Shuriken Throw.",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5060 3003"
@@ -139,7 +139,7 @@
       ],
       "relation": "same",
       "notes": "Posture damage only.",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5060 3005"
@@ -159,7 +159,7 @@
       ],
       "relation": "same",
       "notes": "Fextralife: a shuriken. Fandom: five shuriken in an arc, which the params confirm (five, -30 to +30 degrees).",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5060 3007"
@@ -179,7 +179,7 @@
       ],
       "relation": "same",
       "notes": "Fandom: he reappears where the owl is, as the event script does it; Fextralife: above the player. Fandom: if deflected, follows with Perilous Sweep or Nimble Strike, which the battle AI confirms.",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5060 3035",
@@ -201,7 +201,7 @@
       ],
       "relation": "same",
       "notes": "Fandom: two quick dashes before the sweep.",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5060 3024",
@@ -223,7 +223,7 @@
       ],
       "relation": "partial",
       "notes": "Follow-ups conflict. Fextralife: Shuriken Throw, Shadowfall or Shuriken Slash. Fandom: tends to follow with Exploding Cut.",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5060 3010",
@@ -244,7 +244,7 @@
       ],
       "relation": "split",
       "notes": "The product's move is only the two opening slashes; the sweep after them is Perilous Sweep (owner, 2026-12-02). The same two slashes also open the five-slash firecracker combo. Hit count differs: Fextralife 2 slashes, Fandom up to 3.",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5060 3000",
@@ -265,7 +265,7 @@
       ],
       "relation": "partial",
       "notes": "Fextralife: always followed by Shadowfall. Fandom: only the fire owl, which pierces the Loaded Umbrella. The product separates the two (owner, 2026-12-02).",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5070 3004"
@@ -286,7 +286,7 @@
       ],
       "relation": "split",
       "notes": "Fextralife treats the sequence as one move; Fandom splits it into a two-cut opener and the exploding cut. In the product, the two opening slashes are Slash Combo; this move is the elbow, the slash and the firecracker slash after them, also when they come straight after a clash.",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5060 3013",
@@ -309,7 +309,7 @@
       ],
       "relation": "split",
       "notes": "Fextralife: zig-zag movement and a single shuriken as two entries. Fandom: three side-steps and one shuriken as a Great Talon variant. Zig-Zag was removed from the product in V3 M5 because it deals no damage.",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5060 3009",
@@ -329,7 +329,7 @@
       "fandom": [],
       "relation": "unclear",
       "notes": "No clear Fandom counterpart; possibly the opener of Dashing Talon or Talons.",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5060 3011",
@@ -348,7 +348,7 @@
       ],
       "relation": "only_fandom",
       "notes": "Punishes the player's thrust attacks. Added to the product in V3 M5 with a move-level Fandom source. The battle AI asks for it when Wolf's held attack becomes a thrust; the owner confirmed it for five logged cases (2026-12-02).",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5060 3041",
@@ -365,7 +365,7 @@
       "fandom": [],
       "relation": "engine_only",
       "notes": "Found in the battle AI and the logged fights; neither wiki lists it as a move of its own.",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5060 3016",
@@ -382,7 +382,7 @@
       "fandom": [],
       "relation": "engine_only",
       "notes": "Found in the battle AI and the logged fights: single slashes right after a clash. Neither wiki lists it.",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5060 3060",
