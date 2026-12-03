@@ -30,7 +30,7 @@ it with `gamelog.fights.analyze(log, boss)`. It needs only the standard library 
 
 | Module | Step |
 |---|---|
-| `gamelog/bosses.py` | what differs between bosses: the characters by entity ID, where an attempt starts, the phases, the win, the tables, the boss's own rules (Genichiro's lightning reversal, interrupt triggers). Castle Genichiro is the only boss so far; a new boss is a new entry here, its tables and the app's `Bosses` entry (`research/ground_truth/plan_owl_father.md`, step 0) |
+| `gamelog/bosses.py` | what differs between bosses: the characters by entity ID, where an attempt starts, the phases, the win, the tables, the boss's own rules (Genichiro's lightning reversal, interrupt triggers). Castle Genichiro is the only boss the site takes; Owl (Father) is defined too (moves by the action that hits, his bird read beside him) and joins `BOSSES` once measured; a new boss is a new entry here, its tables and the app's `Bosses` entry (`research/ground_truth/plan_owl_father.md`, step 0) |
 | `gamelog/chains.py` | the catalog's AI chains and the chain check of a fight's animations |
 | `gamelog/attribution.py` | which attack hit Wolf, which product move it was, the owner's merge rules, how sure |
 | `gamelog/fights.py` | reading a log, splitting it into fights, Wolf's events (damage, death, posture break, lightning reversal), the move occurrences; `analyze()` |

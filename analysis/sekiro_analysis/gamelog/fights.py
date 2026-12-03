@@ -206,6 +206,7 @@ class LogOverlay(fa.Animations):
             self.occ[p["id"]].append((p["sf"], p["ef"], p["st"]))
         self.chain_rows = chains.transitions(name, [self._occ_row(p) for p in self.plays], boss=boss)
         self.set_chain([dict(r) for r in self.chain_rows])
+        self.partners = tuple(LogOverlay(f"{name}-{b.attempt}", frames, b) for b in boss.companions)
 
     def _plays(self):
         """Every play of an animation: it starts when the animation appears (or its time goes back) and lasts while
@@ -278,7 +279,22 @@ def break_starts(frames, start, end):
 
 
 def move_occurrences(ov, failures):
-    """The fight's move occurrences and the plays cut before any damage window (see the module docstring)."""
+    """The fight's move occurrences and the plays cut before any damage window (see the module docstring), of every
+    character that fights at the same time."""
+    out, cut = own_occurrences(ov)
+    for partner in ov.partners:
+        more, cut_too = own_occurrences(partner)
+        out, cut = sorted(out + more, key=lambda o: o["start"]), cut + cut_too
+    for f in failures:
+        t = float(f["time_s"])
+        for o in out:
+            if o["start"] - 0.2 <= t <= o["end"] + 0.5 and f["move"] in o["moves"]:
+                o["failures"].append(f["key"])
+                break
+    return out, cut
+
+
+def own_occurrences(ov):
     members = [p for p in ov.plays if str(p["id"]) in chains.chains_of(ov.boss).members.get(p["char"], ())]
     rows = ov.chain_rows
     assert len(members) == len(rows), (len(members), len(rows))
@@ -316,12 +332,6 @@ def move_occurrences(ov, failures):
                    "first": first, "anims": [p["id"]], "entries": set(narrowed), "moves": slugs,
                    "apart": bool(note) and "版本 2" in note, "failures": []}
         out.append(current)
-    for f in failures:
-        t = float(f["time_s"])
-        for o in out:
-            if o["start"] - 0.2 <= t <= o["end"] + 0.5 and f["move"] in o["moves"]:
-                o["failures"].append(f["key"])
-                break
     return out, cut
 
 
@@ -444,8 +454,8 @@ class Fight:
 
 
 def analyze(path, boss="genichiro-ashina"):
-    """The fights of a boss (its product slug, bosses.BOSSES) in a log, in order."""
-    boss = bosses.get(boss)
+    """The fights of a boss (its product slug, bosses.BOSSES, or a Boss) in a log, in order."""
+    boss = bosses.get(boss) if isinstance(boss, str) else boss
     frames = read_frames(path, boss)
     out = []
     for n, f in enumerate(split_fights(frames, boss), 1):

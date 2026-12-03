@@ -19,6 +19,10 @@ reader of the dev-menu recordings, or fights.LogOverlay for a game-state log), f
      before or after another move is arrow-shot (普通射箭攻击), a Mikiri thrust inside another move (3025, 3080) is
      perilous-thrust (危·突刺).
 
+A boss with an action table (Boss.actions; Owl (Father), owner 2026-12-02) skips 2-4: the move is the one the table gives the
+animation that hit, whatever its chain. The chain check still tells which animations are one play. Characters that fight at
+the same time (Boss.companions; Owl's bird) are read as partners of the first one, and any of them can have hit.
+
 Failures, merged by the owner's rules (research/failure_attribution/plan.md, 2026-10-16):
   - hits from one play of a move are one failure: the same chain (a chain step or a visible interrupt continues it,
     any other option starts a new one) and the same product move;
@@ -64,7 +68,8 @@ class Tables:
     windows  (character, anim) -> [(kind, hit, start, end)]
     moves    the product moves: slug, zh, en, phases, catalog entries
     v2_move  version 2: (character, animation) -> the move the approved table counts it as, for the animations it
-             counts apart"""
+             counts apart
+    action   (character, animation) -> the move of the action table, for a boss that has one (then `moves` is the table's)"""
 
     def __init__(self, boss):
         self.boss = boss
@@ -72,7 +77,13 @@ class Tables:
         for r in read(TABLES / boss.windows):
             self.windows[(r["character"], int(r["anim"]))].append(
                 (r["kind"], r["hit"], float(r["start_s"]), float(r["end_s"])))
-        self.moves = [{"slug": r["slug"], "zh": r["name_zh"], "en": r["name_en"],
+        self.action, listed = {}, {}
+        for r in read(TABLES / boss.actions) if boss.actions else ():
+            self.action[(r["character"], int(r["anim"]))] = r["move_slug"]
+            m = listed.setdefault(r["move_slug"], {"slug": r["move_slug"], "zh": r["move_zh"], "en": r["move_en"],
+                                                   "phases": set(), "entries": set()})
+            m["phases"] |= set(r["phases"].split("、"))
+        self.moves = list(listed.values()) if boss.actions else [{"slug": r["slug"], "zh": r["name_zh"], "en": r["name_en"],
                        "phases": set(r["phases"].split("、")), "entries": set(r["catalog_entries"].split())}
                       for r in read(TABLES / boss.moveset)]
         self.v2_move = {(r["character"], int(r["anim"])): boss.v2_apart[r["proposed_move"]]
@@ -81,13 +92,13 @@ class Tables:
 
 
 @lru_cache(maxsize=None)
-def _tables(slug):
-    return Tables(bosses.get(slug))
+def _tables(boss):
+    return Tables(boss)
 
 
 def tables(boss=bosses.GENICHIRO):
     """The tables of a boss, read once."""
-    return _tables(boss.slug)
+    return _tables(boss)
 
 
 # castle Genichiro's, under the names the research scripts import
@@ -104,6 +115,7 @@ class Animations:
     Genichiro unless a source sets another)."""
 
     boss = bosses.GENICHIRO
+    partners = ()               # the sources of the characters that fight at the same time (Boss.companions)
 
     def set_chain(self, rows):
         """The chain check's rows of this recording (chain_check.csv, or chains.transitions() of a game-state log):
@@ -147,6 +159,9 @@ class Animations:
 
     def candidates(self, f):
         """Animations whose attack window (or a projectile fired just before) fits the hit at frame f."""
+        return self.striking(f) or self.shooting(f)
+
+    def striking(self, f):
         found = {}
         windows = tables(self.boss).windows
         for k in range(max(0, f - round(HIT_LOOKBACK * self.fps)), min(f, len(self.frames) - 1) + 1):
@@ -158,8 +173,11 @@ class Animations:
                         occ = self.occurrence(anim, k)
                         found.setdefault((anim, occ), {"anim": anim, "occ": occ, "how": f"第 {hit} 击", "at": at,
                                                        "char": self.chars[k]})
-        if found:
-            return list(found.values())
+        return list(found.values())
+
+    def shooting(self, f):
+        found = {}
+        windows = tables(self.boss).windows
         for k in range(max(1, f - round(BULLET_FLIGHT * self.fps)), min(f, len(self.frames) - 1) + 1):
             before = dict(self.lines(k - 1))
             for anim, at in self.lines(k):
@@ -180,6 +198,8 @@ def moves_of_hit(char, anim, entries, phase, prev, boss=bosses.GENICHIRO):
     catalog entries in this phase, narrowed by the animation before it (Boss.by_previous), or the move the version-2
     table counts the animation as (Tables.v2_move)."""
     t = tables(boss)
+    if t.action:
+        return [m for m in t.moves if m["slug"] == t.action.get((char, anim))], ""
     apart = t.v2_move.get((char, anim))
     if apart:
         return [m for m in t.moves if m["slug"] == apart], "（版本 2 单独算）"
@@ -192,21 +212,22 @@ def moves_of_hit(char, anim, entries, phase, prev, boss=bosses.GENICHIRO):
 
 def answer(ov, e, phase):
     """The hit of one event: candidate animations, their entries, product moves and chain numbers."""
-    cands = ov.candidates(int(e["frame"]))
+    f, sources = int(e["frame"]), (ov, *ov.partners)
+    cands = [(s, c) for s in sources for c in s.striking(f)] or [(s, c) for s in sources for c in s.shooting(f)]
     out = {"hits": [], "anims": [], "entries": set(), "moves": {}, "chains": set(), "plays": [], "flags": []}
-    for c in cands:
-        entries, chain, prev = ov.chain_of(c["anim"], c["occ"][2]) if c["occ"] else ([], None, None)
+    for source, c in cands:
+        entries, chain, prev = source.chain_of(c["anim"], c["occ"][2]) if c["occ"] else ([], None, None)
         out["hits"].append(f"{c['anim']} {c['how']} @{c['at']:.2f}s")
         out["anims"].append(str(c["anim"]))
         out["entries"] |= set(entries)
-        out["chains"].add(chain)
+        out["chains"].add(chain if source is ov or chain is None else (c["char"], chain))
         if chain is not None:
-            out["plays"].append(ov.play(chain))
-        moves, how = moves_of_hit(c["char"], c["anim"], entries, phase, prev, ov.boss)
+            out["plays"].append(source.play(chain))
+        moves, how = moves_of_hit(c["char"], c["anim"], entries, phase, prev, source.boss)
         out["hits"][-1] += how
         for m in moves:
             out["moves"][m["slug"]] = m
-        if not entries:
+        if not entries and not tables(ov.boss).action:
             out["flags"].append(f"{c['anim']} 在链核对里找不到")
     if not cands:
         out["flags"].append("没有候选动画")
