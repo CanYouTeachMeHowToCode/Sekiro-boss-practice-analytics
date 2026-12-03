@@ -98,6 +98,8 @@ python -I research/ground_truth/scripts/ai/ai_flowchart.py <owl>/506000_battle.t
 python -I research/ground_truth/scripts/ai/boss_catalog.py owl_father <owl> research/ground_truth/semantic/owl_father_catalog.csv research/ground_truth/semantic/owl_father_catalog.md
 python -I research/ground_truth/scripts/ai/boss_actions.py owl_father research/ground_truth/semantic/owl_father_actions.csv research/ground_truth/semantic/owl_father_actions.md
 python -I research/ground_truth/scripts/ai/catalog_review.py 8765 owl_father
+python -I research/ground_truth/scripts/ai/boss_moveset.py owl_father review research/ground_truth/semantic/owl_father_moveset.csv research/ground_truth/semantic/owl_father_moveset.md
+python -I research/ground_truth/scripts/ai/boss_moveset.py owl_father seed research/ground_truth/semantic/owl_father_moveset.csv   # --check only reports
 python -I research/ground_truth/scripts/ai/boss_classify.py owl_father <owl> research/ground_truth/engine/owl_father_tae_classes.csv research/ground_truth/deferred/owl_father_tae_deferred.md
 ```
 
@@ -122,6 +124,7 @@ The placements and models: see `characters/README.md`.
 | `encounters.py` | Finds every c7100 / c7110 placement (or, with `--models`, another boss's models, labelled from a `--labels` file) and what it is wired to (maps, params, events, text). |
 | `catalog.py` | Drafts the castle move catalog. Options that request the same chain are merged; the castle's fixed SpEffects (200050, never 3711500) prune the chain text. Triggers, families and wiki candidates are written in the script with their evidence, as proposals. |
 | `boss_catalog.py` | Lists the AI chains of a boss after castle Genichiro (`semantic/<boss>_catalog.csv`, `.md`): chains from the battle AI, damage from the params, plays and followed steps from the game-state logs. Triggers in words and wiki candidates come from `catalog_data/<boss>.py`, as proposals. |
+| `boss_moveset.py` | The site's moveset of such a boss, rebuilt from the approved action table: `review` writes the sheet the owner reviews (`semantic/<boss>_moveset.csv`, `.md`, one row per move with the texts before and after), `seed` writes the approved moves into `backend/seed/bosses.json`. Types, texts and dropped moves are in `catalog_data/<boss>_product.py`. |
 | `boss_classify.py` | The completeness review of such a boss: every TAE entry of its characters with a class, a confidence and the basis (`engine/<boss>_tae_classes.csv`); the entries outside the action table are a draft in `deferred/`, not reviewed. Rules for animations that cannot hurt are in `catalog_data/<boss>.py`. |
 | `boss_actions.py` | The action → move table of such a boss (`semantic/<boss>_actions.csv`, `.md`), one row per animation that can hit Wolf, with the owner's marks kept on regeneration. Rules, moves and proposals come from `catalog_data/<boss>.py`. |
 | `catalog_review.py` | A local review page (standard library only, 127.0.0.1): ✅ / ❌ buttons and a reason box per row, written straight into the 审核 / 理由 cells of the sheet's `.md` and the review columns of its CSV. Sheets: `catalog` (default), `classification` (with a confidence filter), `decisions` (with a strength-of-evidence filter) and `content`. Open it in VS Code with Simple Browser. |

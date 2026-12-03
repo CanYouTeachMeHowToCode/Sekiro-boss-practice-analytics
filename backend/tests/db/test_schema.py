@@ -180,6 +180,65 @@ def test_iaijutsu_migration_moves_its_attempts_to_receding_tide(engine, database
         command.upgrade(config, "head")
 
 
+def test_owl_migration_keeps_the_attempts_of_the_rebuilt_moves(engine, database_url):
+    config = alembic_config(database_url)
+    command.downgrade(config, "7c1e5a9d2b40")  # the revision before the rebuilt moveset
+    query = text(
+        "SELECT m.slug, a.failure_category, count(*) FROM attempts a LEFT JOIN moves m ON m.id = a.failure_move_id "
+        "WHERE a.boss_id = :b GROUP BY 1, 2 ORDER BY 1, 2"
+    )
+    try:
+        with engine.begin() as conn:
+            game_id = conn.scalar(text("INSERT INTO games (slug, name) VALUES ('mig', 'Mig') RETURNING id"))
+            boss_id = conn.scalar(
+                text("INSERT INTO bosses (game_id, slug, name, location) VALUES (:g, 'owl-father', 'O', 'L') RETURNING id"),
+                {"g": game_id},
+            )
+            user_id = conn.scalar(text("INSERT INTO users (username, password_hash) VALUES ('mig-wolf', 'x') RETURNING id"))
+            for slug in ("shadowfall", "fire-owl-shadowfall", "double-slash-perilous-sweep", "perilous-sweep"):
+                move_id = conn.scalar(
+                    text("INSERT INTO moves (boss_id, slug, name, move_type) VALUES (:b, :s, :s, 'combo') RETURNING id"),
+                    {"b": boss_id, "s": slug},
+                )
+                conn.execute(
+                    text(
+                        "INSERT INTO attempts (boss_id, user_id, result, phase_reached, failure_move_id) "
+                        "VALUES (:b, :u, 'failed', 1, :m)"
+                    ),
+                    {"b": boss_id, "u": user_id, "m": move_id},
+                )
+
+        command.upgrade(config, "head")
+
+        with engine.connect() as conn:
+            failures = conn.execute(query, {"b": boss_id}).all()
+            moves = conn.execute(text("SELECT slug FROM moves WHERE boss_id = :b ORDER BY slug"), {"b": boss_id}).scalars().all()
+        # the thrust keeps its attempts under its new slug; nothing tells which part of a split move hit
+        assert failures == [("perilous-sweep", None, 1), ("shadowrush", None, 1), (None, "not_sure", 2)]
+        assert moves == ["perilous-sweep", "shadowrush"]
+
+        # the seed's new shadowfall (the slashes only) and an attempt with it: a downgrade gives both back to the old move
+        with engine.begin() as conn:
+            slashes = conn.scalar(
+                text("INSERT INTO moves (boss_id, slug, name, move_type) VALUES (:b, 'shadowfall', 's', 'combo') RETURNING id"),
+                {"b": boss_id},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO attempts (boss_id, user_id, result, phase_reached, failure_move_id) "
+                    "VALUES (:b, :u, 'failed', 2, :m)"
+                ),
+                {"b": boss_id, "u": user_id, "m": slashes},
+            )
+        command.downgrade(config, "7c1e5a9d2b40")
+        with engine.connect() as conn:
+            failures = conn.execute(query, {"b": boss_id}).all()
+        assert failures == [("perilous-sweep", None, 1), ("shadowfall", None, 2), (None, "not_sure", 2)]
+    finally:
+        remove_mig_rows(engine)
+        command.upgrade(config, "head")
+
+
 def user_id_is_nullable(engine) -> bool:
     with engine.connect() as conn:
         return conn.scalar(
