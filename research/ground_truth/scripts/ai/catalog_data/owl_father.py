@@ -21,7 +21,7 @@ GUARDS = "Parry:guards"
 SPLIT = {"Interrupt": lambda a: f"Interrupt:{a}",
          "Parry": lambda a: PARRY if a == 3041 else GUARDS}
 
-BACKFLIP = "3005 → [判定 130 碰到你(你得到特效 3506000): 第 1 阶段 3006 ｜ 第 2 阶段 3007]"
+BACKFLIP = "3005 → [判定 130 碰到你(你得到特效 3506000): [第 1 阶段: 3006 ｜ 第 2 阶段: 3007]]"
 CHAINS = {  # (ai, option) -> chain text, where the function text alone does not say it
     ("506000", "Act04"): BACKFLIP, ("506000", "Kengeki12"): BACKFLIP,
     ("506000", "Interrupt:3006"): BACKFLIP, ("506000", "Interrupt:3007"): BACKFLIP,
@@ -32,16 +32,17 @@ CHAINS = {  # (ai, option) -> chain text, where the function text alone does not
     ("506000", GUARDS): "3100 / 3101 / 3102 / 3103 / 5201",
     ("506000", "ShootReaction"): "3100 / 3101 / 3102 / 3103 / 5201",
     ("507000", "Act20"): "20000 → 3004",
-    ("event", "c5060 3035"): "3035",
+    ("507000", "Logic.Main"): "3030 → 20000",
+    ("event", "Event3035"): "3035",
 }
 FOLLOW_UPS = {("c5060", 3040): 4100, ("c5060", 3041): 4110}   # played by the game when the catch connects
 
 # Animations an event plays that can hurt Wolf, and those that cannot (listed with the not-moves).
-EVENT_MOVES = {"c5060 3035": ("c5060", {3035})}
+EVENT_MOVES = {"Event3035": ("c5060", {3035})}
 
 PHASE_OF = {  # options limited to one phase; the rest can happen in both
     ("506000", "Act20"): "2", ("506000", "Act37"): "2", ("506000", "Act39"): "2", ("506000", "Act42"): "2",
-    ("event", "c5060 3035"): "2",
+    ("event", "Event3035"): "2",
 }
 
 TRIGGERS = {
@@ -88,7 +89,7 @@ TRIGGERS = {
     ("506000", GUARDS): "你攻击他时:弱弹 3100、强弹 3101、特殊弹刀 3102(他带 3506070)、3103(你在连续攻击);你带 109980 时后跳 5201",
     ("506000", "ShootReaction"): "被你的飞行物打中时",
     ("507000", "Act20"): "事件 11005936(义父带 5033 时)发指令 20",
-    ("event", "c5060 3035"): "事件 11005931:鸟带 3507000(3003、3020 之后)离开,义父出现后立刻接",
+    ("event", "Event3035"): "事件 11005931:鸟带 3507000(3003、3020 之后)离开,义父出现后立刻接",
 }
 BIRD = "鸟的飞行或待机,没有伤害判定"
 
@@ -109,7 +110,7 @@ WIKI = {
     ("506000", "Act20"): ("fire-owl-shadowfall", "3042/3043 放出鸟,鸟的 3004(危)后义父接 3033"),
     ("506000", "Act37"): ("owl-teleport", "从鸟的位置出现后下砍"),
     ("506000", "Act39"): ("owl-teleport", "从鸟的位置出现后下砍,远距离版本"),
-    ("event", "c5060 3035"): ("owl-teleport", "从鸟的位置出现后下砍,鸟先俯冲时接它"),
+    ("event", "Event3035"): ("owl-teleport", "从鸟的位置出现后下砍,鸟先俯冲时接它"),
     ("506000", "Act40"): ("stomp-deathblow", "你的架势被打崩时踩踏,再刺胸口;没有危字"),
     ("506000", PARRY): ("mikiri-counter", "Fandom:踩住武器、砍后背、刺胸口;4110 正好有两段伤害(811、812)"),
     ("506000", "Interrupt:3034"): ("shadowfall(后续)", "wiki:命中后跳起,落下两记大斩;3034 有 330、331 两段"),

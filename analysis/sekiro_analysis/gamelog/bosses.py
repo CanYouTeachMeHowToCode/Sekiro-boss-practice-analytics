@@ -4,13 +4,13 @@ the few rules of its own. Everything else in gamelog is the same for every boss:
 chain check.
 
 A boss is found in a log by entity ID (research/ground_truth/characters/<boss>.json, owner-confirmed), never by its HP,
-which changes with the save. Castle Genichiro is the only boss so far; Owl (Father) is added once its tables are
-approved (plan steps 4-6).
+which changes with the save. Castle Genichiro is the only boss the site takes so far. Owl (Father) is defined here for his
+measurement (plan steps 6-7) and joins BOSSES once he passed it.
 """
 from dataclasses import dataclass, field
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)           # a boss is itself only: the table caches are keyed by it
 class Boss:
     slug: str                                   # the product boss (backend/seed/bosses.json)
     characters: dict                            # entity ID -> character (model) of the fight
@@ -18,11 +18,16 @@ class Boss:
     # (character, first phase, last phase), in fight order: the character's phase goes up by one each time its HP
     # refills after a deathblow, up to the last; once a later character is seen it is the one the analysis follows
     phases: tuple
-    winner: str                                 # the fight is won when this character's HP reaches 0
+    winner: str                                 # the fight is won when this character's HP reaches 0 in its last phase
     windows: str                                # tables/: attack, throw, projectile and 危 windows
-    moveset: str                                # tables/: the product moves and their catalog entries
+    moveset: str                                # tables/: the product moves and their catalog entries ("" with `actions`)
     catalog: str                                # tables/: the approved AI chains
     classes: tuple                              # tables/: the class of every TAE entry
+    # tables/: the owner-approved action -> move table of a boss classified by the action that hits: an animation's move is
+    # looked up here, and its chain only tells which animations are one play
+    actions: str = ""
+    # other characters that fight at the same time (Owl's bird), each as a Boss with its own phases; `characters` has them too
+    companions: tuple = ()
     v2_actions: str = ""                        # tables/: the version-2 action -> move table, if the boss has one
     v2_apart: dict = field(default_factory=dict)        # version-2 move name -> slug, for the actions counted apart
     by_previous: dict = field(default_factory=dict)     # animation -> {previous animation: slug} (attribution.py)
@@ -32,6 +37,8 @@ class Boss:
     reactions: frozenset = frozenset()          # reactions whose attack before and after the chain check reports
     chain_phases: dict = field(default_factory=dict)    # a condition in the chains -> the phases where it holds
     old_hpmax: dict = field(default_factory=dict)       # the feasibility test's older log: maximum HP -> character
+    # moves that stay a failure of their own right after a posture break, instead of joining it (attribution.merge)
+    own_after_break: frozenset = frozenset()
     reversal: str = ""                          # the character struck by Wolf's reversed lightning ("" for none)
 
 
@@ -66,6 +73,31 @@ GENICHIRO = Boss(
     chain_phases={"剩余忍杀数 ≤ 1": {"2"}},            # true in phase 2 only
     old_hpmax={13183: "c7100", 21087: "c7110"},          # the owner's save (2026-11-28)
     reversal="c7110",
+)
+
+_OWL_TABLES = dict(windows="owl_father_attack_windows.csv", moveset="", catalog="owl_father_catalog.csv",
+                   classes=("owl_father_tae_classes.csv",), actions="owl_father_actions.csv")
+# the bird can hurt with one animation (3004, 火枭), and only in phase 2
+OWL_HAWK = Boss(slug="owl-father", characters={1000901: "c5070"}, attempt="c5070", phases=(("c5070", 2, 2),), winner="c5070",
+                **_OWL_TABLES)
+OWL_FATHER = Boss(
+    slug="owl-father",
+    characters={1000900: "c5060", 1000901: "c5070"},
+    attempt="c5060",
+    phases=(("c5060", 1, 2),),
+    winner="c5060",
+    companions=(OWL_HAWK,),
+    # what makes each Interrupt option fire (engine/owl_father_ai.md, section 1)
+    interrupts={
+        ("c5060", "3028"): ({"3026", "3027", "3091"}, set(), ""),
+        ("c5060", "3029"): ({"3026", "3027", "3091"}, set(), ""),
+        ("c5060", "3034"): ({"3033"}, set(), ""),
+        ("c5060", "3003"): (set(), set(), "你使用道具"),
+    },
+    parry=frozenset({"3100", "3101", "3102", "3103"}),
+    chain_phases={"第 1 阶段": {"1"}, "第 2 阶段": {"2"}},
+    own_after_break=frozenset({"stomp-deathblow"}),      # owner, 2026-12-03: it is dodged in its own way
+    **_OWL_TABLES,
 )
 
 BOSSES = {b.slug: b for b in (GENICHIRO,)}

@@ -19,6 +19,7 @@ and gives each, with the previous one, a verdict:
     拼刀后选招       this starts a Kengeki option, and a clash is visible: he deflected (3100-3103) or an
                     84xx-87xx reaction played in between
     主动选招 / 弹刀 / 被打中后   this starts an Act, Parry / ShootReaction or Damaged option
+    事件播放        an event script plays it (Owl's 3035), or the logic script on an event's command (his bird's 3030)
     对不上          none of the above
 For a new option, the previous chain is "打完了" when the previous animation can end some chain, "被打断" when a
 reaction (hit_reaction class) played in between or the new option is a Parry, ShootReaction or Damaged one, and
@@ -38,7 +39,8 @@ FIELDS = ["recording", "time", "phase", "character", "prev", "anim", "gap_s", "b
 
 
 def parse(s):
-    """Chain text → ("seq", items) | ("alt", [(cond, seq)]) | ("anim", id) | ("empty",)."""
+    """Chain text → ("seq", items) | ("alt", [(cond, seq)]) | ("anim", id) | ("empty",). "5202/5203" and
+    "3100 / 3101" are a choice of animations."""
     i = 0
 
     def ws():
@@ -59,8 +61,13 @@ def parse(s):
             else:
                 m = re.match(r"\d+", s[i:])
                 assert m, s[i:i + 30]
-                items.append(("anim", m.group()))
+                choice = [m.group()]
                 i += len(m.group())
+                while more := re.match(r" ?/ ?(\d+)", s[i:]):
+                    choice.append(more.group(1))
+                    i += len(more.group())
+                items.append(("anim", choice[0]) if len(choice) == 1 else
+                             ("alt", [("", ("anim", a)) for a in choice[:-1]] + [("否则", ("anim", choice[-1]))]))
             ws()
             if i < len(s) and s[i] == "→":
                 i += 1
@@ -163,13 +170,13 @@ class Chains:
 
 
 @lru_cache(maxsize=None)
-def _chains(slug):
-    return Chains(bosses.get(slug))
+def _chains(boss):
+    return Chains(boss)
 
 
 def chains_of(boss=bosses.GENICHIRO):
     """The chains of a boss, read once."""
-    return _chains(boss.slug)
+    return _chains(boss)
 
 
 # castle Genichiro's, under the names the research scripts import. Interrupt options: what makes each fire, from the
@@ -240,6 +247,8 @@ def transitions(name, occ, seen_steps=None, reactions=None, confirmed=None, boss
                 verdict, detail = "拼刀后选招", ("他弹刀 " + a) if a in boss.parry else "中间有 " + " ".join(x for x in between if 8400 <= int(x) < 8800)
             elif "Act" in kinds:
                 verdict = "主动选招"
+            elif kinds & {"Event", "Logic.Main"}:
+                verdict = "事件播放"
             elif kinds & {"Parry", "ShootReaction"}:
                 verdict = "弹刀"
             elif "Damaged" in kinds and reaction:
