@@ -126,12 +126,14 @@ def cell(x):
     return (str(x) or "—").replace("|", "｜")
 
 
-md = [f"# {D.TITLE}:动作 → 招式(草稿,待你审核)", "",
+DONE = all(r["owner_review"] == "通过" for r in rows)
+md = [f"# {D.TITLE}:动作 → 招式" + ("(你已全部批准)" if DONE else "(草稿,待你审核)"), "",
       f"由 `scripts/ai/boss_actions.py` 生成,数据在 `{Path(OUT_CSV).name}`。每一行是一个会打中你的动画。AI 连段在 "
       f"`{D.SLUG}_catalog.md`,只作证据,不用审。", "",
       "## 原则(你定,2026-12-02)", ""]
 md += [f"- {x}" for x in D.RULES]
-md += ["- 其余归类都是**建议**。“决定”一栏写着“你定”的,是你已经说过的;其他的等你审。", "",
+md += [] if DONE else ["- 其余归类都是**建议**。“决定”一栏写着“你定”的,是你已经说过的;其他的等你审。"]
+md += ["",
        "## 怎么审核", "",
        f"在终端运行 `python -I research/ground_truth/scripts/ai/catalog_review.py 8765 {BOSS}`,浏览器打开 http://127.0.0.1:8765。"
        "点 ✅ / ❌,❌ 写理由;名字不合适就在“招式名称”里填你要的(空着 = 用建议)。也可以直接改这个文件,不要用竖线。", "",
