@@ -29,9 +29,9 @@ For every boss in the product, each row lines up a product move with the Fextral
 | guardian-ape | 11 | 14 | 9 | 0 | 2 | 0 | 1 | 0 | 2 | 0 | 8/11 |
 | isshin-sword-saint | 23 | 25 | 11 | 4 | 0 | 1 | 4 | 2 | 3 | 0 | 11/23 |
 | lady-butterfly | 8 | 10 | 4 | 3 | 2 | 0 | 0 | 0 | 1 | 0 | 4/8 |
-| owl-father | 16 | 16 | 9 | 3 | 2 | 0 | 1 | 0 | 1 | 0 | 9/16 |
+| owl-father | 20 | 18 | 6 | 3 | 5 | 0 | 1 | 0 | 1 | 2 | 6/20 |
 | true-corrupted-monk | 10 | 12 | 3 | 2 | 2 | 0 | 1 | 1 | 3 | 0 | 3/10 |
-| **Total** | **111** | **125** | **54** | **17** | **12** | **1** | **8** | **3** | **24** | **6** | **52/111** |
+| **Total** | **115** | **127** | **51** | **17** | **15** | **1** | **8** | **3** | **24** | **8** | **49/115** |
 
 ## corrupted-monk
 
@@ -196,25 +196,28 @@ For every boss in the product, each row lines up a product move with the Fextral
 - Ruleset: vanilla. Product data originally from: fextralife.
 - Fextralife: <https://sekiroshadowsdietwice.wiki.fextralife.com/Owl+(Father)> (edited 2026-09-15, fetched 2026-10-03)
 - Fandom: <https://sekiro-shadows-die-twice.fandom.com/wiki/Owl_(Father)> (revid 13719 (2022-01-01), fetched 2026-10-03)
+- 2026-12-02: the moveset was rebuilt from the owner-approved action table (a hit counts for the action that hit). engine_evidence names the actions of each product move. The wiki rows themselves are still unverified.
 
 | Product moves | Fextralife | Fandom | Relation | Status | Notes |
 |---|---|---|---|---|---|
-| `shadowfall` | Shadowfall | Shadowfall | `same` | `unverified` | Both wikis identify it with the Mushin Shadowfall combat art. |
+| `shadowrush`<br>`shadowfall` | Shadowfall | Shadowfall | `split` | `unverified` | Both wikis describe the perilous thrust and the two slashes after it as one move, Wolf's Mushin combat art. The product separates them (owner, 2026-12-02): the thrust is countered by Mikiri, the slashes by deflecting, and a perfect deflect of the thrust brings them too. |
 | `stomp-deathblow` | Stomp (deathblow) | Dominate | `same` | `unverified` | Stomps a posture-broken Wolf and stabs; no Perilous indicator. |
-| `double-shuriken-flip` | Double Shuriken + flip | Great Talon | `same` | `unverified` | Two shuriken, then a somersault smash. Fandom: he skips the shuriken when Wolf heals nearby. |
-| `large-overhead-slash` | Large Overhead Slash | Nimble Strike | `same` | `unverified` | Both describe the switch to a turning slash if you dodge sideways. Fandom: starts with a forward roll. |
-| `shuriken-slash` | Shuriken Slash | Overwhelming Slice | `same` | `unverified` | Fandom: the slice breaks guard. |
+| `double-shuriken-flip` | Double Shuriken + flip | Great Talon | `same` | `unverified` | Two shuriken, then a somersault smash. Fandom: he skips the shuriken when Wolf heals nearby. The owner (2026-12-02) names it Shuriken + Chasing Slice and keeps it one move, shuriken included: Wolf has the same combo. |
+| `large-overhead-slash`<br>`overhead-cut-short` | Large Overhead Slash | Nimble Strike | `split` | `unverified` | Both describe the switch to a turning slash if you dodge sideways. Fandom: starts with a forward roll. The product makes the switched slash its own move (owner, 2026-12-02), because it is deflected, not dodged. |
+| `shuriken-slash` | Shuriken Slash | Overwhelming Slice | `partial` | `unverified` | Both wikis put the shuriken and the slash together; Fandom: the slash breaks guard. The product's move is only the slash, which also comes out alone when Wolf uses an item; a hit by the shuriken is Shuriken Throw. |
 | `backflip` | Backflip | Owl's Flight (phase 1) | `same` | `unverified` | Posture damage only. |
-| `backflip-shuriken` | Backflip + Shuriken | Owl's Flight (phase 2) | `same` | `unverified` | Fandom: five shuriken in an arc. |
-| `owl-teleport` | Owl Teleport | Phasing Strike | `same` | `unverified` | Fandom: if deflected, follows with Perilous Sweep or Nimble Strike. |
+| `backflip-shuriken` | Backflip + Shuriken | Owl's Flight (phase 2) | `same` | `unverified` | Fextralife: a shuriken. Fandom: five shuriken in an arc, which the params confirm (five, -30 to +30 degrees). |
+| `owl-teleport` | Owl Teleport | Phasing Strike | `same` | `unverified` | Fandom: he reappears where the owl is, as the event script does it; Fextralife: above the player. Fandom: if deflected, follows with Perilous Sweep or Nimble Strike, which the battle AI confirms. |
 | `perilous-sweep` | Perilous Sweep | Sweeping Talon | `same` | `unverified` | Fandom: two quick dashes before the sweep. |
 | `firecrackers` | Firecrackers | Empowered Firecrackers | `partial` | `unverified` | Follow-ups conflict. Fextralife: Shuriken Throw, Shadowfall or Shuriken Slash. Fandom: tends to follow with Exploding Cut. |
-| `double-slash-perilous-sweep` | Double Slash into Perilous Sweep | Dashing Talon | `partial` | `unverified` | Hit count differs: Fextralife 2 slashes, Fandom up to 3, both ending in a Perilous Sweep. |
-| `fire-owl-shadowfall` | Fire Owl + Shadowfall | Raging Fires | `partial` | `unverified` | Fextralife: always followed by Shadowfall. Fandom: describes only the fire owl (which pierces the Loaded Umbrella). |
-| `five-slash-firecracker-combo` | 5-slash Firecracker Combo | Talons<br>Exploding Cut | `split` | `unverified` | Fextralife treats the sequence as one move; Fandom splits it into a two-cut opener and the exploding cut. |
+| `slash-combo` | Double Slash into Perilous Sweep | Dashing Talon | `split` | `unverified` | The product's move is only the two opening slashes; the sweep after them is Perilous Sweep (owner, 2026-12-02). The same two slashes also open the five-slash firecracker combo. Hit count differs: Fextralife 2 slashes, Fandom up to 3. |
+| `fire-owl` | Fire Owl + Shadowfall | Raging Fires | `partial` | `unverified` | Fextralife: always followed by Shadowfall. Fandom: only the fire owl, which pierces the Loaded Umbrella. The product separates the two (owner, 2026-12-02). |
+| `five-slash-firecracker-combo` | 5-slash Firecracker Combo | Talons<br>Exploding Cut | `split` | `unverified` | Fextralife treats the sequence as one move; Fandom splits it into a two-cut opener and the exploding cut. In the product, the two opening slashes are Slash Combo; this move is the elbow, the slash and the firecracker slash after them, also when they come straight after a clash. |
 | `shuriken-throw` | Zig-Zag<br>Shuriken Throw | Great Talon (side-step variant) | `split` | `unverified` | Fextralife: zig-zag movement and a single shuriken as two entries. Fandom: three side-steps and one shuriken as a Great Talon variant. Zig-Zag was removed from the product in V3 M5 because it deals no damage. |
 | `running-slash` | Running Slash | — | `unclear` | `unverified` | No clear Fandom counterpart; possibly the opener of Dashing Talon or Talons. |
-| `mikiri-counter` | — | Mikiri Counter | `only_fandom` | `unverified` | Punishes the player's thrust attacks. Added to the product in V3 M5 with a move-level Fandom source. |
+| `mikiri-counter` | — | Mikiri Counter | `only_fandom` | `unverified` | Punishes the player's thrust attacks. Added to the product in V3 M5 with a move-level Fandom source. The battle AI asks for it when Wolf's held attack becomes a thrust; the owner confirmed it for five logged cases (2026-12-02). |
+| `double-slash` | — | — | `engine_only` | `unverified` | Found in the battle AI and the logged fights; neither wiki lists it as a move of its own. |
+| `counter-slash` | — | — | `engine_only` | `unverified` | Found in the battle AI and the logged fights: single slashes right after a clash. Neither wiki lists it. |
 
 ## true-corrupted-monk
 

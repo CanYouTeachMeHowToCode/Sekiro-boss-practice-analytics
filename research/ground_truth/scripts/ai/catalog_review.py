@@ -11,6 +11,8 @@ Sheets:
                      Chinese name has no wiki source
     owl_father       semantic/owl_father_actions.md and .csv (Owl (Father): which move each action counts for,
                      boss_actions.py), with a name box on every row
+    owl_father_moveset   semantic/owl_father_moveset.md and .csv (the site's Owl (Father) moves and texts,
+                     boss_moveset.py)
     content          semantic/genichiro_content_review.md and .csv (the product's Genichiro move texts to keep or
                      change, plan step 8)
 
@@ -65,6 +67,14 @@ def actions_view(r):
             "fields": [[k, v] for k, v in fields if v], "group": (order, r["move_zh"]), "tag": ""}
 
 
+def moveset_view(r):
+    fields = [[k, v] for k, v in json.loads(r["parts"])] + ([["依据", r["evidence"]]] if r["evidence"] else [])
+    order = {"新增": 0, "保留": 1, "删掉": 2}[r["kind"]]
+    return {"title": r["name_zh"], "sub": " · ".join(x for x in (r["kind"], r["name_en"], r["move_type"],
+                                                                 f"阶段 {r['phases']}" if r["phases"] else "", r["key"]) if x),
+            "mono": "", "fields": fields, "group": (order, {0: "新增的招", 1: "保留的招", 2: "删掉的招"}[order]), "tag": ""}
+
+
 def classification_view(r):
     order = list(CLASS_ZH).index(r["class"]) if r["class"] in CLASS_ZH else 99
     fields = [("依据", r["basis"]), ("备注", r["note"]), ("TAE 类别", r["tae_category"]), ("天守阁 AI", r["castle_ai"]),
@@ -108,6 +118,8 @@ SHEETS = {
                    "title": "义父:动作 → 招式 · 审核", "view": actions_view, "tags": [], "chars": ("c5060", "c5070"),
                    "name": {"col": 4, "csv": "owner_name", "label": "招式名称", "editable": lambda r: True,
                             "placeholder": lambda r: f"留空 = 用建议:{r['move_zh']}"}},
+    "owl_father_moveset": {"md": GT / "semantic/owl_father_moveset.md", "csv": GT / "semantic/owl_father_moveset.csv", "key": "key",
+                           "title": "义父:网站招式表 · 审核", "view": moveset_view, "tags": [], "chars": ("c5060", "c5070")},
     "classification": {"md": GT / "semantic/genichiro_classification.md", "csv": GT / "engine/genichiro_castle_tae_classes.csv",
                        "key": "key", "title": "天守阁弦一郎 TAE 全集分类 · 审核", "view": classification_view,
                        "tags": ["高", "中", "低"]},
