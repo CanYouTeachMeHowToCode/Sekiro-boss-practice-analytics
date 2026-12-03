@@ -205,3 +205,18 @@
 版本 5 多报的 2 次失败在两场战斗之外（59.7 秒、497.0 秒），那两个时刻狼的血量没有变，是界面读错；另外拆开 1 次、合并 1 次、漏掉 187 秒的最后一次死亡。
 
 **结论（提议）**：所有达标线都过了，第 3 步通过。
+
+## 义父计划第 7 步：冻结并测量（2026-12-03 准备好，等录像）
+
+**冻结版本：0897cdf**（dev，PR #69 合并）。测量时 `git diff 0897cdf -- analysis` 必须是空的；测试录像里的错误不拿来改规则。
+
+标注和打勾的工具和弦一郎第 3 步是同一套，现在按 `recordings.json` 里的 `boss` 选招式表、标注目录（`annotations/vanilla/owl_father/`）和分析。弦一郎的输出和改之前一样（`review_export.py` 和 `tick_page.py` 在 `step3-test-1.csv` 上逐字节相同）。
+
+顺序：
+1. `sekiro_state.py fights <日志>`，同时录像。
+2. `measure_prep.py checks <日志> owl-father`：漏读、不认识的动画、对不上、打崩没有跳回最大。不显示招式，盲标前就能跑。
+3. `measure_prep.py offset <日志> owl-father <录像>`：日志和录像的时间差，每一场都要对上。
+4. 录像登记进 `recordings.json`（`boss: owl-father`，`set: test`），`review_export.py <日志> <id> <时间差> <录像>`。
+5. 你盲标：`review_events.py 8770 owl-father`，先核对事件，再在招式页标每次失败。
+6. 盲标完才跑 `step3_report.py <输出目录> <id>` 比对，再用 `tick_page.py serve <日志> <id> <时间差>` 打勾出招。
+

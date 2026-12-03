@@ -19,6 +19,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[0] / "failure_attribution/scripts"))
 import reliability  # noqa: E402
+from common import boss_of  # noqa: E402
+from review_events import product_moves  # noqa: E402
 
 
 def main():
@@ -30,6 +32,10 @@ def main():
     missing = ids - every.keys()
     if missing:
         raise SystemExit(f"not in recordings.json: {sorted(missing)}")
+    bosses = {boss_of(every[i]) for i in ids}
+    if len(bosses) > 1:
+        raise SystemExit(f"one boss at a time: {sorted(bosses)}")
+    reliability.ZH = {m["slug"]: m["zh"] for m in product_moves(bosses.pop())}
     original = reliability.annotation_dir
     copies = {}
     for i in ids:
