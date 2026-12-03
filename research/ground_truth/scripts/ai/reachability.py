@@ -54,6 +54,8 @@ Read from the decompiled scripts and the events, applied on top of ai_moves.py:
           Act42 is weighted only with 200051 and number 3 = 0               -> phase 2 only
           Act37 (3036) and Act39 (3038) need 3506040, which only 20001 emits    -> phase 2 only
           Interrupt on 3506000 (put on Wolf by judge 130): 3006 without 200051, 3007 with it
+          Parry asks for 20006 only with 3506080, which only 20005-20008 and 21003 emit; nothing in Hirata plays 20005 or
+          21003, so it never starts (a phase-change action of the Great Shinobi Owl, owner 2026-12-02)
   507000  Act11 needs number 15 = 1, which the script never sets            -> never chosen
   events  c5060 3035 after the bird leaves with 3507000 (event 11005931); c5060 20001 when he comes back
           (11005931); c5060 20020 at the first opening only (11005910: flag 1255 or 1256, set by that opening, skips
@@ -148,6 +150,7 @@ elif BOSS == "owl_father":
         ("506000", "Act39", 3038): ({"2"}, "只在 Boss 带 3506040 时,只有 20001(从鸟的位置重新出现,第 2 阶段)加上"),
         ("506000", "Interrupt", 3006): ({"1"}, "狼带 3506000 时;Boss 不带 200051"),
         ("506000", "Interrupt", 3007): ({"2"}, "狼带 3506000 时;Boss 带 200051"),
+        ("506000", "Parry", 20006): (set(), "需要 3506080,只有动画 20005-20008、21003 自己发出,平田的 AI 和事件不播 20005、21003;是天守阁枭转阶段的动作(你确认,2026-12-02)"),
     }
     FORCED = {  # (character, animation) -> phases, event: played by an event, not requested by the AI
         ("c5060", 401): ({"1"}, "11005910"), ("c5060", 402): ({"1"}, "11005910"),

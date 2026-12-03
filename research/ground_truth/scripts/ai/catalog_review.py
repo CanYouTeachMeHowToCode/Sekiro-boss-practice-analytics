@@ -9,6 +9,8 @@ Sheets:
     decisions        semantic/genichiro_product_decisions.md and .csv (catalog → product moves, plan step 8); the page
                      can also filter by strength of evidence, and has a name box (招式名称) on every row whose
                      Chinese name has no wiki source
+    owl_father       semantic/owl_father_actions.md and .csv (Owl (Father): which move each action counts for,
+                     boss_actions.py), with a name box on every row
     content          semantic/genichiro_content_review.md and .csv (the product's Genichiro move texts to keep or
                      change, plan step 8)
 
@@ -53,6 +55,16 @@ def catalog_view(r):
             "mono": r["chain"], "fields": [[k, v] for k, v in fields if v], "group": group, "tag": ""}
 
 
+def actions_view(r):
+    fields = [("想问你", r["question"]), ("依据", r["basis"]), ("应对", r["response"]), ("伤害", r["damage"]),
+              ("录到(第 1 / 2 阶段)", r["recorded"]), ("打中过", r["hits_in_log"]), ("之前", r["before"]), ("之后", r["after"]),
+              ("AI 连段", r["chains"]), ("英文名", r["move_en"])]
+    order = int(r["order"])
+    return {"title": f"{r['anim']}" + ("(鸟)" if r["character"] == "c5070" else ""),
+            "sub": " · ".join(x for x in (f"阶段 {r['phases']}", r["kind"], r["decided"]) if x), "mono": "",
+            "fields": [[k, v] for k, v in fields if v], "group": (order, r["move_zh"]), "tag": ""}
+
+
 def classification_view(r):
     order = list(CLASS_ZH).index(r["class"]) if r["class"] in CLASS_ZH else 99
     fields = [("依据", r["basis"]), ("备注", r["note"]), ("TAE 类别", r["tae_category"]), ("天守阁 AI", r["castle_ai"]),
@@ -92,6 +104,10 @@ def content_view(r):
 SHEETS = {
     "catalog": {"md": GT / "semantic/genichiro_catalog.md", "csv": GT / "semantic/genichiro_catalog.csv", "key": "entry",
                 "title": "天守阁弦一郎招式目录 · 审核", "view": catalog_view, "tags": []},
+    "owl_father": {"md": GT / "semantic/owl_father_actions.md", "csv": GT / "semantic/owl_father_actions.csv", "key": "key",
+                   "title": "义父:动作 → 招式 · 审核", "view": actions_view, "tags": [], "chars": ("c5060", "c5070"),
+                   "name": {"col": 4, "csv": "owner_name", "label": "招式名称", "editable": lambda r: True,
+                            "placeholder": lambda r: f"留空 = 用建议:{r['move_zh']}"}},
     "classification": {"md": GT / "semantic/genichiro_classification.md", "csv": GT / "engine/genichiro_castle_tae_classes.csv",
                        "key": "key", "title": "天守阁弦一郎 TAE 全集分类 · 审核", "view": classification_view,
                        "tags": ["高", "中", "低"]},
@@ -106,6 +122,7 @@ SHEETS = {
 }
 SHEET = SHEETS[sys.argv[2] if len(sys.argv) > 2 else "catalog"]
 MD, CSV, KEY = SHEET["md"], SHEET["csv"], SHEET["key"]
+CHARS = SHEET.get("chars", ("c7100", "c7110"))      # the two characters the review counts are split by
 NAME = SHEET.get("name")     # an optional third editable cell (column NAME["col"] of the .md, NAME["csv"] of the .csv)
 
 
@@ -155,7 +172,7 @@ def save(key, mark, reason, name=None):
     for r in rows:
         if r[KEY] == key:
             r["mark"], r["reason"] = mark, reason
-    counts = {(c, s): 0 for c in ("c7100", "c7110") for s in MARKS.values()}
+    counts = {(c, s): 0 for c in CHARS for s in MARKS.values()}
     for r in rows:
         counts[(r["character"], status(r["mark"]))] += 1
     out = []
@@ -169,7 +186,7 @@ def save(key, mark, reason, name=None):
             line = "|".join(parts) + end
         for m, s in MARKS.items():
             if line.startswith(f"| 审核 {m} {s} |"):
-                line = f"| 审核 {m} {s} | {counts[('c7100', s)]} | {counts[('c7110', s)]} |" + end
+                line = f"| 审核 {m} {s} | {counts[(CHARS[0], s)]} | {counts[(CHARS[1], s)]} |" + end
         out.append(line)
     write_text(MD, "".join(out))
     table = list(csv.DictReader(open(CSV, encoding="utf-8")))
@@ -183,7 +200,7 @@ def save(key, mark, reason, name=None):
     w.writeheader()
     w.writerows(table)
     write_text(CSV, buf.getvalue())
-    return {s: counts[("c7100", s)] + counts[("c7110", s)] for s in MARKS.values()}
+    return {s: counts[(CHARS[0], s)] + counts[(CHARS[1], s)] for s in MARKS.values()}
 
 
 def view_rows():
