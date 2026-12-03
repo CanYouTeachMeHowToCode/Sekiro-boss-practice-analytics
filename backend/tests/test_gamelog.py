@@ -112,6 +112,44 @@ def test_an_owl_fight_is_counted_by_the_action_that_hit():
     assert {"fire-owl", "owl-teleport", "shadowrush", "stomp-deathblow"} <= moves   # the bird's 3004 is read too
 
 
+def event(key, t, kind, move, chain, **more):
+    """An event as fights.wolf_events() gives it, with the one move that hit."""
+    moves = {move: {"slug": move, "zh": move, "en": move}} if move else {}
+    return {"key": key, "t": t, "time_s": f"{t:.2f}", "type": kind, "phase": 2,
+            "ans": {"hits": [], "anims": [], "entries": set(), "moves": moves, "plays": [], "chains": {chain}, "flags": []}, **more}
+
+
+def test_owls_stomp_after_a_posture_break_is_a_failure_of_its_own():
+    from sekiro_analysis.gamelog import bosses
+
+    events = [
+        event("e0", 10.0, "damage", "backflip-shuriken", 1), event("e1", 10.1, "posture_break", "backflip-shuriken", 1),
+        event("e2", 11.0, "damage", "slash-combo", 2),             # a hit while staggered joins the break
+        event("e3", 11.5, "damage", "stomp-deathblow", 3), event("e4", 11.8, "damage", "stomp-deathblow", 3),
+    ]
+    death = {"key": "e5", "t": 11.8, "time_s": "11.80", "type": "death", "phase": 2, "linked": "e4"}
+
+    rows = attribution.merge([*events, death], bosses.OWL_FATHER)
+    assert [(r["type"], r["move"], r["events"]) for r in rows] == [
+        ("posture_break", "backflip-shuriken", "e0 e1 e2"),
+        ("death", "stomp-deathblow", "e3 e5 e4"),                   # at the same moment the death comes first
+    ]
+    # castle Genichiro keeps the rule without exceptions: everything in the window joins the break
+    assert [r["events"] for r in attribution.merge([*events, death])] == ["e0 e1 e2 e3 e5 e4"]
+
+
+def test_a_fight_is_won_only_in_the_last_phase():
+    """The owner's rule (2026-12-03): the HP is empty and no deathblow is left, so 0 HP in an earlier phase is no win."""
+    from sekiro_analysis.gamelog import bosses
+
+    wolf = (1120, 420, 420, [])
+    hp = [21054] * 80 + [0] * 30 + [1] * 30 + [18738] * 80
+    frames = [(k / 60, wolf, {"c5060": ("0x1", h, [])}) for k, h in enumerate(hp)]
+    assert not fights.is_won(frames, fights.LogOverlay("f", frames, bosses.OWL_FATHER))
+    frames += [((len(frames) + i) / 60, wolf, {"c5060": ("0x1", 0, [])}) for i in range(30)]
+    assert fights.is_won(frames, fights.LogOverlay("f", frames, bosses.OWL_FATHER))
+
+
 def test_the_site_takes_fights_of_the_bosses_the_analysis_knows():
     from app.services.companion_service import DEFAULT_FIGHT_BOSS, FIGHT_BOSSES
     from sekiro_analysis.gamelog import bosses

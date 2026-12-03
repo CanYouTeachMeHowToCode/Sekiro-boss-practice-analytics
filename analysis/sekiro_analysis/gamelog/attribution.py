@@ -28,7 +28,8 @@ Failures, merged by the owner's rules (research/failure_attribution/plan.md, 202
     any other option starts a new one) and the same product move;
   - a death joins the failure of the hit that killed;
   - a posture break joins the hit that broke it (within BREAK_WITH) and every hit taken while Wolf is still staggered
-    (PUNISH_WINDOW after it); the failure is attributed to the move that broke the posture.
+    (PUNISH_WINDOW after it); the failure is attributed to the move that broke the posture. A move of
+    Boss.own_after_break (Owl's stomp, owner 2026-12-03) is a failure of its own there.
 The failure's type is the most serious of its events: death, then posture break, then damage.
 
 A failure is sure (the plan's 有把握: only one move could have hit) when it names exactly one product move and has no
@@ -238,13 +239,14 @@ def answer(ov, e, phase):
     return out
 
 
-def merge(events):
+def merge(events, boss=bosses.GENICHIRO):
     """The failures of a recording from its events (each with t, time_s, key, type, phase, and ans from answer() for a
     damage or posture break; a death with the key of the hit it is linked to), by the owner's merge rules: one row
     per failure (FIELDS), in time order."""
     groups, run, stagger = [], None, None
     for e in (e for e in events if e["type"] in ("damage", "posture_break")):
-        if stagger and e["t"] <= stagger["until"]:
+        own = bool(e["ans"]["moves"]) and set(e["ans"]["moves"]) <= boss.own_after_break
+        if stagger and e["t"] <= stagger["until"] and not own:
             stagger["group"]["events"].append(e)
             continue
         last = run["events"][-1] if run else None

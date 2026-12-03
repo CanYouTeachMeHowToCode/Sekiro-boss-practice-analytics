@@ -441,7 +441,7 @@ class Fight:
     start_s: float                                  # seconds from the start of the log
     duration_s: float
     from_log_start: bool                            # the boss was already there when the log began
-    won: bool                                       # Boss.winner's HP reached 0 (castle Genichiro: phase 3)
+    won: bool                                       # Boss.winner's HP reached 0 in the last phase (its last deathblow is used up)
     phase_reached: int
     failures: tuple[Failure, ...]
     occurrences: tuple[Occurrence, ...]
@@ -451,6 +451,13 @@ class Fight:
     # every time Wolf's HP went down, as the HP bar shows it (hits and the HP lightning reversals cost): (seconds into
     # the fight, HP before, HP after); align.py matches a recording of the fight against them
     hp_drops: tuple[tuple[float, int, int], ...] = ()
+
+
+def is_won(frames, ov):
+    """Whether the fight was won: Boss.winner's HP reached 0 in the last phase, when no deathblow is left (owner,
+    2026-12-03)."""
+    return any(b.get(ov.boss.winner, (None, 1))[1] == 0 and ph == ov.boss.phases[-1][2]
+               for (_, _, b), ph in zip(frames, ov.phase))
 
 
 def analyze(path, boss="genichiro-ashina"):
@@ -465,7 +472,7 @@ def analyze(path, boss="genichiro-ashina"):
         t0 = sub[0][0]
         ov = LogOverlay(f"fight-{n}", sub, boss)
         events = wolf_events(frames, ov, f["start"], f["end"])
-        rows = fa.merge(events)
+        rows = fa.merge(events, boss)
         occs, cut = move_occurrences(ov, rows)
         by_key = {e["key"]: e for e in events}
         failures = []
@@ -481,7 +488,8 @@ def analyze(path, boss="genichiro-ashina"):
             for o in occs)
         out.append(Fight(
             start_s=round(t0, 3), duration_s=round(sub[-1][0] - t0, 3), from_log_start=f["from_log_start"],
-            won=any(b.get(boss.winner, (None, 1))[1] == 0 for _, _, b in sub), phase_reached=max(ov.phase),
+            won=is_won(sub, ov),
+            phase_reached=max(ov.phase),
             failures=tuple(failures), occurrences=occurrences, cut_plays=len(cut),
             chain_mismatches=sum(r["verdict"] == "对不上" for r in ov.chain_rows), reversals=len(ov.reversals),
             hp_drops=tuple(sorted([(round(e["t"] - t0, 3), e["hp_before"], e["hp_after"])

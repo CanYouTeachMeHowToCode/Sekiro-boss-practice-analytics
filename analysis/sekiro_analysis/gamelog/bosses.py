@@ -18,7 +18,7 @@ class Boss:
     # (character, first phase, last phase), in fight order: the character's phase goes up by one each time its HP
     # refills after a deathblow, up to the last; once a later character is seen it is the one the analysis follows
     phases: tuple
-    winner: str                                 # the fight is won when this character's HP reaches 0
+    winner: str                                 # the fight is won when this character's HP reaches 0 in its last phase
     windows: str                                # tables/: attack, throw, projectile and 危 windows
     moveset: str                                # tables/: the product moves and their catalog entries ("" with `actions`)
     catalog: str                                # tables/: the approved AI chains
@@ -37,6 +37,8 @@ class Boss:
     reactions: frozenset = frozenset()          # reactions whose attack before and after the chain check reports
     chain_phases: dict = field(default_factory=dict)    # a condition in the chains -> the phases where it holds
     old_hpmax: dict = field(default_factory=dict)       # the feasibility test's older log: maximum HP -> character
+    # moves that stay a failure of their own right after a posture break, instead of joining it (attribution.merge)
+    own_after_break: frozenset = frozenset()
     reversal: str = ""                          # the character struck by Wolf's reversed lightning ("" for none)
 
 
@@ -94,6 +96,7 @@ OWL_FATHER = Boss(
     },
     parry=frozenset({"3100", "3101", "3102", "3103"}),
     chain_phases={"第 1 阶段": {"1"}, "第 2 阶段": {"2"}},
+    own_after_break=frozenset({"stomp-deathblow"}),      # owner, 2026-12-03: it is dodged in its own way
     **_OWL_TABLES,
 )
 
