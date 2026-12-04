@@ -4,8 +4,9 @@ import { deleteFight, listFights } from "../api/companion";
 import { deleteRecording, listRecordings } from "../api/recordings";
 import { useAuth } from "../auth/authContext";
 import LoginPrompt from "../components/LoginPrompt";
+import { bossName } from "../i18n/content";
 import { useLanguage } from "../i18n/language";
-import type { Fight, Recording } from "../types";
+import type { BossSummary, Fight, Recording } from "../types";
 import { fightName, fightOutcome, fightStatusLabel, isFightPending } from "../utils/fights";
 import { useBosses } from "../utils/useBosses";
 import { LIST_POLL_MS, formatDuration, formatUploadTime, isPending, statusLabel } from "../utils/recordings";
@@ -22,6 +23,16 @@ export default function RecordingsPage() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [deleteFailed, setDeleteFailed] = useState(false);
   const bosses = useBosses(user !== null);
+
+  /** An uploaded recording by its boss and when it was uploaded (its file name is on the line below); the file name
+   * alone until the bosses load. */
+  function recordingName(recording: Recording, boss: BossSummary | undefined): string {
+    if (!boss) return recording.filename;
+    return t("recordings.recordingName", {
+      boss: bossName(boss, language),
+      time: formatUploadTime(recording.created_at, language),
+    });
+  }
 
   useEffect(() => {
     if (!user) return;
@@ -122,11 +133,12 @@ export default function RecordingsPage() {
                   <li key={`r${item.recording.id}`} className={`recording-item status-${item.recording.status}`}>
                     <div className="recording-main">
                       <Link to={`/recordings/${item.recording.id}`} className="recording-name">
-                        {item.recording.filename}
+                        {recordingName(item.recording, bosses[item.recording.boss_id])}
                       </Link>
                       <p className="recording-meta">
                         {[
-                          formatUploadTime(item.recording.created_at, language),
+                          t("recordings.fromUpload"),
+                          item.recording.filename,
                           item.recording.duration_s !== null ? formatDuration(item.recording.duration_s) : null,
                           item.recording.height !== null
                             ? t("recordings.resolution", { height: item.recording.height })
