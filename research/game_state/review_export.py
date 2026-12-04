@@ -8,9 +8,10 @@ review_events.py shows it in the blind 招式 view).
 
 Runs the frozen analysis (log_answers.py: fights, events, failure_answers.merge) on the log without changing it, then
 writes in research/failure_attribution/work/<recording id>/, in video time:
+- The recording's "boss" in recordings.json picks the analysis's boss (castle Genichiro when it has none).
 - events.csv, in the HUD pipeline's format (events.py): the failure events (damage, death, posture_break) with keys
   type@time (0.1 s), plus for the 事件 view the resurrections, Wolf's deathblows (castle Genichiro's HP from more than
-  1 to 1 or less, or c7110's to 0) and the lightning reversals that cost HP. hp_before / hp_after are shares of Wolf's
+  1 to 1 or less, or c7110's to 0; Owl's from more than 1 to 1 or less) and the lightning reversals that cost HP. hp_before / hp_after are shares of Wolf's
   maximum HP.
 - failure_predictions.csv: the failures with failure_answers' columns, plus candidates (each product move the failure
   names, "slug:1") and certain. certain is 1 when the failure names exactly one product move and has no flag other
@@ -31,7 +32,9 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parents[0] / "failure_attribution/scripts"))
 import log_answers as la  # noqa: E402
+from common import analysis_boss, boss_of, recordings  # noqa: E402
 
 fa = la.fa
 WORK = la.REPO / "research/failure_attribution/work"
@@ -53,7 +56,8 @@ def main():
     log, rec_id, offset = Path(sys.argv[1]), sys.argv[2], float(sys.argv[3])
     first = next(csv.DictReader(open(log, encoding="utf-8")))
     base = float(first["t_unix"]) - offset            # video time of the log's first row
-    frames = la.read_frames(log)
+    boss = analysis_boss(boss_of(recordings()[rec_id]))
+    frames = la.read_frames(log, boss)
     hpmax = wolf_hpmax(log)
     out = WORK / rec_id
     (out / "thumbs").mkdir(parents=True, exist_ok=True)
@@ -68,11 +72,11 @@ def main():
         used.add(k)
         return k
 
-    for n, f in enumerate(la.split_fights(frames), 1):
+    for n, f in enumerate(la.split_fights(frames, boss), 1):
         sub = frames[f["start"]:f["end"]]
         if len(sub) < 60 or not any(b for _, _, b in sub):
             continue
-        ov = la.LogOverlay(f"{log.stem}-fight-{n}", sub)
+        ov = la.LogOverlay(f"{log.stem}-fight-{n}", sub, boss)
         events = la.wolf_events(frames, ov, f["start"], f["end"])
         rename = {}
         for e in events:
@@ -84,7 +88,7 @@ def main():
                 e["linked"] = rename[e["linked"]]
             e["t"] = vt(e["t"])
             e["time_s"] = f"{e['t']:.3f}"
-        rows = fa.merge(events)
+        rows = fa.merge(events, boss)
         for r in rows:
             moves = r["move"].split()
             flags = [x for x in r["flags"].split("；") if x] if r["flags"] else []
@@ -113,7 +117,7 @@ def main():
                 prev_wolf = wolf[0]
             for model, (chr_, hp, _) in bosses.items():
                 p = prev_boss.get(model)
-                if p and p[0] == chr_ and ((model == "c7100" and p[1] > 1 >= hp) or (model == "c7110" and p[1] > 0 == hp)):
+                if p and p[0] == chr_ and ((model in ("c7100", "c5060") and p[1] > 1 >= hp) or (model == "c7110" and p[1] > 0 == hp)):
                     events_out.append({"key": key_of("deathblow", vt(t)), "type": "deathblow", "time_s": f"{vt(t):.3f}",
                                        "hp_before": "", "hp_after": "", "linked": "",
                                        "note": f"{model} HP {p[1]} -> {hp}"})

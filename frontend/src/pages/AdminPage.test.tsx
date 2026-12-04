@@ -116,7 +116,8 @@ describe("AdminPage", () => {
     renderAdmin();
 
     expect(await screen.findByRole("heading", { name: "All Recordings" })).toBeInTheDocument();
-    const rows = within(screen.getByRole("table")).getAllByRole("row").slice(1);
+    // the heading is there before the lists load, so wait for the table itself
+    const rows = within(await screen.findByRole("table")).getAllByRole("row").slice(1);
     expect(rows.map((row) => within(row).getByRole("link").getAttribute("href"))).toEqual([
       "/admin/recordings/9",
       "/admin/recordings/8",

@@ -4,7 +4,9 @@
 - Work files (HUD caches, series, events, thumbnails) go to research/failure_attribution/work/<recording id>/, which is
   gitignored: they are derived from the video and can be rebuilt.
 - The owner's review of the detected events is committed under
-  research/ground_truth/annotations/<ruleset>/genichiro/<recording id>/.
+  research/ground_truth/annotations/<ruleset>/<boss>/<recording id>/.
+- A recording's boss is its "boss" in recordings.json (a product slug); castle Genichiro when it has none. BOSSES says where
+  each boss's annotations are.
 - While hud_pipeline.py runs, work/<recording id>/progress.json says which step it is on and how far that step is
   (report()); progress() turns it into an overall fraction and a time left, for the review page's /progress view.
 """
@@ -25,6 +27,21 @@ ANALYSIS = REPO / "analysis"
 if str(ANALYSIS) not in sys.path:
     sys.path.insert(0, str(ANALYSIS))
 from sekiro_analysis.moves import SAME_MOTION  # noqa: E402,F401
+
+
+# product slug -> (folder under observations/ and annotations/, the name shown)
+BOSSES = {"genichiro-ashina": ("genichiro", "弦一郎"), "owl-father": ("owl_father", "义父")}
+
+
+def boss_of(rec: dict) -> str:
+    return rec.get("boss", "genichiro-ashina")
+
+
+def analysis_boss(slug: str):
+    """The boss as the game-state analysis knows it (Owl is not in bosses.BOSSES before his measurement)."""
+    from sekiro_analysis.gamelog import bosses
+
+    return bosses.OWL_FATHER if slug == bosses.OWL_FATHER.slug else bosses.get(slug)
 
 
 def recordings() -> dict:
@@ -100,11 +117,11 @@ def accepted(truth, play):
 
 def observation_dir(rec: dict):
     """The V3.1 overlay readings of a dev-menu recording (frames.csv, occurrences.csv), or None before they exist."""
-    d = GT / "observations" / rec.get("ruleset", "vanilla") / "genichiro" / rec["id"]
+    d = GT / "observations" / rec.get("ruleset", "vanilla") / BOSSES[boss_of(rec)][0] / rec["id"]
     return d if rec.get("overlay") and (d / "occurrences.csv").exists() else None
 
 
 def annotation_dir(rec: dict) -> Path:
-    d = GT / "annotations" / rec.get("ruleset", "vanilla") / "genichiro" / rec.get("answers_of", rec["id"])
+    d = GT / "annotations" / rec.get("ruleset", "vanilla") / BOSSES[boss_of(rec)][0] / rec.get("answers_of", rec["id"])
     d.mkdir(parents=True, exist_ok=True)
     return d

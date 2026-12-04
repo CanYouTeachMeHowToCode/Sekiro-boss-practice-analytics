@@ -1,13 +1,15 @@
 """A local page for checking the detected failure events with the mouse (standard library only, 127.0.0.1).
 
-Usage: python -I review_events.py [port]          (default 8770; then open http://127.0.0.1:<port>)
+Usage: python -I review_events.py [port] [boss]   (default 8770, genichiro-ashina; then open http://127.0.0.1:<port>)
+
+The page shows the recordings of one boss (its product slug) and that boss's moves.
 
 For every recording in recordings.json that hud_pipeline.py has processed, the page lists the detected events
 (damage, death, resurrection, posture break, Wolf's deathblow) with their thumbnail and a button that plays the
 recording from two seconds before the event. The owner marks each one correct / wrong / unsure with a note, and adds the
 events the detector missed (the video's current time can be used as the event time).
 
-Reviews are written straight to research/ground_truth/annotations/<ruleset>/genichiro/<recording>/hud_events.csv:
+Reviews are written straight to research/ground_truth/annotations/<ruleset>/<boss>/<recording>/hud_events.csv:
 key, type, time_s, verdict (correct / wrong / unsure / missed), note, updated. A detected event is matched to its
 review by its key (type@time to 0.1 s), or failing that by type and a time within 0.3 s (1.0 s for posture breaks,
 whose time moves with the detector rule), so reruns of the detector keep the reviews. An event the owner added as
@@ -46,7 +48,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import GT, TWO_SLASHES, annotation_dir, progress, recordings, video_path, work_dir  # noqa: E402
+from common import GT, TWO_SLASHES, analysis_boss, annotation_dir, boss_of, progress, recordings, video_path, work_dir  # noqa: E402
 
 FIELDS = ["key", "type", "time_s", "verdict", "note", "updated"]
 VERDICTS = {"correct", "wrong", "unsure", "missed", ""}
@@ -60,7 +62,16 @@ FAILURE_TYPES = {"damage", "posture_break", "death"}
 BLIND_KEEP = ("key", "time_s", "type", "types", "phase", "events")
 
 
-def product_moves():
+BOSS = "genichiro-ashina"             # the boss whose recordings the page shows (the second argument)
+
+
+def product_moves(boss="genichiro-ashina"):
+    """A boss's product moves; one classified by the action that hits has them in its action table."""
+    if boss != "genichiro-ashina":
+        from sekiro_analysis.gamelog import attribution
+
+        return [{"slug": m["slug"], "zh": m["zh"], "en": m["en"], "phases": sorted(m["phases"])}
+                for m in attribution.tables(analysis_boss(boss)).moves]
     rows = csv.DictReader(open(GT / "semantic/genichiro_product_moveset.csv", encoding="utf-8"))
     return [{"slug": r["slug"], "zh": r["name_zh"], "en": r["name_en"], "phases": r["phases"].split("、")} for r in rows]
 
@@ -140,6 +151,8 @@ def page_data():
     out = []
     for rec_id, rec in recordings().items():
         events_csv = work_dir(rec_id) / "events.csv"
+        if boss_of(rec) != BOSS:
+            continue
         if not events_csv.exists() or rec.get("answers_of"):     # a generated copy: its answers are the original's
             continue
         events = drop_repeats(list(csv.DictReader(open(events_csv, encoding="utf-8"))))
@@ -179,7 +192,11 @@ def page_data():
             f["review_key"] = r["key"] if r else f["key"]
         out.append({"id": rec_id, "file": file_label(rec), "use": rec.get("use", ""), "overlay": rec.get("overlay", False), "events": events,
                     "missed": missed, "failures": failures, "recheck": recheck_items(rec, events)})
-    return {"recs": out, "moves": product_moves(), "two_slashes": sorted(TWO_SLASHES)}
+    return {"recs": out, "moves": product_moves(BOSS), "two_slashes": sorted(TWO_SLASHES)}
+
+
+def last_phase(rec):
+    return analysis_boss(boss_of(rec)).phases[-1][2]
 
 
 def blind_data(rec_id, rec, events, missed):
@@ -200,7 +217,7 @@ def blind_data(rec_id, rec, events, missed):
         if m["type"] in FAILURE_TYPES and m["key"] not in inside:
             t = float(m["time_s"])
             cards.append({"key": m["key"], "time_s": m["time_s"], "type": m["type"], "types": m["type"],
-                          "phase": str(min(3, 1 + sum(b < t for b in blows))), "events": m["key"], "missed": True,
+                          "phase": str(min(last_phase(rec), 1 + sum(b < t for b in blows))), "events": m["key"], "missed": True,
                           "hit_list": [{"key": m["key"], "type": m["type"], "time_s": m["time_s"], "linked": "",
                                         "verdict": "missed"}]})
     cards.sort(key=lambda c: float(c["time_s"]))
@@ -213,7 +230,7 @@ def save_truth(rec_id, body):
     rec = recordings()[rec_id]
     if not blind(rec):
         raise ValueError("not a blind test recording")
-    slugs = {m["slug"] for m in product_moves()} | {OTHER_MOVE, "unsure", ""}
+    slugs = {m["slug"] for m in product_moves(boss_of(rec))} | {OTHER_MOVE, "unsure", ""}
     card = set(body["card_events"])
     detected = {e["key"]: float(e["time_s"]) for e in drop_repeats(read_csv(work_dir(rec_id) / "events.csv"))}
     times = {k: detected.get(k, float(k.split("@")[1])) for k in card}
@@ -280,7 +297,7 @@ def split_move_names(text, names):
 
 def recheck_items(rec, events):
     """The failures of a recording without the overlay whose version-1 label version 2 may split."""
-    if rec.get("overlay"):
+    if rec.get("overlay") or boss_of(rec) != "genichiro-ashina":         # version 1 and 2 are castle Genichiro's
         return []
     splits = v2_splits()
     blows = sorted(float(e["time_s"]) for e in events if e["type"] == "deathblow")
@@ -998,6 +1015,7 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8770
+    BOSS = sys.argv[2] if len(sys.argv) > 2 else BOSS
     sys.stdout.reconfigure(encoding="utf-8")
     print(f"失败事件核对: http://127.0.0.1:{port}  (Ctrl+C 停止)")
     ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()

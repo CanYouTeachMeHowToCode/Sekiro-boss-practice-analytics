@@ -3,7 +3,7 @@
 Usage: python -I reliability.py snapshot <recording id | all>
        python -I reliability.py report [--set development|test|all] [--truth v2|v1] [--predictions <file>]
 
-The answers of a recording, in research/ground_truth/annotations/<ruleset>/genichiro/<recording>/:
+The answers of a recording, in research/ground_truth/annotations/<ruleset>/<boss>/<recording>/:
 - hud_events.csv, the owner's review of the detected events (review_events.py, 事件 view). The real failure events are
   the detected ones marked correct and the ones the owner added as missed.
 - failure_truth.csv, the failures and their moves: key, time_s, events, move, two_slashes, merge_prev, source, note,

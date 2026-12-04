@@ -484,6 +484,17 @@
       "overlay": false,
       "use": "companion plan step 3 test: normal fights without the dev menu, logged by sekiro_state.py fights (game_state/work/step3-test-1.csv), Steam background recording; failures labelled blind by the owner",
       "set": "test"
+    },
+    {
+      "id": "2026-12-03-owl-1",
+      "boss": "owl-father",
+      "file_name": "义父测试录像/义父测试录像全20261203.mp4",
+      "sha256": "8fccd4dc9013c3c60036ce74932a91e0641531698b5e64a3ff5648aab25081c1",
+      "ruleset": "vanilla",
+      "game_version": "1.06",
+      "overlay": false,
+      "use": "Owl (Father) plan step 7 measurement: three new fights without the dev menu, logged by sekiro_state.py fights (work/owl/fights_2026-12-03_184822.csv), Steam background recording exported at 60 fps; failures labelled blind by the owner",
+      "set": "test"
     }
   ]
 }

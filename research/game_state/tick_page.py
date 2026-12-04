@@ -35,7 +35,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[0] / "failure_attribution/scripts"))
 import log_answers as la  # noqa: E402
-from common import annotation_dir, recordings, video_path  # noqa: E402
+from common import BOSSES, analysis_boss, annotation_dir, boss_of, recordings, video_path  # noqa: E402
+from review_events import product_moves  # noqa: E402
 from reliability import rate  # noqa: E402
 
 fa = la.fa
@@ -46,8 +47,12 @@ TICK_FIELDS = ["card", "kind", "verdict", "correct_move", "note", "updated"]
 VERDICTS = {"occ": {"right", "wrong_move", "no_move", "unsure"}, "cut": {"right", "came_out", "unsure"}}
 
 
-def v2_names():
-    """(character, animation) -> the product move the version-2 table gives it, for naming a cut play."""
+def v2_names(boss):
+    """(character, animation) -> the product move the version-2 table (or the boss's action table) gives it, for naming a
+    cut play."""
+    if boss.actions:
+        zh = {m["slug"]: m["zh"] for m in fa.tables(boss).moves}
+        return {k: zh[slug] for k, slug in fa.tables(boss).action.items()}
     out = {}
     path = la.REPO / "research/ground_truth/semantic/genichiro_v2_actions.csv"
     for r in csv.DictReader(open(path, encoding="utf-8")):
@@ -55,19 +60,20 @@ def v2_names():
     return out
 
 
-def draw(log, offset):
+def draw(log, offset, slug):
     """All occurrences and cut plays of the log in video time, then the sample."""
     first = next(csv.DictReader(open(log, encoding="utf-8")))
     base = float(first["t_unix"]) - offset
-    frames = la.read_frames(log)
-    names, zh = v2_names(), {m["slug"]: m["zh"] for m in fa.MOVES}
+    boss = analysis_boss(slug)
+    frames = la.read_frames(log, boss)
+    names, zh = v2_names(boss), {m["slug"]: m["zh"] for m in fa.tables(boss).moves}
     occs, cuts = [], []
-    for n, f in enumerate(la.split_fights(frames), 1):
+    for n, f in enumerate(la.split_fights(frames, boss), 1):
         sub = frames[f["start"]:f["end"]]
         if len(sub) < 60 or not any(b for _, _, b in sub):
             continue
-        ov = la.LogOverlay(f"{Path(log).stem}-fight-{n}", sub)
-        rows = fa.merge(la.wolf_events(frames, ov, f["start"], f["end"]))
+        ov = la.LogOverlay(f"{Path(log).stem}-fight-{n}", sub, boss)
+        rows = fa.merge(la.wolf_events(frames, ov, f["start"], f["end"]), boss)
         out, cut = la.move_occurrences(ov, rows)
         for o in out:
             occs.append({"kind": "occ", "fight": n, "phase": o["phase"], "character": o["char"],
@@ -76,7 +82,7 @@ def draw(log, offset):
                          "move_zh": " / ".join(zh.get(m, m) for m in o["moves"]),
                          "first_damage_s": f"{base + o['first']:.3f}", "reached_s": "", "window_s": ""})
         for p in cut:
-            wins = [w for w in fa.WINDOWS.get((p["char"], p["id"]), ()) if w[0] in la.DAMAGE]
+            wins = [w for w in fa.tables(boss).windows.get((p["char"], p["id"]), ()) if w[0] in la.DAMAGE]
             cuts.append({"kind": "cut", "fight": n, "phase": p["phase"], "character": p["char"],
                          "start_s": f"{base + p['st']:.3f}", "end_s": f"{base + p['et']:.3f}", "anims": str(p["id"]),
                          "moves": "", "move_zh": names.get((p["char"], p["id"]), ""), "first_damage_s": "",
@@ -144,8 +150,8 @@ async function save(c, patch) {
 function card(c) {
   const t = D.ticks[c.card] || {};
   const claim = c.kind === 'occ'
-    ? `程序：弦一郎出了「${c.move_zh}」，出到了攻击判定（${fmt(c.first_damage_s)} 起可以打中你）`
-    : `程序：弦一郎开始出「${c.move_zh || '动画 ' + c.anims}」，播到 ${c.reached_s} 秒就停了，没到攻击判定（${c.window_s} 秒才开始），不算出招`;
+    ? `程序：${D.boss}出了「${c.move_zh}」，出到了攻击判定（${fmt(c.first_damage_s)} 起可以打中你）`
+    : `程序：${D.boss}开始出「${c.move_zh || '动画 ' + c.anims}」，播到 ${c.reached_s} 秒就停了，没到攻击判定（${c.window_s} 秒才开始），不算出招`;
   const box = el('div', {className: 'card' + (t.verdict ? ' done' : '') + (cur === c.card ? ' now' : '')});
   const play = el('button', {textContent: '播放', onclick: () => { cur = c.card; v.currentTime = Math.max(0, +c.start_s - 1); stopAt = +c.end_s + 1; v.play(); render(); }});
   box.append(el('div', {className: 'meta', textContent: `${c.card} · 第 ${c.fight} 场 · 第 ${c.phase} 阶段 · ${fmt(c.start_s)}–${fmt(c.end_s)} · 动画 ${c.anims}`}),
@@ -168,7 +174,7 @@ render(); status();
 
 
 class Handler(BaseHTTPRequestHandler):
-    rec, cards, ticks_path, video = None, None, None, None
+    rec, cards, ticks_path, video, slug = None, None, None, None, None
 
     def log_message(self, *a):
         pass
@@ -186,7 +192,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.path.split("?")[0] in ("/", "/index.html"):
                 ticks = {t["card"]: t for t in read_csv(self.ticks_path)}
-                data = {"cards": self.cards, "ticks": ticks, "moves": [{"slug": m["slug"], "zh": m["zh"]} for m in fa.MOVES]}
+                data = {"cards": self.cards, "ticks": ticks, "boss": BOSSES[self.slug][1],
+                        "moves": [{"slug": m["slug"], "zh": m["zh"]} for m in product_moves(self.slug)]}
                 payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
                 return self._send(200, PAGE.replace("__DATA__", payload), "text/html; charset=utf-8")
             if self.path.split("?")[0] == "/video":
@@ -232,7 +239,7 @@ class Handler(BaseHTTPRequestHandler):
             card = next((c for c in self.cards if c["card"] == body.get("card")), None)
             if card is None or body.get("verdict", "") not in VERDICTS[card["kind"]] | {""}:
                 raise ValueError("unknown card or answer")
-            slugs = {m["slug"] for m in fa.MOVES} | {"other", ""}
+            slugs = {m["slug"] for m in product_moves(self.slug)} | {"other", ""}
             if body.get("correct_move", "") not in slugs:
                 raise ValueError("unknown move")
             rows = [t for t in read_csv(self.ticks_path) if t["card"] != card["card"]]
@@ -255,9 +262,10 @@ def serve(log, rec_id, offset, port):
         cards = read_csv(sample_path)
         print(f"{len(cards)} cards from {sample_path}")
     else:
-        cards, n_occ, n_cut = draw(log, offset)
+        cards, n_occ, n_cut = draw(log, offset, boss_of(rec))
         write_csv(sample_path, SAMPLE_FIELDS, cards)
         print(f"drew {len(cards)} cards (seed {SEED}) from {n_occ} occurrences and {n_cut} cut plays -> {sample_path}")
+    Handler.slug = boss_of(rec)
     Handler.rec, Handler.cards, Handler.ticks_path, Handler.video = rec, cards, folder / "occurrence_ticks.csv", video_path(rec)
     print(f"http://127.0.0.1:{port}", flush=True)
     ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
