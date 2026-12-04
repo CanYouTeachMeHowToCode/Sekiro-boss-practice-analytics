@@ -78,7 +78,8 @@ describe("RecordingsPage", () => {
     ]);
     expect(within(items[0]).getByText("Not analysed")).toBeInTheDocument();
     expect(within(items[1]).getByText("Report ready")).toBeInTheDocument();
-    expect(within(items[1]).getByText(/5:07 · 720p$/)).toBeInTheDocument();
+    expect(within(items[1]).getByText(/^Uploaded recording · genichiro\.mp4 · 5:07 · 720p$/)).toBeInTheDocument();
+    expect(await within(items[1]).findByRole("link", { name: /^Genichiro Ashina, uploaded / })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "+ Upload a Recording" })).toHaveAttribute("href", "/recordings/upload");
   });
 
@@ -111,7 +112,7 @@ describe("RecordingsPage", () => {
 
     expect(confirm).toHaveBeenCalledTimes(2);
     expect(recordingsApi.deleteRecording).toHaveBeenCalledWith("7");
-    expect(await screen.findByText("No recordings yet.")).toBeInTheDocument();
+    expect(await screen.findByText("No fights yet.")).toBeInTheDocument();
   });
 
   it("asks a visitor to log in", async () => {
@@ -127,7 +128,7 @@ describe("RecordingsPage", () => {
 
     renderList();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Failed to load your recordings.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Failed to load your fights.");
   });
 
   it("lists the companion app's fights with the recordings, newest first", async () => {
@@ -151,7 +152,7 @@ describe("RecordingsPage", () => {
     expect(within(items[2]).getByText("Companion app · 3:57 · reached phase 2")).toBeInTheDocument();
     expect(within(items[2]).getByText("Not analysed")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Or record with the companion app" })).toHaveAttribute("href", "/companion");
-    expect(screen.getByRole("link", { name: "All Your Fights Together" })).toHaveAttribute("href", "/fights/summary");
+    expect(screen.getByRole("link", { name: "Summary of the Companion App's Fights" })).toHaveAttribute("href", "/fights/summary");
   });
 
   it("names the boss of each fight, Owl (Father) too", async () => {
@@ -189,6 +190,6 @@ describe("RecordingsPage", () => {
     expect(await screen.findByText("报告已生成")).toBeInTheDocument();
     await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole("button", { name: "删除" }));
     expect(companionApi.deleteFight).toHaveBeenCalledWith("3");
-    expect(await screen.findByText("还没有录像。")).toBeInTheDocument();
+    expect(await screen.findByText("还没有战斗。")).toBeInTheDocument();
   });
 });

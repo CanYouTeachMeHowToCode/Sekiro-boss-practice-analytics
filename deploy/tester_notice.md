@@ -36,7 +36,7 @@ here or anywhere in the repository. English below.
 
 1. 打开网址，先输入共享密码（用户名 `tester`，密码另外发给你）。
 2. 注册你自己的账号。
-3. 在「我的录像」里上传录像。
+3. 在「我的战斗」里上传录像。
 
 ### 录像要求
 
@@ -133,7 +133,7 @@ Good to know:
 
 1. Open the site and enter the shared password first (user name `tester`; the password is sent to you separately).
 2. Register your own account.
-3. Upload a recording under "Recordings" in the menu.
+3. Upload a recording under "My Fights" in the menu.
 
 ### What the recording must be
 

@@ -82,7 +82,7 @@ describe("FightReportPage", () => {
     expect(await screen.findByText("Defeated Genichiro Ashina")).toBeInTheDocument();
     await screen.findAllByText("Hawk Shot");        // the moveset names the moves once it has loaded
     expect(screen.getByText("Companion app 0.1.0")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "All Your Fights Together" })).toHaveAttribute("href", "/fights/summary");
+    expect(screen.getByRole("link", { name: "Summary of the Companion App's Fights" })).toHaveAttribute("href", "/fights/summary");
     const table = screen.getByRole("table");
     const rows = within(table)
       .getAllByRole("row")
