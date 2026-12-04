@@ -7,6 +7,7 @@ import LoginPrompt from "../components/LoginPrompt";
 import { useLanguage } from "../i18n/language";
 import type { Fight, Recording } from "../types";
 import { fightName, fightOutcome, fightStatusLabel, isFightPending } from "../utils/fights";
+import { useBosses } from "../utils/useBosses";
 import { LIST_POLL_MS, formatDuration, formatUploadTime, isPending, statusLabel } from "../utils/recordings";
 
 type Item = { kind: "recording"; recording: Recording } | { kind: "fight"; fight: Fight };
@@ -20,6 +21,7 @@ export default function RecordingsPage() {
   const [items, setItems] = useState<Item[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [deleteFailed, setDeleteFailed] = useState(false);
+  const bosses = useBosses(user !== null);
 
   useEffect(() => {
     if (!user) return;
@@ -143,7 +145,7 @@ export default function RecordingsPage() {
                   <li key={`f${item.fight.id}`} className={`recording-item fight-item status-${item.fight.status}`}>
                     <div className="recording-main">
                       <Link to={`/fights/${item.fight.id}`} className="recording-name">
-                        {fightName(item.fight, language, t)}
+                        {fightName(item.fight, language, t, bosses[item.fight.boss_id])}
                       </Link>
                       <p className="recording-meta">
                         {[

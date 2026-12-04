@@ -12,6 +12,7 @@ import FailureClip from "../components/FailureClip";
 import LoginPrompt from "../components/LoginPrompt";
 import MoveCountsTable from "../components/MoveCountsTable";
 import MoveName from "../components/MoveName";
+import { bossName } from "../i18n/content";
 import { formatPhase, useLanguage } from "../i18n/language";
 import type { Language, MessageKey, Translate } from "../i18n/language";
 import type { AdminFightReport, Boss, Fight, FightFailure, FightOccurrence, FightReport } from "../types";
@@ -279,7 +280,7 @@ function Report({ report, boss, clipSrc }: { report: FightReport; boss: Boss | n
 
       <section className="fight-timeline">
         <h2>{t("fight.timeline")}</h2>
-        <p>{t("fight.timeline.intro")}</p>
+        <p>{t("fight.timeline.intro", { boss: boss ? bossName(boss, language) : t("fight.theBoss") })}</p>
         {occurrences.length === 0 ? (
           <p>{t("fight.timeline.none")}</p>
         ) : (
@@ -415,7 +416,7 @@ export default function FightReportPage({ admin = false }: { admin?: boolean }) 
       <Link to={back.to} className="back-link">
         {back.label}
       </Link>
-      <h1 className="recording-title">{fightName(fight, language, t)}</h1>
+      <h1 className="recording-title">{fightName(fight, language, t, boss)}</h1>
       {!admin && fight.status === "done" && (
         <p>
           <Link to="/fights/summary">{t("fight.summaryLink")}</Link>
@@ -468,7 +469,9 @@ export default function FightReportPage({ admin = false }: { admin?: boolean }) 
           <>
             <dt>{t("fight.result")}</dt>
             <dd>
-              {fight.won ? t("fight.result.won") : t("fight.result.notWon", { phase: fight.phase_reached ?? 1 })}
+              {fight.won
+                ? t("fight.result.won", { boss: boss ? bossName(boss, language) : t("fight.theBoss") })
+                : t("fight.result.notWon", { phase: fight.phase_reached ?? 1 })}
             </dd>
           </>
         )}

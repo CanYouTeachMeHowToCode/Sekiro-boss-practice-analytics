@@ -79,7 +79,7 @@ describe("FightReportPage", () => {
 
     renderReport();
 
-    expect(await screen.findByText("Defeated Genichiro")).toBeInTheDocument();
+    expect(await screen.findByText("Defeated Genichiro Ashina")).toBeInTheDocument();
     await screen.findAllByText("Hawk Shot");        // the moveset names the moves once it has loaded
     expect(screen.getByText("Companion app 0.1.0")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "All Your Fights Together" })).toHaveAttribute("href", "/fights/summary");
@@ -124,7 +124,7 @@ describe("FightReportPage", () => {
 
     expect(await screen.findByText("Waiting to be analysed…")).toBeInTheDocument();
     await act(() => vi.advanceTimersByTimeAsync(REPORT_POLL_MS));
-    expect(await screen.findByText("Defeated Genichiro")).toBeInTheDocument();
+    expect(await screen.findByText("Defeated Genichiro Ashina")).toBeInTheDocument();
   });
 
   it("says why a fight was not analysed", async () => {
@@ -137,7 +137,7 @@ describe("FightReportPage", () => {
 
     renderReport();
 
-    expect(await screen.findByText("No castle Genichiro fight was found in this log.")).toBeInTheDocument();
+    expect(await screen.findByText("No fight of this boss was found in this log.")).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 

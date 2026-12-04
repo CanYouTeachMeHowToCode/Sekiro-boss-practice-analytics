@@ -156,7 +156,7 @@ def test_a_retried_upload_is_stored_once(client, seeded_session, recordings_dir)
 
 @pytest.mark.parametrize("params,code", [
     ({"game_sha256": "0" * 64}, "unsupported_game"),
-    ({"boss": "owl-father"}, "unsupported_boss"),          # not yet analysed (research/ground_truth/plan_owl_father.md)
+    ({"boss": "isshin-sword-saint"}, "unsupported_boss"),  # not yet analysed (research/ground_truth/plan_sword_saint_isshin.md)
     ({"app_version": "0.0.9"}, "app_too_old"),
     ({"app_version": "latest"}, "bad_request"),
     ({"client_fight_id": "x"}, "bad_request"),
@@ -256,6 +256,28 @@ def test_the_worker_analyses_a_log(client, seeded_session):
     assert by_move["slash-combo"]["death"] == 1
     assert sum(m["came"] for m in report["by_move"]) + report["uncertain_occurrences"] == 13
     assert app_client(new_token(client)).get("/api/companion/fights").json()[0]["status"] == "done"
+
+
+OWL_LOG = Path(__file__).parent / "data" / "owl_father_phase_change.csv.gz"
+
+
+def test_the_worker_analyses_an_owl_log_with_his_moves(client, seeded_session):
+    fight_id = upload(app_client(new_token(client)), body=OWL_LOG.read_bytes(), boss="owl-father",
+                      app_version="0.3.0").json()["id"]
+    row = jobs.process_next_fight(seeded_session, GameLogAnalyzer())
+    assert row is not None and row.status == "done", row.error
+    assert row.boss.slug == "owl-father" and row.phase_reached == 2 and row.won is False and row.chain_mismatches == 0
+
+    report = client.get(f"/api/fights/{fight_id}").json()
+    assert report["fight"]["boss_id"] == "owl-father"
+    assert [(f["type"], f["move_id"], f["sure"]) for f in report["failures"]] == [
+        ("death", "mikiri-counter", True),
+        ("damage", "slash-combo", True),
+        ("posture_break", "backflip-shuriken", True),
+    ]
+    assert "fire-owl" in {o["move_id"] for o in report["occurrences"]}          # the bird's moves count too
+    (summary,) = client.get("/api/fights/summary").json()
+    assert summary["boss_id"] == "owl-father" and summary["fights"] == 1
 
 
 def test_a_log_without_castle_genichiro_is_rejected(client, seeded_session):

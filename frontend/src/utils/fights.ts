@@ -1,6 +1,7 @@
+import { bossName } from "../i18n/content";
 import type { Language, MessageKey, Translate } from "../i18n/language";
 import { messages } from "../i18n/messages";
-import type { Fight, FightStatus } from "../types";
+import type { BossSummary, Fight, FightStatus } from "../types";
 import { formatUploadTime } from "./recordings";
 
 /** Statuses the worker has not finished with: pages showing them check again. A log takes seconds. */
@@ -14,9 +15,16 @@ export function fightStatusLabel(fight: Fight, t: Translate): string {
   return t(`fightStatus.${fight.status}` as MessageKey);
 }
 
-/** When the fight was, by the player's clock (the upload time when the app did not say). */
-export function fightName(fight: Fight, language: Language, t: Translate): string {
-  return t("recordings.fightName", { time: formatUploadTime(fight.started_at ?? fight.created_at, language) });
+/** When the fight was, by the player's clock (the upload time when the app did not say), and against whom once the
+ * boss is known (the app records more than one boss since 0.3.0). */
+export function fightName(
+  fight: Fight,
+  language: Language,
+  t: Translate,
+  boss?: Pick<BossSummary, "name" | "name_zh"> | null
+): string {
+  const time = formatUploadTime(fight.started_at ?? fight.created_at, language);
+  return boss ? t("recordings.bossFightName", { boss: bossName(boss, language), time }) : t("recordings.fightName", { time });
 }
 
 /** "defeated him" / "reached phase 2", once analysed. */

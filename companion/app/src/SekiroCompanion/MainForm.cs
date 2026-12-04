@@ -31,8 +31,10 @@ internal sealed class MainForm : Form
     private static readonly Size Smallest = new(960, 640), Largest = new(1440, 960);
 
     private const string FirstPage = "/recordings";
-    // the moves only, not the boss page with its hand-recorded attempts (owner, 2026-11-30)
-    private const string MovesetPage = "/bosses/genichiro-ashina/moves";
+    // the moves only, not the boss page with its hand-recorded attempts (owner, 2026-11-30); of the boss last recorded
+    // since the app started (castle Genichiro before any)
+    private static string MovesetPage(string boss) => $"/bosses/{boss}/moves";
+    private string _lastBoss = Bosses.CastleGenichiro.Slug;
 
     private readonly Settings _settings = Settings.Load();
     private readonly Recorder _recorder = new();
@@ -100,7 +102,7 @@ internal sealed class MainForm : Form
         _recordings.Click += (_, _) => Go(FirstPage);
         _summary.Click += (_, _) => Go("/fights/summary");
         _uploadVideo.Click += (_, _) => Go("/recordings/upload");
-        _moveset.Click += (_, _) => Go(MovesetPage);
+        _moveset.Click += (_, _) => Go(MovesetPage(_lastBoss));
         _back.Click += (_, _) => { if (_webReady && _web.CanGoBack) _web.GoBack(); };
         _reload.Click += (_, _) => { if (_webReady) _web.Reload(); };
         _more.Click += (_, _) => _moreMenu.Show(_more, new Point(0, _more.Height));
@@ -328,10 +330,11 @@ internal sealed class MainForm : Form
             Recorder.GameState.NotRunning => Off,
             _ => Failed,
         };
+        if (s.Recording is not null) _lastBoss = s.Recording;
         _recording.Text = Strings.Field(Strings.RecordingLabel,
             s.Game != Recorder.GameState.Supported ? Strings.NotRecording
-            : s.Recording ? Strings.Recording
-            : s.UnsupportedFight ? Strings.UnsupportedFight
+            : s.Recording is not null ? Strings.Recording(s.Recording)
+            : s.Unsupported is not null ? Strings.UnsupportedFight(s.Unsupported)
             : Strings.Waiting);
         FitStatus();
     }

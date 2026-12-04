@@ -50,7 +50,7 @@ def test_the_package_has_no_other_tables():
 def test_every_boss_names_tables_the_package_has():
     from sekiro_analysis.gamelog import bosses
 
-    for boss in (*bosses.BOSSES.values(), bosses.OWL_FATHER, *bosses.OWL_FATHER.companions):
+    for boss in (*bosses.BOSSES.values(), *bosses.OWL_FATHER.companions):
         named = {boss.windows, boss.moveset, boss.catalog, boss.v2_actions, boss.actions, *boss.classes} - {""}
         assert named <= set(TABLES), boss.slug
         assert boss.attempt == boss.phases[0][0] and boss.winner == boss.phases[-1][0]
@@ -79,10 +79,10 @@ def test_owl_is_found_by_the_owner_confirmed_entities():
     assert not {1000990, 1110850} & set(bosses.OWL_FATHER.characters)
 
 
-def test_owl_is_not_open_to_uploads_before_his_measurement():
+def test_owl_is_open_to_uploads_since_he_passed_his_measurement():
     from sekiro_analysis.gamelog import bosses
 
-    assert bosses.OWL_FATHER.slug not in bosses.BOSSES
+    assert bosses.get("owl-father") is bosses.OWL_FATHER          # plan step 7, owner 2026-12-03
 
 
 def test_every_approved_owl_action_has_a_move_of_the_site():
@@ -160,7 +160,7 @@ def test_the_site_takes_fights_of_the_bosses_the_analysis_knows():
 
 def test_a_boss_the_analysis_does_not_know_is_an_error():
     with pytest.raises(KeyError):
-        fights.analyze(LOG, "owl-father")
+        fights.analyze(LOG, "isshin-sword-saint")
 
 
 @pytest.fixture(scope="module")
