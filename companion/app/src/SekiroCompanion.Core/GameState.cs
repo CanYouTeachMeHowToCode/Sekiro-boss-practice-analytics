@@ -33,7 +33,8 @@ public static class Layout
 /// never recorded</param>
 public sealed record BossFight(string Slug, IReadOnlySet<int> Entities, int Attempt, IReadOnlySet<int> Unsupported);
 
-/// <summary>The boss fights the app records. Castle Genichiro is the only one so far.</summary>
+/// <summary>The boss fights the app records: castle Genichiro, and Owl (Father) since 0.3.0 (the site analyses his fights
+/// since his measurement, research/ground_truth/plan_owl_father.md step 7).</summary>
 public static class Bosses
 {
     public static readonly BossFight CastleGenichiro = new(
@@ -47,7 +48,17 @@ public static class Bosses
             1100727,            // the prologue
         });
 
-    public static readonly IReadOnlyList<BossFight> All = [CastleGenichiro];
+    public static readonly BossFight OwlFather = new(
+        "owl-father",
+        new HashSet<int> { 1000900, 1000901 },    // Owl (c5060; his Reflection of Strength is the same entity), his bird (c5070)
+        1000900,
+        new HashSet<int>
+        {
+            1000990, 1000991,   // Inner Father and his bird
+            1110850,            // the Great Shinobi Owl at Ashina Castle
+        });
+
+    public static readonly IReadOnlyList<BossFight> All = [CastleGenichiro, OwlFather];
 
     /// <summary>Every entity the app looks for: the recorded fights' characters and the unsupported placements.</summary>
     public static readonly IReadOnlySet<int> Watched =
@@ -56,7 +67,10 @@ public static class Bosses
     /// <summary>The boss whose fight this entity belongs to, or null (an unsupported placement or anything else).</summary>
     public static BossFight? Of(int entity) => All.FirstOrDefault(b => b.Entities.Contains(entity));
 
-    public static bool IsUnsupported(int entity) => All.Any(b => b.Unsupported.Contains(entity));
+    /// <summary>The boss of which this entity is a placement the app does not record, or null.</summary>
+    public static BossFight? UnsupportedOf(int entity) => All.FirstOrDefault(b => b.Unsupported.Contains(entity));
+
+    public static bool IsUnsupported(int entity) => UnsupportedOf(entity) is not null;
 }
 
 public sealed record Character(ulong Chr, int? Hp, int? HpMax, int? Post, int? PostMax, float[]? Pos, ulong Modules);

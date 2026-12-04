@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import RecordingsPage from "./RecordingsPage";
+import * as bossesApi from "../api/bosses";
 import * as companionApi from "../api/companion";
 import * as recordingsApi from "../api/recordings";
 import { makeFight } from "../api/testFights";
@@ -25,6 +26,16 @@ vi.mock("../api/companion", async (importOriginal) => ({
   deleteFight: vi.fn(),
 }));
 
+vi.mock("../api/bosses", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api/bosses")>()),
+  getBosses: vi.fn(),
+}));
+
+const BOSS_LIST = [
+  { id: "genichiro-ashina", name: "Genichiro Ashina", name_zh: "苇名弦一郎", location: "", location_zh: null, crest: null },
+  { id: "owl-father", name: "Owl (Father)", name_zh: "义父", location: "", location_zh: null, crest: null },
+];
+
 function renderList(language: Language = "en", auth: Partial<AuthState> = {}) {
   return render(
     withAuth(
@@ -42,6 +53,7 @@ function renderList(language: Language = "en", auth: Partial<AuthState> = {}) {
 describe("RecordingsPage", () => {
   beforeEach(() => {
     vi.mocked(companionApi.listFights).mockResolvedValue([]);
+    vi.mocked(bossesApi.getBosses).mockResolvedValue(BOSS_LIST);
   });
 
   afterEach(() => {
@@ -134,11 +146,31 @@ describe("RecordingsPage", () => {
       "/fights/2",
     ]);
     expect(within(items[0]).getByText("Companion app · 3:57 · defeated him")).toBeInTheDocument();
+    expect(await within(items[0]).findByText(/^Genichiro Ashina, fight of /)).toBeInTheDocument();
     expect(within(items[0]).getByText("Report ready")).toBeInTheDocument();
     expect(within(items[2]).getByText("Companion app · 3:57 · reached phase 2")).toBeInTheDocument();
     expect(within(items[2]).getByText("Not analysed")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Or record with the companion app" })).toHaveAttribute("href", "/companion");
     expect(screen.getByRole("link", { name: "All Your Fights Together" })).toHaveAttribute("href", "/fights/summary");
+  });
+
+  it("names the boss of each fight, Owl (Father) too", async () => {
+    vi.mocked(recordingsApi.listRecordings).mockResolvedValue([]);
+    vi.mocked(companionApi.listFights).mockResolvedValue([makeFight({ id: "4", boss_id: "owl-father" })]);
+
+    renderList("zh");
+
+    expect(await screen.findByRole("link", { name: /^义父：.* 的战斗$/ })).toHaveAttribute("href", "/fights/4");
+  });
+
+  it("names no boss when the bosses cannot be loaded", async () => {
+    vi.mocked(bossesApi.getBosses).mockRejectedValue(new Error("offline"));
+    vi.mocked(recordingsApi.listRecordings).mockResolvedValue([]);
+    vi.mocked(companionApi.listFights).mockResolvedValue([makeFight({ id: "4", boss_id: "owl-father" })]);
+
+    renderList();
+
+    expect(await screen.findByRole("link", { name: /^Fight of / })).toHaveAttribute("href", "/fights/4");
   });
 
   it("checks again while a fight is being analysed and deletes a fight after confirmation", async () => {

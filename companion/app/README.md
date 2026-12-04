@@ -1,6 +1,7 @@
 # The companion app
 
-A small Windows app the player keeps open while fighting castle Genichiro (V4 M5, [`companion/plan.md`](../plan.md)).
+A small Windows app the player keeps open while fighting castle Genichiro or, since 0.3.0, Owl (Father) (V4 M5,
+[`companion/plan.md`](../plan.md); Owl: `research/ground_truth/plan_owl_father.md` step 8).
 It reads the boss's animations, HP and posture from the running game's memory, 60 times a second, and uploads each
 fight's log to the site, where the worker turns it into the report (`analysis/sekiro_analysis/gamelog`).
 
@@ -15,14 +16,15 @@ analysis stays on the server.
 - **Read-only.** It opens `sekiro.exe` with `PROCESS_VM_READ | PROCESS_QUERY_LIMITED_INFORMATION` and only calls
   `ReadProcessMemory`. It never writes to the game, injects code or changes game files, and needs no administrator
   rights: the same kind of access a speedrun timer's autosplitter uses.
-- **Only the game's numbers.** Wolf's and castle Genichiro's HP, posture, position and animation record. No screen
-  capture, nothing else on the computer.
+- **Only the game's numbers.** Wolf's and the boss's HP, posture, position and animation record (Owl's bird too). No
+  screen capture, nothing else on the computer.
 - **Only Sekiro 1.06 without mods.** `sekiro.exe` is checked by SHA-256; a `dinput8.dll` in the game folder must be
   the debug menu (`GameChecks.KnownDinput8`), so Mod Engine (Resurrection) and unknown mods are turned away
   (decision 6).
-- **Only castle Genichiro** is recorded (`Bosses` in `GameState.cs`: each boss fight the app records, by entity ID,
-  with its slug, which the upload sends). Inner Genichiro and the Sword Saint fight's Genichiro are recognised and
-  shown as not supported.
+- **Only the bosses the site analyses** are recorded: castle Genichiro, and Owl (Father) with his bird since 0.3.0
+  (`Bosses` in `GameState.cs`: each boss fight the app records, by entity ID, with its slug, which the upload sends).
+  Inner Genichiro, the Sword Saint fight's Genichiro, Inner Father and the Great Shinobi Owl are recognised and shown
+  as not supported. The window's "Moveset" opens the moves of the boss last recorded (castle Genichiro before any).
 - **The connection.** On the first run the player types the site's address from the invitation (no server address is
   built in: the private test's holds the server's IP). Logging in on the site inside the window connects the app: with
   that login's cookie it asks the site for a token (`POST /api/companion/tokens`, as the Companion App page does) that

@@ -5,6 +5,7 @@ import { useAuth } from "../auth/authContext";
 import { useLanguage } from "../i18n/language";
 import type { AdminCompanionLog, AdminFight, AdminRecording, AdminUser } from "../types";
 import { fightChecks, fightName, fightOutcome, fightRejectReason, fightStatusLabel } from "../utils/fights";
+import { useBosses } from "../utils/useBosses";
 import { LIST_POLL_MS, formatDuration, formatUploadTime, rejectReason, statusLabel } from "../utils/recordings";
 
 /** The read-only admin view of every user's recordings (owner decision, 2026-11-18) and of the fights the companion
@@ -18,6 +19,7 @@ export default function AdminPage() {
   const [logs, setLogs] = useState<AdminCompanionLog[] | null>(null);
   const [users, setUsers] = useState<AdminUser[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
+  const bosses = useBosses(user?.is_admin === true);
   const isAdmin = user?.is_admin === true;
 
   useEffect(() => {
@@ -158,7 +160,7 @@ export default function AdminPage() {
                     <tr key={f.id} className={`status-${f.status}`}>
                       <td>{f.owner}</td>
                       <td>
-                        <Link to={`/admin/fights/${f.id}`}>{fightName(f, language, t)}</Link>
+                        <Link to={`/admin/fights/${f.id}`}>{fightName(f, language, t, bosses[f.boss_id])}</Link>
                       </td>
                       <td>{fightStatusLabel(f, t)}</td>
                       <td>

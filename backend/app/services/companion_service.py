@@ -151,7 +151,7 @@ def fights_dir() -> Path:
 
 # The bosses whose fights the log analysis knows (sekiro_analysis.gamelog.bosses.BOSSES; the backend's tests check they
 # agree, since this image does not hold the analysis package). An upload names its boss; apps before 0.3.0 name none.
-FIGHT_BOSSES = ("genichiro-ashina",)
+FIGHT_BOSSES = ("genichiro-ashina", "owl-father")
 DEFAULT_FIGHT_BOSS = "genichiro-ashina"
 
 

@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AdminPage from "./AdminPage";
 import * as adminApi from "../api/admin";
+import * as bossesApi from "../api/bosses";
 import { makeFight } from "../api/testFights";
 import { makeRecording } from "../api/testRecordings";
 import { testUser, withAuth } from "../auth/testAuth";
@@ -18,6 +19,11 @@ vi.mock("../api/admin", async (importOriginal) => ({
   listAdminFights: vi.fn(),
   listCompanionLogs: vi.fn(),
   listAdminUsers: vi.fn(),
+}));
+
+vi.mock("../api/bosses", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api/bosses")>()),
+  getBosses: vi.fn(),
 }));
 
 const admin = { ...testUser, username: "chief", is_admin: true };
@@ -50,6 +56,7 @@ describe("AdminPage", () => {
     vi.mocked(adminApi.listAdminFights).mockResolvedValue([]);
     vi.mocked(adminApi.listCompanionLogs).mockResolvedValue([]);
     vi.mocked(adminApi.listAdminUsers).mockResolvedValue([]);
+    vi.mocked(bossesApi.getBosses).mockResolvedValue([]);
   });
 
   it("lists the users, each with a link to their summary", async () => {

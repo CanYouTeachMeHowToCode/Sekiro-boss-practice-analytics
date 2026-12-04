@@ -32,9 +32,22 @@ internal static class Strings
     public static string GameModEngine => T("Mod Engine is loaded: mods are not supported", "检测到 Mod Engine：不支持 mod");
     public static string GameUnknownMod => T("an unknown dinput8.dll is loaded: mods are not supported", "检测到不认识的 dinput8.dll：不支持 mod");
 
-    public static string Waiting => T("waiting for castle Genichiro", "等弦一郎（天守阁）出现");
-    public static string Recording => T("recording this fight", "正在记录这一场");
-    public static string UnsupportedFight => T("this Genichiro is not supported (castle Genichiro only)", "这个弦一郎不支持（只支持天守阁弦一郎）");
+    /// <summary>A boss the app records, by its slug (Bosses).</summary>
+    public static string BossName(string slug) => slug switch
+    {
+        "genichiro-ashina" => T("castle Genichiro", "天守阁弦一郎"),
+        "owl-father" => T("Owl (Father)", "义父"),
+        _ => slug,
+    };
+
+    public static string Waiting => T("waiting for castle Genichiro or Owl (Father)", "等天守阁弦一郎或义父出现");
+    public static string Recording(string boss) => T($"recording this fight ({BossName(boss)})", $"正在记录这一场（{BossName(boss)}）");
+    public static string UnsupportedFight(string boss) => boss switch
+    {
+        "owl-father" => T("this Owl is not supported (Owl (Father) at Hirata Estate only)",
+                          "这个枭不支持（只支持平田宅邸的义父）"),
+        _ => T("this Genichiro is not supported (castle Genichiro only)", "这个弦一郎不支持（只支持天守阁弦一郎）"),
+    };
     public static string NotRecording => T("—", "—");
 
     public static string Uploaded(int n) => T($"all fights sent ({n} this session)", $"都已上传（这次打开后 {n} 场）");

@@ -436,6 +436,23 @@ public class BossesTests
     }
 
     [Fact]
+    public void OwlFatherIsRecordedWithHisBirdAndTheOtherOwlsAreRecognised()
+    {
+        var owl = Bosses.OwlFather;
+        Assert.Equal("owl-father", owl.Slug);
+        Assert.Equal(new HashSet<int> { 1000900, 1000901 }, owl.Entities.ToHashSet());
+        Assert.Equal(1000900, owl.Attempt);
+        Assert.Same(owl, Bosses.Of(1000901));                 // the bird belongs to his fight
+        foreach (int other in new[] { 1000990, 1000991, 1110850 })      // Inner Father, his bird, the Great Shinobi Owl
+        {
+            Assert.Null(Bosses.Of(other));
+            Assert.Same(owl, Bosses.UnsupportedOf(other));
+        }
+        Assert.Null(Bosses.UnsupportedOf(1000900));
+        Assert.Same(Bosses.CastleGenichiro, Bosses.UnsupportedOf(1110890));
+    }
+
+    [Fact]
     public void NoEntityBelongsToTwoBosses()
     {
         var all = Bosses.All.SelectMany(b => b.Entities.Concat(b.Unsupported)).ToList();

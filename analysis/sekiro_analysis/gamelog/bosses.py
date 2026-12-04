@@ -4,8 +4,8 @@ the few rules of its own. Everything else in gamelog is the same for every boss:
 chain check.
 
 A boss is found in a log by entity ID (research/ground_truth/characters/<boss>.json, owner-confirmed), never by its HP,
-which changes with the save. Castle Genichiro is the only boss the site takes so far. Owl (Father) is defined here for his
-measurement (plan steps 6-7) and joins BOSSES once he passed it.
+which changes with the save. The site takes the fights of every boss in BOSSES: castle Genichiro, and Owl (Father)
+since he passed his measurement (plan step 7, owner 2026-12-03).
 """
 from dataclasses import dataclass, field
 
@@ -100,7 +100,7 @@ OWL_FATHER = Boss(
     **_OWL_TABLES,
 )
 
-BOSSES = {b.slug: b for b in (GENICHIRO,)}
+BOSSES = {b.slug: b for b in (GENICHIRO, OWL_FATHER)}
 
 
 def get(slug):

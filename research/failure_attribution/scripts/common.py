@@ -38,10 +38,10 @@ def boss_of(rec: dict) -> str:
 
 
 def analysis_boss(slug: str):
-    """The boss as the game-state analysis knows it (Owl is not in bosses.BOSSES before his measurement)."""
+    """The boss as the game-state analysis knows it."""
     from sekiro_analysis.gamelog import bosses
 
-    return bosses.OWL_FATHER if slug == bosses.OWL_FATHER.slug else bosses.get(slug)
+    return bosses.get(slug)
 
 
 def recordings() -> dict:
