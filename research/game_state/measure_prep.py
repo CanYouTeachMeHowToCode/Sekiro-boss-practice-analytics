@@ -10,7 +10,7 @@ checks, per fight of the boss:
 - unknown animations: an ID the boss's TAE classes do not know;
 - chain check: plays with the verdict 对不上;
 - posture breaks whose posture value did not jump back to its maximum (a break that the analysis may have misread).
-None of them shows a move or a failure, so they can be run before the owner's blind labels.
+None of them names a move, so they can be run before the owner's blind labels (the posture breaks are only counted).
 
 offset: t_unix of the log minus the video's time, for review_export.py and tick_page.py. Each fight's HP drops are lined up
 with the drops of Wolf's HP bar in the video (gamelog/align.py, which the worker uses), and every fight must agree within
