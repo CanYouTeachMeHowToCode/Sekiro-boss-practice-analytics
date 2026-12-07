@@ -33,25 +33,32 @@ def rows_of(name):
     return list(csv.DictReader(open(GT / name, encoding="utf-8")))
 
 
-info = {(r["character"], int(r["anim"][5:])): r for r in rows_of(f"engine/{D.REACHABILITY}")}
+def aid(name):
+    """a000_003000 -> 3000, a100_003055 -> 100003055: the ID the game, the logs and the tables use (a boss can play
+    several animation sets, Sword Saint Isshin a000 and a100)."""
+    return int(name[1:4]) * 1_000_000 + int(name[5:])
+
+
+info = {(r["character"], aid(r["anim"])): r for r in rows_of(f"engine/{D.REACHABILITY}")}
 catalog = rows_of(f"semantic/{D.SLUG}_catalog.csv")
 chains = defaultdict(list)
 damage = {}
 for r in catalog:
     for a in (r["attack_anims"] + " " + r["throw_anims"] + " " + r["bullet_anims"]).split():
         chains[(r["character"], int(a))].append(r["entry"])
-    for a, peril, text in re.findall(r"(\d{4,5})(危?)\(([^)]*)\)", r["damage"]):
+    for a, peril, text in re.findall(r"(\d{4,9})(危?)\(([^)]*)\)", r["damage"]):
         damage[(r["character"], int(a))] = (peril, text)
 
 
 def reaction(a):
+    a %= 100_000_000
     return a in REACT or 8000 <= a < 10000 or a >= 400000
 
 
 plays, seen = Counter(), defaultdict(list)
 for obs in D.OBSERVATIONS:
     for r in rows_of(f"{obs}/occurrences.csv"):
-        a = int(r["anim"][5:])
+        a = aid(r["anim"])
         plays[(r["character"], a, r["phase"])] += 1
         seen[(obs, r["fight"], r["character"])].append((float(r["t_s"]), a, float(r["reached_s"])))
 before, after = defaultdict(Counter), defaultdict(Counter)
@@ -64,7 +71,7 @@ for (_, _, char), l in seen.items():
 hit = Counter()
 for obs in D.OBSERVATIONS:
     for r in rows_of(f"{obs}/losses.csv"):
-        for c, a in {(c, int(a)) for c, a in re.findall(r"(c\d{4}) a000_(\d{6})", r["in_window"])}:
+        for c, a in {(c, aid(a)) for c, a in re.findall(r"(c\d{4}) (a\d{3}_\d{6})", r["in_window"])}:
             hit[(c, a)] += 1
 
 
