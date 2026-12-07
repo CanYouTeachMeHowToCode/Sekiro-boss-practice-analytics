@@ -1,11 +1,13 @@
 """A game-state log of a boss fight as ground-truth evidence: which animations were played, when, and what hit Wolf.
 
 Usage: python -I log_observation.py <boss> <fights.csv> <observation_dir>
-    boss         owl_father
+    boss         owl_father, sword_saint_isshin (Isshin himself, three phases), genichiro_tomoe (the Way of Tomoe
+                 Genichiro of the Sword Saint fight, one phase; owner 2026-12-03: done with Isshin, counted apart)
     fights.csv   research/game_state/sekiro_state.py `fights` (local only, never committed)
 
 Writes to <observation_dir>:
-    fights.csv       one row per fight: when it was loaded, when phase 2 started, the boss's HP at the end, Wolf's deaths
+    fights.csv       one row per fight: when it was loaded, when each later phase started, the boss's HP at the end,
+                     Wolf's deaths
     occurrences.csv  every animation play of the boss's characters: fight, phase, seconds into the log, how far it got
     coverage.csv     every TAE entry of those characters, with the plays in each phase (for reachability.py)
     losses.csv       every HP loss of Wolf, with the boss's damage windows it fell in
@@ -13,8 +15,8 @@ Writes to <observation_dir>:
 Times are seconds from the start of the log. The log has no picture and no overlay: it is what the game's memory says.
 
 A play starts when an animation appears in the character's ten newest entries, or when its time jumps back (the same
-animation started again). `reached_s` is the latest time into it. A fight is one instance of the boss in memory. Phase 2
-starts when his HP refills after the deathblow (it reads 1 until then). A loss is `in_window` when it fell in a damage
+animation started again). `reached_s` is the latest time into it. A fight is one instance of the boss in memory. The
+next phase starts each time his HP refills after a deathblow (it reads 1 until then). A loss is `in_window` when it fell in a damage
 window of engine/<boss>_attack_windows.csv, from BEFORE earlier to AFTER later. A projectile hits after it has left, so
 a loss outside every window can still be a projectile's.
 """
@@ -25,10 +27,16 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 ENGINE = Path(__file__).resolve().parents[2] / "engine"
-BOSSES = {"owl_father": {"characters": {1000900: "c5060", 1000901: "c5070"}, "boss": 1000900,
+BOSSES = {"owl_father": {"characters": {1000900: "c5060", 1000901: "c5070"}, "boss": 1000900, "phases": 2,
                          "reachability": "owl_father_ai_reachability.csv",
-                         "windows": "owl_father_attack_windows.csv"}}
-PHASES = (1, 2)
+                         "windows": "owl_father_attack_windows.csv"},
+          "sword_saint_isshin": {"characters": {1120860: "c5400"}, "boss": 1120860, "phases": 3,
+                                 "reachability": "sword_saint_isshin_ai_reachability.csv",
+                                 "windows": "sword_saint_isshin_attack_windows.csv"},
+          # same model, AI and TAE as castle Genichiro's phase 3: the castle tables list its entries and windows
+          "genichiro_tomoe": {"characters": {1120830: "c7110"}, "boss": 1120830, "phases": 1,
+                              "reachability": "genichiro_castle_ai_reachability.csv",
+                              "windows": "genichiro_attack_windows.csv"}}
 BEFORE, AFTER = 0.05, 0.12          # seconds around a damage window
 REFILL = 500                        # an HP rise above this is the refill after a deathblow
 RAW_LEN = 2 * 0x120                 # hex characters of one animation record
@@ -89,8 +97,9 @@ def read(path, boss):
     return fights
 
 
-def phase2_start(hp):
-    return next((b[0] for a, b in zip(hp, hp[1:]) if a[1] <= 1 and b[1] - a[1] > REFILL), None)
+def phase_starts(hp, phases):
+    """When each phase after the first started: the refills after a deathblow, at most phases - 1."""
+    return [b[0] for a, b in zip(hp, hp[1:]) if a[1] <= 1 and b[1] - a[1] > REFILL][:phases - 1]
 
 
 def losses(n, f, phase, windows):
@@ -127,19 +136,21 @@ def main(boss_name, log, out):
             w.writerows(rows)
         print(f"{file}: {len(rows)} rows")
 
+    phases = tuple(range(1, boss["phases"] + 1))
     fight_rows, occ_rows, loss_rows, occ = [], [], [], Counter()
     for n, f in enumerate(read(log, boss), 1):
-        p2 = phase2_start(f["boss"])
+        starts = phase_starts(f["boss"], boss["phases"])
 
-        def phase(t, p2=p2):
-            return 2 if p2 is not None and t >= p2 else 1
+        def phase(t, starts=starts):
+            return 1 + sum(t >= s for s in starts)
         for p in f["plays"]:
             occ[(p["character"], p["anim"], phase(p["t"]))] += 1
             occ_rows.append({"fight": n, "phase": phase(p["t"]), "t_s": f"{p['t']:.3f}", "character": p["character"],
                              "anim": name(p["anim"]), "reached_s": f"{p['reached']:.3f}"})
         lost = losses(n, f, phase, windows)
         loss_rows += lost
-        fight_rows.append({"fight": n, "start_s": f"{f['start']:.1f}", "phase2_s": "" if p2 is None else f"{p2:.1f}",
+        fight_rows.append({"fight": n, "start_s": f"{f['start']:.1f}",
+                           **{f"phase{p}_s": f"{starts[p - 2]:.1f}" if len(starts) > p - 2 else "" for p in phases[1:]},
                            "end_s": f"{f['end']:.1f}", "boss_hp_at_end": f["boss"][-1][1],
                            "wolf_hp_zero": sum(r["hp_after"] == 0 for r in lost)})
     write("fights.csv", fight_rows)
@@ -147,10 +158,12 @@ def main(boss_name, log, out):
     write("losses.csv", loss_rows)
     seen, cov = set(), []
     for r in csv.DictReader(open(ENGINE / boss["reachability"], encoding="utf-8")):
+        if r["character"] not in boss["characters"].values():
+            continue                                    # castle Genichiro's table also lists c7100
         a = int(r["anim"][1:4]) * 1_000_000 + int(r["anim"][5:])
         seen.add((r["character"], a))
         cov.append({"character": r["character"], "anim": r["anim"],
-                    **{f"occ_phase{p}": occ[(r["character"], a, p)] for p in PHASES}})
+                    **{f"occ_phase{p}": occ[(r["character"], a, p)] for p in phases}})
     write("coverage.csv", cov)
     extra = sorted({(c, name(a)) for c, a, _ in occ if (c, a) not in seen})
     print("played but not in the TAE:", extra or "none")
