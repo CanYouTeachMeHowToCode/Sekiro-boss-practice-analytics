@@ -3,16 +3,18 @@
 Usage:
     python -I reachability.py <moves_dir> <tae_dir> <coverage.csv> <out.csv>                      castle Genichiro
     python -I reachability.py --boss owl_father <moves_dir> <tae_dir> <out.csv> [<coverage.csv>]  Owl (Father)
-    python -I reachability.py --boss sword_saint_isshin <moves_dir> <tae_dir> <out.csv>          Sword Saint Isshin
+    python -I reachability.py --boss sword_saint_isshin <moves_dir> <tae_dir> <out.csv> [<coverage.csv> ...]
+                                                                                                  Sword Saint Isshin
 
     moves_dir     ai_moves.py output: <ai>_moves.json for the fight's AIs and the related AIs below
     tae_dir       tae_dump.py output: <character>_tae.json
     coverage.csv  observations/vanilla/<boss>/<recording>/coverage.csv (recorded occurrences per phase; one with a
                   `character` column, from scripts/log/log_observation.py, is read per character); without it (no
-                  recording yet) the recorded_phaseN columns stay empty and the status is reachable / not_reachable
+                  recording yet) the recorded_phaseN columns stay empty and the status is reachable / not_reachable.
+                  Several coverage files (several logs) are added up.
 
 One row per TAE entry of each fight character (Genichiro: c7100 compared with castle phases 1-2, c7110 with phase 3;
-Owl (Father): c5060 in phases 1-2, the bird c5070 in phase 2).
+Owl (Father): c5060 in phases 1-2, the bird c5070 in phase 2; Sword Saint Isshin: c5400 in his own phases 1-3).
 
 Category, from the TAE events (an ImportOtherAnim entry uses the events of the entry it imports):
   attack      has InvokeAttackBehavior
@@ -26,6 +28,7 @@ Throw follow-ups are played by the game when the catch connects; no AI requests 
 phase where its catch can: <prefix>_ai_phaseN copies the catch, <prefix>_ai_paths stays empty (no AI function requests
 it) and throw_after names the catch. Genichiro: throws.FOLLOW_UPS (c7100 3020 -> 4100, c7110 3009 -> 4110,
 owner-confirmed 2026-11-27). Owl (Father): OWL_FOLLOW_UPS below, paired by judge numbers only, to confirm in a recording.
+Sword Saint Isshin: none. No attack of his has a throw type, so his throw entry 4100 never plays (NOTES below).
 
 Castle Genichiro wiring (map m11_01, params, events; see characters/genichiro.json):
   phases 1-2  AI 710000, NpcParam 71001000: boss has SpEffect 200050, not 200051; remaining deathblows 2 then 1
@@ -65,15 +68,17 @@ Read from the decompiled scripts and the events, applied on top of ai_moves.py:
           then 20000 from its logic script on AI command 30 (11005935, 3 s after Owl reappears)
 Related AIs, listed in requested_by_other_ai: 506300 Inner Father, 506001 Great Shinobi Owl, 507300 Inner Father's bird.
 
-Sword Saint Isshin wiring (map m11_02, events in m11_02_00_00; see characters/isshin.json), proposed 2026-12-01, not yet
-checked in a recording. Only Isshin himself is analysed (owner, 2026-12-01): the story fight's first phase, the Way of
-Tomoe Genichiro (c7110, 1120830), is skipped, and the Reflection of Strength rematch (m11_02_54_00) starts with Isshin.
-One character can be driven by several AIs (FIGHT), each playing its own animation set (OFFSET):
-  phase 2     c5400 (1120860), AI 540000, set a000. After the first deathblow (remaining deathblows <= 2) it chooses only
-              Act40 / Kengeki40 (3015), which therefore counts in phase 3
-  phases 3-4  c5400, AI 540010 (event 11125872 sets think param 54000100), set a100 (IDs 100000000 + n): three of its
-              requests exist only in a100. 3055 / 3056 replace 3022 / 3009 once remaining deathblows <= 1 and timer 11
-              has run out; Act45 (3090) needs remaining deathblows <= 1: phase 4 only
+Sword Saint Isshin wiring (map m11_02, events in m11_02_00_00; see characters/isshin.json), proposed 2026-12-01 and
+checked against logged fights of 2026-12-04 and 2026-12-07 (observations/vanilla/sword_saint_isshin/). Only Isshin himself
+is analysed here; the Way of Tomoe Genichiro (c7110, 1120830) before him in the story fight is its own fight (owner,
+2026-12-03), and the Reflection of Strength rematch (m11_02_54_00) starts with Isshin. His phases are numbered 1-3 (owner,
+2026-12-03). One character can be driven by several AIs (FIGHT), each playing its own animation set (OFFSET):
+  phase 1     c5400 (1120860), AI 540000, set a000. After the first deathblow (remaining deathblows <= 2) it chooses only
+              Act40 / Kengeki40 (3015), which therefore counts in phase 2
+  phases 2-3  c5400, AI 540010 (event 11125872 sets think param 54000100), set a100 (IDs 100000000 + n): three of its
+              requests exist only in a100 (the logs: a000 only in phase 1, a100 from phase 2). 3055 / 3056 replace
+              3022 / 3009 once remaining deathblows <= 1 and timer 11 has run out; Act45 (3090) needs remaining
+              deathblows <= 1: phase 3 only
 Related AIs: 540300 / 540310 Inner Isshin, 543000 Isshin Ashina.
 """
 import csv
@@ -91,11 +96,13 @@ if args[:1] == ["--boss"]:
     BOSS, args = args[1], args[2:]
 if BOSS == "genichiro":
     moves_dir, tae_dir, cov_path, out_path = args
+    cov_paths = [cov_path]
 elif BOSS in ("owl_father", "sword_saint_isshin"):
     moves_dir, tae_dir, out_path = args[:3]
-    cov_path = args[3] if len(args) > 3 else None
+    cov_paths = args[3:]
 else:
     raise SystemExit(__doc__)
+NOTES = {}      # (character, animation) -> why it is not reachable, put before the reasons read from the AI
 
 if BOSS == "genichiro":
     FIGHT = {"710000": ("c7100", ("1", "2")), "711000": ("c7110", ("3",))}
@@ -173,27 +180,29 @@ elif BOSS == "owl_father":
         return [f"{o}({label}): " + ", ".join(requests(o, anim, True))
                 for o, label in RELATED[char].items() if requests(o, anim, True)]
 else:
-    FIGHT = {"540000": ("c5400", ("2",)), "540010": ("c5400", ("3", "4"))}
+    FIGHT = {"540000": ("c5400", ("1",)), "540010": ("c5400", ("2", "3"))}
     # 540010 plays the a100 set: three of its requests (3055, 3056, 3066) exist only there, and every one is there
     OFFSET = {"540010": 100_000_000, "540310": 100_000_000}
-    PHASES, PREFIX = ("2", "3", "4"), "fight"           # the site's numbering: phase 1 is the skipped Tomoe phase
+    PHASES, PREFIX = ("1", "2", "3"), "fight"           # Isshin's own phases (owner, 2026-12-03)
     EXCLUDE_FUNCS = {
         "540000": {"Kengeki20": "Boss 带 200050 时权重被清零"},
         "540010": {},
     }
     AFTER_FIRST = "剩余忍杀数 ≤ 2:第一次忍杀之后、事件换 AI(54000100)之前"
-    LIGHTNING = "剩余忍杀数 ≤ 1(第 4 阶段)且计时器 11 已结束"
+    LIGHTNING = "剩余忍杀数 ≤ 1(第 3 阶段)且计时器 11 已结束"
     SPECIAL = {
-        ("540000", "Act40", 3015): ({"3"}, AFTER_FIRST),
-        ("540000", "Kengeki40", 3015): ({"3"}, AFTER_FIRST),
-        ("540010", "*", 3055): ({"4"}, LIGHTNING),
-        ("540010", "*", 3056): ({"4"}, LIGHTNING),
-        ("540010", "Act45", 3090): ({"4"}, "剩余忍杀数 ≤ 1(第 4 阶段)"),
+        ("540000", "Act40", 3015): ({"2"}, AFTER_FIRST),
+        ("540000", "Kengeki40", 3015): ({"2"}, AFTER_FIRST),
+        ("540010", "*", 3055): ({"3"}, LIGHTNING),
+        ("540010", "*", 3056): ({"3"}, LIGHTNING),
+        ("540010", "Act45", 3090): ({"3"}, "剩余忍杀数 ≤ 1(第 3 阶段)"),
     }
-    FORCED = {("c5400", 20200): ({"4"}, "11125874")}
-    # Isshin's 4100 shares judge 230 with the attack of 3075, which his phase-2 AI requests: paired by that, to confirm
-    # in a recording
-    FOLLOW_UPS = {("c5400", 4100): 3075}
+    FORCED = {("c5400", 20200): ({"3"}, "11125874")}
+    # The 2026-12-01 table paired 4100 with 3075 by their shared judge 230. Wrong: 3075's judge has no throw type, and no
+    # attack of Isshin's has one, so he cannot catch Wolf; the logs never show 4100, and the owner read 3075 on the dev
+    # menu video as his deflect of Wolf's thrust (2026-12-07).
+    FOLLOW_UPS = {}
+    NOTES = {("c5400", 4100): "投技的后续,但一心没有任何攻击带投技类型,发不起投技(3075 和它共用判定 230,没有投技类型)"}
     RELATED = {"c5400": {"540300": "心中的一心,剑", "540310": "心中的一心,枪", "543000": "苇名一心(修罗)"}}
 
     def is_marker(e, char):
@@ -215,7 +224,24 @@ def special(ai, fn, anim):
     """The phase rule of one request (SPECIAL; "*" stands for every function of that AI), or None."""
     return SPECIAL.get((ai, fn, anim)) or SPECIAL.get((ai, "*", anim))
 moves = {ai: json.load(open(f"{moves_dir}/{ai}_moves.json", encoding="utf-8")) for ai in LOAD}
-cov = {(r.get("character"), r["anim"]): r for r in csv.DictReader(open(cov_path, encoding="utf-8"))} if cov_path else None
+
+
+def read_coverage(paths):
+    """Coverage files added up per (character, animation); a single file is read as it is."""
+    out = {}
+    for p in paths:
+        for r in csv.DictReader(open(p, encoding="utf-8")):
+            k = (r.get("character"), r["anim"])
+            if k not in out:
+                out[k] = dict(r)
+                continue
+            for col, v in r.items():
+                if col.startswith("occ_phase"):
+                    out[k][col] = str(int(out[k][col]) + int(v))
+    return out
+
+
+cov = read_coverage(cov_paths) if cov_paths else None
 
 
 def recorded_row(char, anim):
@@ -283,6 +309,8 @@ for char in dict.fromkeys(c for c, _ in FIGHT.values()):
         else:
             row[f"{PREFIX}_status"] = "reachable" if reachable else "not_reachable"
         why = []
+        if not reachable and (char, anim) in NOTES:
+            why.append(NOTES[(char, anim)])
         if not reachable:
             own = [(ai, anim - offset) for ai, _, offset in drivers if 0 <= anim - offset < 100_000_000]
             for ai, base in own:
