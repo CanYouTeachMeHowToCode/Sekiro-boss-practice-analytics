@@ -20,7 +20,9 @@ reader of the dev-menu recordings, or fights.LogOverlay for a game-state log), f
      perilous-thrust (危·突刺).
 
 A boss with an action table (Boss.actions; Owl (Father), owner 2026-12-02) skips 2-4: the move is the one the table gives the
-animation that hit, whatever its chain. The chain check still tells which animations are one play. Characters that fight at
+animation that hit, whatever its chain, except where the owner set a rule by context: by the animation before it
+(Boss.by_previous) or by the chain entry the chain check leaves it in (Boss.by_entry; the Way of Tomoe Genichiro's 3003
+in Act41, 2026-12-07). The chain check still tells which animations are one play. Characters that fight at
 the same time (Boss.companions; Owl's bird) are read as partners of the first one, and any of them can have hit.
 
 Failures, merged by the owner's rules (research/failure_attribution/plan.md, 2026-10-16):
@@ -200,7 +202,15 @@ def moves_of_hit(char, anim, entries, phase, prev, boss=bosses.GENICHIRO):
     table counts the animation as (Tables.v2_move)."""
     t = tables(boss)
     if t.action:
-        return [m for m in t.moves if m["slug"] == t.action.get((char, anim))], ""
+        slug, how = t.action.get((char, anim)), ""
+        pick = boss.by_previous.get(anim, {}).get(prev)
+        if pick:
+            slug, how = pick, f"（前面是 {prev}）"
+        else:
+            for entry, s in boss.by_entry.get(anim, {}).items():
+                if entries and set(entries) <= {entry}:
+                    slug, how = s, f"（在 {entry} 里）"
+        return [m for m in t.moves if m["slug"] == slug], how
     apart = t.v2_move.get((char, anim))
     if apart:
         return [m for m in t.moves if m["slug"] == apart], "（版本 2 单独算）"

@@ -24,11 +24,23 @@ TABLES = {
     "owl_father_actions.csv": "semantic/owl_father_actions.csv",
     "owl_father_catalog.csv": "semantic/owl_father_catalog.csv",
     "owl_father_tae_classes.csv": "engine/owl_father_tae_classes.csv",
+    "sword_saint_isshin_attack_windows.csv": "engine/sword_saint_isshin_attack_windows.csv",
+    "sword_saint_isshin_actions.csv": "semantic/sword_saint_isshin_actions.csv",
+    "sword_saint_isshin_catalog.csv": "semantic/sword_saint_isshin_catalog.csv",
+    "sword_saint_isshin_tae_classes.csv": "engine/sword_saint_isshin_tae_classes.csv",
+    "genichiro_tomoe_actions.csv": "semantic/genichiro_tomoe_actions.csv",
+    "genichiro_tomoe_catalog.csv": "semantic/genichiro_tomoe_catalog.csv",
+    "genichiro_tomoe_tae_classes.csv": "engine/genichiro_tomoe_tae_classes.csv",
 }
 LOG = Path(__file__).parent / "data" / "companion_phase3_lightning.csv.gz"
 # 76 s of the owner's second fight of 2026-12-02 (game numbers only): the first deathblow, the bird, a Mikiri Counter that
 # killed, a resurrection, the fire owl, two slashes of one combo, and a posture break by the shuriken fan
 OWL_LOG = Path(__file__).parent / "data" / "owl_father_phase_change.csv.gz"
+# 150 s of the owner's first Sword Saint fight of 2026-12-07 (game numbers only, Wolf and Isshin): both deathblows, the
+# phase 2-3 moves of the a100 set, his lightning and one lightning reversal
+ISSHIN_LOG = Path(__file__).parent / "data" / "isshin_phases_lightning.csv.gz"
+# 20 s of the owner's Way of Tomoe Genichiro fight of 2026-12-07 (Wolf and Tomoe): the Mortal Blade that hit
+TOMOE_LOG = Path(__file__).parent / "data" / "tomoe_mortal_blade.csv.gz"
 
 
 def text(path: Path) -> str:
@@ -50,7 +62,7 @@ def test_the_package_has_no_other_tables():
 def test_every_boss_names_tables_the_package_has():
     from sekiro_analysis.gamelog import bosses
 
-    for boss in (*bosses.BOSSES.values(), *bosses.OWL_FATHER.companions):
+    for boss in (*bosses.BOSSES.values(), *bosses.OWL_FATHER.companions, bosses.ISSHIN, bosses.TOMOE):
         named = {boss.windows, boss.moveset, boss.catalog, boss.v2_actions, boss.actions, *boss.classes} - {""}
         assert named <= set(TABLES), boss.slug
         assert boss.attempt == boss.phases[0][0] and boss.winner == boss.phases[-1][0]
@@ -110,6 +122,86 @@ def test_an_owl_fight_is_counted_by_the_action_that_hit():
     ]
     moves = {m for o in fight.occurrences for m in o.moves}
     assert {"fire-owl", "owl-teleport", "shadowrush", "stomp-deathblow"} <= moves   # the bird's 3004 is read too
+
+
+def test_isshin_and_tomoe_are_found_by_the_owner_confirmed_entities():
+    import json
+
+    from sekiro_analysis.gamelog import bosses
+
+    def models(name):
+        placements = json.loads((REPO / f"research/ground_truth/characters/{name}.json").read_text(encoding="utf-8"))
+        return {p["entity"]: p["part"][:5] for p in placements["placements"]}
+
+    assert bosses.ISSHIN.characters == {1120860: models("isshin")[1120860]} == {1120860: "c5400"}
+    assert bosses.TOMOE.characters == {1120830: models("genichiro")[1120830]} == {1120830: "c7110"}
+    # measured first (plan_sword_saint_isshin.md, step 7): the site does not take their fights yet
+    assert "isshin-sword-saint" not in bosses.BOSSES and "genichiro-way-of-tomoe" not in bosses.BOSSES
+
+
+def test_every_approved_isshin_and_tomoe_action_has_a_move_of_the_site():
+    import json
+
+    from sekiro_analysis.gamelog import bosses
+
+    seed = {b["id"]: b for b in json.loads((REPO / "backend/seed/bosses.json").read_text(encoding="utf-8"))}
+    for boss, actions in ((bosses.ISSHIN, 64), (bosses.TOMOE, 42)):
+        table = attribution.tables(boss)
+        assert len(table.action) == actions
+        assert {m["slug"] for m in table.moves} == {m["id"] for p in seed[boss.slug]["phases"] for m in p["moves"]}
+
+
+def test_isshins_second_animation_set_keeps_its_own_ids_in_the_chain_check():
+    from sekiro_analysis.gamelog import bosses, chains
+
+    c = chains.chains_of(bosses.ISSHIN)
+    # a100's 3000 -> 3001 (phases 2-3) is not a000's 3000 -> 3001 (phase 1)
+    assert c.step[("c5400", "2", "100003000", "100003001")] and c.step[("c5400", "1", "3000", "3001")]
+    assert not c.step.get(("c5400", "2", "3000", "3001"))
+    assert c.klass[("c5400", "100008500")] == "hit_reaction"
+    assert chains.anim_id("a100_003000") == "100003000" and chains.anim_id("a000_000000") == "0"
+
+
+def test_an_isshin_fight_follows_his_three_phases_and_both_animation_sets():
+    from sekiro_analysis.gamelog import bosses
+
+    (fight,) = fights.analyze(ISSHIN_LOG, bosses.ISSHIN)
+    assert (fight.phase_reached, fight.won, fight.chain_mismatches) == (3, False, 0)
+    failures = [(f.time_s, f.phase, f.sure, f.move, len(f.events)) for f in fight.failures]
+    assert failures == [
+        (23.63, 2, True, "counter-slash-sword-spear", 1),         # a100 3013
+        (61.57, 2, True, "counter-slash-sword-spear", 1),
+        (89.42, 2, True, "quad-shot", 1),                         # a gunshot: a projectile of a100 3018
+        (111.77, 2, True, "quad-shot", 1),
+        (130.07, 3, True, "lightning-sweep", 2),                  # a100 3055, both hits of one play
+        (145.08, 3, True, "dragon-flash-two-shockwaves", 1),
+        (148.73, 3, True, "leaping-slam", 1),
+    ]
+    # the lightning Wolf caught and sent back cost HP, but is no failure (castle Genichiro's rule)
+    assert fight.reversals == 1
+    assert {o.phase for o in fight.occurrences} == {1, 2, 3}
+
+
+def test_a_tomoe_fight_counts_the_mortal_blade_by_the_action_that_hit():
+    from sekiro_analysis.gamelog import bosses
+
+    (fight,) = fights.analyze(TOMOE_LOG, bosses.TOMOE)
+    assert [(f.type, f.phase, f.sure, f.move) for f in fight.failures] == [("damage", 1, True, "mortal-blade")]
+    assert fight.chain_mismatches == 0
+
+
+def test_tomoes_rules_by_context():
+    from sekiro_analysis.gamelog import bosses
+
+    def move(anim, entries, prev):
+        return [m["slug"] for m in attribution.moves_of_hit("c7110", anim, entries, 1, prev, bosses.TOMOE)[0]]
+
+    # 3003 opening Act41 (T-02: 3003 -> 3045 -> 3085) is Slash into Back Kick; inside the slash combo it is the combo
+    assert move(3003, ["T-02"], None) == ["two-hit-combo"]
+    assert move(3003, ["T-01"], 3002) == ["slash-combo"]
+    # the perilous sweep 3067 after the jumping smash 3030 is the perilous follow-up, on its own it is the sweep
+    assert move(3067, ["T-17"], 3030) == ["perilous-attack-follow-up"]
+    assert move(3067, ["T-24"], 3100) == ["perilous-sweep"]
 
 
 def event(key, t, kind, move, chain, **more):
