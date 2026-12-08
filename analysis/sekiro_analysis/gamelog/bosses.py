@@ -139,6 +139,7 @@ ISSHIN = Boss(
     parry=frozenset({"3100", "3101", "3102", "3103", "100003100", "100003101", "100003102", "100003103"}),
     # 540010 runs phases 2-3: two deathblows left in phase 2, one in phase 3
     chain_phases={"2 ≤ 剩余忍杀数": {"2"}},
+    # castle Genichiro's rule for a lightning Wolf catches and sends back: the HP it costs is no failure (owner, 2026-12-08)
     reversal="c5400",
 )
 
