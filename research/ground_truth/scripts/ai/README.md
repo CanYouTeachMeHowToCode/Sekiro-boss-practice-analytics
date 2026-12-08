@@ -22,6 +22,9 @@ Run every script with `python -I` in the research environment. Paths to the game
 | `engine/owl_father_ai.md` | The Owl (Father) mechanics read from the AI, the events and the params, checked against the 2026-12-02 log (proposals until the owner confirms them), and flowcharts of AI 506000 and the bird's 507000. |
 | `semantic/owl_father_actions.csv`, `semantic/owl_father_actions.md` | Owl (Father): which move each action that can hit Wolf counts for, approved by the owner on 2026-12-02 (40 actions, 20 moves), by the action that hits and the response it needs, not by AI chain. English names and the texts are settled in plan step 5. |
 | `semantic/owl_father_catalog.csv`, `semantic/owl_father_catalog.md` | Owl (Father)'s AI chains: animations, triggers, damage, plays and followed steps in the logs. Evidence for the action table, not reviewed. |
+| `semantic/sword_saint_isshin_actions.csv`, `.md`; `semantic/sword_saint_isshin_catalog.csv`, `.md` | Sword Saint Isshin: the action table, approved by the owner on 2026-12-07 (64 actions, 44 moves, by the action that hits), and the AI chains behind it (evidence, not reviewed). |
+| `engine/sword_saint_isshin_tae_classes.csv`, `deferred/sword_saint_isshin_tae_deferred.md` | Isshin's completeness review: all 347 TAE entries of c5400 (a000 and a100) with a class; 103 can hurt, none unknown. Outside the action table it is a draft, not reviewed. |
+| `engine/genichiro_tomoe_ai_reachability.csv`, `_behaviors.csv`; `semantic/genichiro_tomoe_actions.*`, `_catalog.*`; `engine/genichiro_tomoe_tae_classes.csv`, `deferred/genichiro_tomoe_tae_deferred.md` | The same for the Way of Tomoe Genichiro of the Sword Saint fight (c7110, AI 711000 with 3711500), its own fight: 42 actions approved on 2026-12-07 (castle phase-3 names, plus the Mortal Blade and the two-hit combo), and all 164 TAE entries classified (the castle's draft reused for the ones that cannot hurt). |
 | `semantic/genichiro_catalog.csv`, `semantic/genichiro_catalog.md` | Draft move catalog for castle Genichiro (V3.1 M4): one entry per animation chain the castle AI can request, with its AI options, trigger, attack hits, recorded occurrences and first time seen in the 2026-10-09 recording, evidence status, and proposed family, variant and wiki candidate with their basis. The `.md` is the review sheet, in Chinese. Every entry waits for the owner's review. |
 
 `castle_status` values:
@@ -111,6 +114,15 @@ python -I research/ground_truth/scripts/log/log_observation.py genichiro_tomoe <
 python -I research/ground_truth/scripts/ai/reachability.py --boss sword_saint_isshin <isshin> <isshin> research/ground_truth/engine/sword_saint_isshin_ai_reachability.csv research/ground_truth/observations/vanilla/sword_saint_isshin/2026-12-04-log/coverage.csv research/ground_truth/observations/vanilla/sword_saint_isshin/2026-12-07-log/coverage.csv
 python -I research/ground_truth/scripts/ai/attack_windows.py <isshin> research/ground_truth/engine/sword_saint_isshin_attack_windows.csv --models c5400
 python -I research/ground_truth/scripts/ai/behaviors.py research/ground_truth/engine/sword_saint_isshin_attack_windows.csv research/ground_truth/engine/sword_saint_isshin_behaviors.csv --npc c5400=54000000
+python -I research/ground_truth/scripts/ai/boss_catalog.py sword_saint_isshin <isshin> research/ground_truth/semantic/sword_saint_isshin_catalog.csv research/ground_truth/semantic/sword_saint_isshin_catalog.md
+python -I research/ground_truth/scripts/ai/boss_actions.py sword_saint_isshin research/ground_truth/semantic/sword_saint_isshin_actions.csv research/ground_truth/semantic/sword_saint_isshin_actions.md
+python -I research/ground_truth/scripts/ai/boss_classify.py sword_saint_isshin <isshin> research/ground_truth/engine/sword_saint_isshin_tae_classes.csv research/ground_truth/deferred/sword_saint_isshin_tae_deferred.md
+# the Way of Tomoe Genichiro (c7110, AI 711000 with 3711500); <castle> holds 711000_moves.json, c7110_tae.json and the related AIs
+python -I research/ground_truth/scripts/ai/reachability.py --boss genichiro_tomoe <castle> <castle> research/ground_truth/engine/genichiro_tomoe_ai_reachability.csv research/ground_truth/observations/vanilla/genichiro_tomoe/2026-12-07-log/coverage.csv
+python -I research/ground_truth/scripts/ai/behaviors.py <the header and c7110 rows of engine/genichiro_attack_windows.csv> research/ground_truth/engine/genichiro_tomoe_behaviors.csv --npc c7110=71101000
+python -I research/ground_truth/scripts/ai/boss_catalog.py genichiro_tomoe <castle> research/ground_truth/semantic/genichiro_tomoe_catalog.csv research/ground_truth/semantic/genichiro_tomoe_catalog.md
+python -I research/ground_truth/scripts/ai/boss_actions.py genichiro_tomoe research/ground_truth/semantic/genichiro_tomoe_actions.csv research/ground_truth/semantic/genichiro_tomoe_actions.md
+python -I research/ground_truth/scripts/ai/boss_classify.py genichiro_tomoe <castle> research/ground_truth/engine/genichiro_tomoe_tae_classes.csv research/ground_truth/deferred/genichiro_tomoe_tae_deferred.md
 ```
 
 The placements and models: see `characters/README.md`.

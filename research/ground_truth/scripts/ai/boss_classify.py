@@ -47,6 +47,7 @@ def aid(name):
 
 
 reach = {(r["character"], aid(r["anim"])): r for r in rows_of(f"engine/{D.REACHABILITY}")}
+NOT_MOVES = getattr(D, "NOT_MOVES", {})
 actions = {(r["character"], int(r["anim"])): r for r in rows_of(f"semantic/{D.SLUG}_actions.csv")}
 seen = Counter()
 for obs in D.OBSERVATIONS:
@@ -77,6 +78,8 @@ for c in dict.fromkeys(D.AIS.values()):
         if act:
             cls, conf = "mapped_to_semantic_move", "高" if act["owner_review"] == "通过" else "中"
             basis = f"动作表:{act['owner_name'] or act['move_zh']}({'你审核通过' if conf == '高' else act['owner_review']})"
+        elif (c, n) in NOT_MOVES:          # owner-ruled: an attack window, but no move of this fight
+            cls, conf, basis = getattr(D, "NOT_MOVE_CLASS", {}).get((c, n), "non_combat"), "高", NOT_MOVES[(c, n)]
         elif r["category"] in DAMAGE:
             shared = [x for x in users[n] if (c, x) in actions]
             if shared:
@@ -107,7 +110,7 @@ md = [f"# {D.TITLE}:动作表以外的 TAE 编号(草稿,不审核)", "",
       f"- 一共 {len(rows)} 个编号,全部分了类。能伤到你的 {len(hurts)} 个里,分到 unknown 的 "
       f"{sum(r['class'] == 'unknown' for r in hurts)} 个。",
       f"- {len(rows) - len(rest)} 个在你批准的动作表 `semantic/{D.SLUG}_actions.md` 里。其余 {len(rest)} 个只做分类草稿,不审核,和弦一郎一样(你定,2026-10-13)。",
-      "- 以后打义父时见到动作表里没有的攻击,先在这里查它的分类和依据。",
+      f"- 以后打{D.TITLE.split('(')[0]}时见到动作表里没有的攻击,先在这里查它的分类和依据。",
       "- 置信度:高 = 你已确认,或 AI 和日志一致;中 = 日志里有稳定的规律;低 = 只凭编号段,或它借用的动画。", "",
       "| 分类 | " + " | ".join(D.CHARACTERS[c][1] for c in chars) + " | 其中能伤到你 |", "|---|" + "---|" * (len(chars) + 1)]
 for cls, zh in CLASS_ZH.items():

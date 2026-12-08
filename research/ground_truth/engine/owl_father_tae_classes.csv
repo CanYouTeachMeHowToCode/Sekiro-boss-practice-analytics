@@ -41,7 +41,7 @@ c5060,a000_003029,attack,reachable_not_recorded,0,mapped_to_semantic_move,高,�
 c5060,a000_003030,bullet,not_reachable,0,unused_or_unreachable,高,,这场战斗出不来:只在从不被选中的函数里: Act34;其他 AI 会用:506001(巨型忍者 枭): Interrupt,画面用 003007
 c5060,a000_003031,bullet,not_reachable,0,unused_or_unreachable,高,,这场战斗出不来:只在从不被选中的函数里: Act35;其他 AI 会用:506001(巨型忍者 枭): Act11,
 c5060,a000_003032,bullet,not_reachable,0,unused_or_unreachable,高,,这场战斗出不来:506000 从不请求;其他 AI 会用:506001(巨型忍者 枭): Act09,
-c5060,a000_003033,attack,recorded,17,mapped_to_semantic_move,高,绝技·巨型忍者突刺（击中后接秘传·巨型忍者落杀）,动作表:绝技·巨型忍者突刺（击中后接秘传·巨型忍者落杀）(你审核通过),
+c5060,a000_003033,attack,recorded,17,mapped_to_semantic_move,高,绝技·巨型忍者突刺（未识破会接秘传·巨型忍者落杀）,动作表:绝技·巨型忍者突刺（未识破会接秘传·巨型忍者落杀）(你审核通过),
 c5060,a000_003034,attack,reachable_not_recorded,0,mapped_to_semantic_move,高,秘传·巨型忍者落杀,动作表:秘传·巨型忍者落杀(你审核通过),
 c5060,a000_003035,attack,recorded,2,mapped_to_semantic_move,高,枭之瞬移/落枭斩,动作表:枭之瞬移/落枭斩(你审核通过),
 c5060,a000_003036,attack,recorded,6,mapped_to_semantic_move,高,枭之瞬移/落枭斩,动作表:枭之瞬移/落枭斩(你审核通过),

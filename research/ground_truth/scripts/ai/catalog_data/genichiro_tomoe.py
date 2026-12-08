@@ -156,3 +156,21 @@ ACTIONS = [  # (character, animations, slug, why, what to ask the owner)
 ]
 OWNER_RULED = {**{("c7110", a): "2026-12-07" for a in (3085, 3086, 3087, 3045)},
                **{("c7110", a): "天守阁第 3 阶段" for a in (3000, 3001, 3002, 3003, 3004, 3005, 3006, 3007, 3008, 3009, 3010, 3012, 3013, 3014, 3015, 3016, 3018, 3019, 3025, 3028, 3029, 3030, 3031, 3032, 3034, 3036, 3040, 3041, 3050, 3055, 3062, 3063, 3067, 3068, 3076, 3080, 3092, 4110)}}
+
+# ---------------------------------------------------------------- animations that cannot hurt Wolf (boss_classify.py)
+# The same character file as castle phase 3, so the castle's draft classification (deferred/genichiro_castle_tae_deferred.csv,
+# counted in the castle recordings) is reused as it is; the "日志里" column of the output counts the Tomoe log. The three
+# entries the castle left unknown fall to boss_classify's default.
+def _castle_other():
+    import csv
+    from pathlib import Path
+    rows = csv.DictReader(open(Path(__file__).resolve().parents[3] / "deferred" / "genichiro_castle_tae_deferred.csv", encoding="utf-8"))
+    groups = {}
+    for r in rows:
+        if r["character"] == "c7110" and r["tae_category"] not in ("attack", "throw", "bullet") and r["class"] != "unknown":
+            groups.setdefault((r["class"], r["basis"], r["confidence"]), set()).add(int(r["anim"][5:]))
+    return [(("c7110",), ids, cls, "沿用天守阁第 3 阶段的分类(同一个角色文件,数字是天守阁录像里的):" + basis, conf, conf)
+            for (cls, basis, conf), ids in groups.items()]
+
+
+OTHER = _castle_other()
