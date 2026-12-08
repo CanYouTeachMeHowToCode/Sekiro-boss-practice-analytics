@@ -47,6 +47,8 @@ class Boss(Base):
     # The one character in the boss's gold crest, which marks the boss on the site instead of a picture (visual style
     # B); None until the owner picks it.
     crest: Mapped[str | None] = mapped_column(String(1))
+    # Where the boss is listed: its place in the seed file, written by seed sync (2026-12-07).
+    position: Mapped[int] = mapped_column(Integer, server_default="0")
 
     game: Mapped[Game] = relationship(back_populates="bosses")
     phases: Mapped[list["BossPhase"]] = relationship(

@@ -90,6 +90,7 @@ RULES = [
     "3045 是天守阁弦一郎“横砍踢击”里的踢击（你定，2026-12-07），巴流只在 Act41 里出：3003 → 3045 → 不死斩 3085。",
     "3003 按前后动作决定归哪一招：在 Act41 里（后面接 3045 踢击）算横砍踢击，其他时候算连斩，和天守阁第 1、2 阶段的 3003 同一规则（你定，2026-12-07）。",
     "巴流的招式名都去掉阶段字样（你定，2026-12-07）：绝技·飞渡浮舟、危·投技、跳劈后续（突刺危/下段危/上挑）。",
+    "危·下段横扫去掉天守阁名字里的“（后可接射击）”：巴流和天守阁第 3 阶段一样，横扫之后不接射击（你定，2026-12-07，第 5 步）。",
     "巴流单独算一场、单独统计，不放进一心（你定，2026-12-03）。",
 ]
 MOVES = {  # slug -> (Chinese name, English name, response, where the response comes from)
@@ -97,7 +98,7 @@ MOVES = {  # slug -> (Chinese name, English name, response, where the response c
     "advance": ("二连横砍", "Two-Hit Slash", "", ""),
     "horizontal-slash": ("横砍", "Horizontal Slash", "", ""),
     "chasing-slice": ("追击二连横砍", "Chasing Two-Hit Slash", "", ""),
-    "perilous-sweep": ("危·下段横扫（后可接射击）", "Perilous Sweep (Follow-up Shot Available)", "", ""),
+    "perilous-sweep": ("危·下段横扫", "Perilous Sweep", "", ""),
     "deaths-thrust": ("跃起后危·突刺", "Leaping Perilous Thrust", "", ""),
     "perilous-grab": ("危·投技", "Perilous Grab", "", ""),
     "arrow-shot": ("普通射箭攻击", "Arrow Shot", "", ""),

@@ -146,6 +146,7 @@ describe("frontend calling the real backend", () => {
     expect(bosses.map((b) => b.id).sort()).toEqual([
       "corrupted-monk",
       "genichiro-ashina",
+      "genichiro-way-of-tomoe",
       "great-shinobi-owl",
       "guardian-ape",
       "isshin-sword-saint",
@@ -232,7 +233,7 @@ describe("frontend calling the real backend", () => {
 
     const analytics = await getSekiroAnalytics();
 
-    expect(analytics.total_bosses).toBe(8);
+    expect(analytics.total_bosses).toBe(9);
     expect(analytics.bosses_attempted).toBe(1);
     expect(analytics.total_attempts).toBe(2);
     expect(analytics.most_practiced_bosses).toEqual(["genichiro-ashina"]);

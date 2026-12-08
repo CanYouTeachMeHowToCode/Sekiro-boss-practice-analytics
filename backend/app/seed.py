@@ -133,7 +133,7 @@ def sync_reference_data(session: Session, bosses: list[BossData]) -> SyncReport:
         if slug not in seed_slugs:
             report.warnings.append(f"boss '{slug}' is in the database but not in the seed data")
 
-    for data in bosses:
+    for position, data in enumerate(bosses):
         boss = session.scalar(select(Boss).where(Boss.slug == data.id))
         if boss is None:
             boss = Boss(slug=data.id)
@@ -146,6 +146,7 @@ def sync_reference_data(session: Session, bosses: list[BossData]) -> SyncReport:
         boss.source_name = data.source_name
         boss.source_url = data.source_url
         boss.crest = data.crest
+        boss.position = position
         report.bosses += 1
 
         moves_by_slug = {m.slug: m for m in boss.moves}
