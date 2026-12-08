@@ -14,6 +14,8 @@ Sheets:
     sword_saint_isshin   semantic/sword_saint_isshin_actions.md and .csv (Sword Saint Isshin, the same as owl_father)
     owl_father_moveset   semantic/owl_father_moveset.md and .csv (the site's Owl (Father) moves and texts,
                      boss_moveset.py)
+    sword_saint_isshin_moveset, genichiro_tomoe_moveset   the same for Sword Saint Isshin and the Way of Tomoe
+                     Genichiro
     content          semantic/genichiro_content_review.md and .csv (the product's Genichiro move texts to keep or
                      change, plan step 8)
 
@@ -70,10 +72,10 @@ def actions_view(r):
 
 def moveset_view(r):
     fields = [[k, v] for k, v in json.loads(r["parts"])] + ([["依据", r["evidence"]]] if r["evidence"] else [])
-    order = {"新增": 0, "保留": 1, "删掉": 2}[r["kind"]]
+    order = {"新增": 0, "改名": 1, "保留": 2, "删掉": 3, "搬走": 4}[r["kind"]]
     return {"title": r["name_zh"], "sub": " · ".join(x for x in (r["kind"], r["name_en"], r["move_type"],
                                                                  f"阶段 {r['phases']}" if r["phases"] else "", r["key"]) if x),
-            "mono": "", "fields": fields, "group": (order, {0: "新增的招", 1: "保留的招", 2: "删掉的招"}[order]), "tag": ""}
+            "mono": "", "fields": fields, "group": (order, {0: "新增的招", 1: "改名的招(接收原来那一行)", 2: "保留的招", 3: "删掉的招", 4: "搬到别的 Boss 的招"}[order]), "tag": ""}
 
 
 def classification_view(r):
@@ -125,6 +127,10 @@ SHEETS = {
                                     "placeholder": lambda r: f"留空 = 用建议:{r['move_zh']}"}},
     "owl_father_moveset": {"md": GT / "semantic/owl_father_moveset.md", "csv": GT / "semantic/owl_father_moveset.csv", "key": "key",
                            "title": "义父:网站招式表 · 审核", "view": moveset_view, "tags": [], "chars": ("c5060", "c5070")},
+    "sword_saint_isshin_moveset": {"md": GT / "semantic/sword_saint_isshin_moveset.md", "csv": GT / "semantic/sword_saint_isshin_moveset.csv", "key": "key",
+                           "title": "剑圣一心:网站招式表 · 审核", "view": moveset_view, "tags": [], "chars": ("c5400",)},
+    "genichiro_tomoe_moveset": {"md": GT / "semantic/genichiro_tomoe_moveset.md", "csv": GT / "semantic/genichiro_tomoe_moveset.csv", "key": "key",
+                           "title": "巴流弦一郎:网站招式表 · 审核", "view": moveset_view, "tags": [], "chars": ("c7110",)},
     "classification": {"md": GT / "semantic/genichiro_classification.md", "csv": GT / "engine/genichiro_castle_tae_classes.csv",
                        "key": "key", "title": "天守阁弦一郎 TAE 全集分类 · 审核", "view": classification_view,
                        "tags": ["高", "中", "低"]},

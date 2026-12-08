@@ -1,0 +1,359 @@
+{
+  "boss": "genichiro-way-of-tomoe",
+  "ruleset": "vanilla",
+  "reviewed": "2026-12-07",
+  "product_source": "fandom",
+  "sources": {
+    "fextralife": {
+      "url": "https://sekiroshadowsdietwice.wiki.fextralife.com/Isshin,+the+Sword+Saint",
+      "version": "edited 2026-09-15",
+      "fetched": "2026-10-03"
+    },
+    "fandom": {
+      "url": "https://sekiro-shadows-die-twice.fandom.com/wiki/Isshin,_the_Sword_Saint",
+      "version": "revid 14130 (2024-10-22)",
+      "fetched": "2026-12-07"
+    }
+  },
+  "notes": [
+    "The first part of the Sword Saint fight, a boss of its own since 2026-12-07 (owner). Both wikis describe it on Isshin's page: Fandom in Part 1 (Genichiro Ashina, Third Encounter), Fextralife only in its strategy text.",
+    "The moveset is the owner-approved action table (semantic/genichiro_tomoe_actions.md): castle phase 3's moves with the same c7110 animations and AI, plus the Mortal Blade. Rows are unverified until the owner confirms them."
+  ],
+  "entries": [
+    {
+      "product_moves": [
+        "mortal-blade"
+      ],
+      "fextralife": [
+        "strategy text: big, black Mortal Blade swings he starts with and repeats"
+      ],
+      "fandom": [
+        "Empowered Mortal Draw",
+        "Mortal Draw"
+      ],
+      "relation": "split",
+      "notes": "Fandom's Mortal Draw is two arrows and a quicker Mortal Draw (3018 -> 3087): the arrows count as Arrow Shot. Chinese name left as a translation: Fandom links the move to Empowered Mortal Draw (BWIKI: 秘传·不死斩), while BWIKI's Mortal Draw page (绝技·不死斩) compares it with Genichiro's slash.",
+      "v4_status": "unverified",
+      "engine_evidence": {
+        "actions": [
+          "c7110 3085",
+          "c7110 3087",
+          "c7110 3086"
+        ],
+        "moveset": "research/ground_truth/semantic/genichiro_tomoe_actions.md"
+      }
+    },
+    {
+      "product_moves": [
+        "deaths-thrust"
+      ],
+      "fextralife": [
+        "strategy text: he will lunge; Mikiri Counter it"
+      ],
+      "fandom": [
+        "Death's Thrust"
+      ],
+      "relation": "same",
+      "notes": "",
+      "v4_status": "unverified",
+      "engine_evidence": {
+        "actions": [
+          "c7110 3008"
+        ],
+        "moveset": "research/ground_truth/semantic/genichiro_tomoe_actions.md"
+      }
+    },
+    {
+      "product_moves": [
+        "floating-passage"
+      ],
+      "fextralife": [
+        "strategy text: very similar to his third phase"
+      ],
+      "fandom": [
+        "Floating Passage"
+      ],
+      "relation": "partial",
+      "notes": "Fandom: followed by a delayed Perilous Thrust. The AI: only after a perfect deflect of the last hit; otherwise the first variant ends with the Mortal Blade (3086).",
+      "v4_status": "unverified",
+      "engine_evidence": {
+        "actions": [
+          "c7110 3028",
+          "c7110 3040",
+          "c7110 3041",
+          "c7110 3063",
+          "c7110 3068",
+          "c7110 3092"
+        ],
+        "moveset": "research/ground_truth/semantic/genichiro_tomoe_actions.md"
+      }
+    },
+    {
+      "product_moves": [],
+      "fextralife": [
+        "strategy text: very similar to his third phase (which has lightning)"
+      ],
+      "fandom": [
+        "(says he abandons lightning attacks)"
+      ],
+      "relation": "conflict",
+      "notes": "Settled by the AI: with SpEffect 3711500 the Lightning of Tomoe options (Act17-19) are zeroed, so he has no lightning in this fight (engine/sword_saint_isshin_ai.md).",
+      "v4_status": "unverified",
+      "engine_evidence": null
+    },
+    {
+      "product_moves": [
+        "perilous-attack-follow-up"
+      ],
+      "fextralife": [],
+      "fandom": [
+        "Perilous Attack Follow Up"
+      ],
+      "relation": "only_fandom",
+      "notes": "",
+      "v4_status": "unverified",
+      "engine_evidence": {
+        "actions": [
+          "c7110 3030",
+          "c7110 3032"
+        ],
+        "moveset": "research/ground_truth/semantic/genichiro_tomoe_actions.md"
+      }
+    },
+    {
+      "product_moves": [
+        "perilous-grab"
+      ],
+      "fextralife": [],
+      "fandom": [
+        "Perilous Grab"
+      ],
+      "relation": "only_fandom",
+      "notes": "Fandom: he runs at Wolf to grab him. The AI plays it only when Death's Thrust hits (as in castle phase 3, owner-confirmed 2026-10-15).",
+      "v4_status": "unverified",
+      "engine_evidence": {
+        "actions": [
+          "c7110 3009",
+          "c7110 4110"
+        ],
+        "moveset": "research/ground_truth/semantic/genichiro_tomoe_actions.md"
+      }
+    },
+    {
+      "product_moves": [
+        "perilous-thrust"
+      ],
+      "fextralife": [],
+      "fandom": [
+        "Perilous Thrust"
+      ],
+      "relation": "only_fandom",
+      "notes": "",
+      "v4_status": "unverified",
+      "engine_evidence": {
+        "actions": [
+          "c7110 3025",
+          "c7110 3062",
+          "c7110 3080"
+        ],
+        "moveset": "research/ground_truth/semantic/genichiro_tomoe_actions.md"
+      }
+    },
+    {
+      "product_moves": [
+        "perilous-sweep"
+      ],
+      "fextralife": [],
+      "fandom": [
+        "Perilous Sweep"
+      ],
+      "relation": "only_fandom",
+      "notes": "",
+      "v4_status": "unverified",
+      "engine_evidence": {
+        "actions": [
+          "c7110 3007",
+          "c7110 3067"
+        ],
+        "moveset": "research/ground_truth/semantic/genichiro_tomoe_actions.md"
+      }
+    },
+    {
+      "product_moves": [
+        "advance"
+      ],
+      "fextralife": [],
+      "fandom": [
+        "Advance"
+      ],
+      "relation": "only_fandom",
+      "notes": "",
+      "v4_status": "unverified",
+      "engine_evidence": {
+        "actions": [
+          "c7110 3004"
+        ],
+        "moveset": "research/ground_truth/semantic/genichiro_tomoe_actions.md"
+      }
+    },
+    {
+      "product_moves": [],
+      "fextralife": [],
+      "fandom": [
+        "Low Slash"
+      ],
+      "relation": "only_fandom",
+      "notes": "Two horizontal slashes with a delay, maybe followed by Floating Passage: not matched to one product move (Horizontal Slash or Chasing Two-Hit Slash).",
+      "v4_status": "unverified",
+      "engine_evidence": null
+    },
+    {
+      "product_moves": [
+        "closing-tide"
+      ],
+      "fextralife": [],
+      "fandom": [
+        "Closing Tide"
+      ],
+      "relation": "only_fandom",
+      "notes": "",
+      "v4_status": "unverified",
+      "engine_evidence": {
+        "actions": [
+          "c7110 3015"
+        ],
+        "moveset": "research/ground_truth/semantic/genichiro_tomoe_actions.md"
+      }
+    },
+    {
+      "product_moves": [
+        "receding-tide"
+      ],
+      "fextralife": [],
+      "fandom": [
+        "Iaijutsu"
+      ],
+      "relation": "only_fandom",
+      "notes": "Iaijutsu is part of Receding Tide in the product, as for castle Genichiro (owner, 2026-10-15).",
+      "v4_status": "unverified",
+      "engine_evidence": {
+        "actions": [
+          "c7110 3019",
+          "c7110 3029"
+        ],
+        "moveset": "research/ground_truth/semantic/genichiro_tomoe_actions.md"
+      }
+    },
+    {
+      "product_moves": [
+        "two-hit-combo"
+      ],
+      "fextralife": [],
+      "fandom": [
+        "Two-hit Combo"
+      ],
+      "relation": "only_fandom",
+      "notes": "Fandom: followed by Empowered Mortal Draw, as the AI (Act41: 3003 -> 3045 -> 3085).",
+      "v4_status": "unverified",
+      "engine_evidence": {
+        "actions": [
+          "c7110 3045"
+        ],
+        "moveset": "research/ground_truth/semantic/genichiro_tomoe_actions.md"
+      }
+    },
+    {
+      "product_moves": [
+        "slash-combo"
+      ],
+      "fextralife": [],
+      "fandom": [],
+      "relation": "engine_only",
+      "notes": "Castle Genichiro's move.",
+      "v4_status": "unverified",
+      "engine_evidence": {
+        "actions": [
+          "c7110 3000",
+          "c7110 3001",
+          "c7110 3002",
+          "c7110 3003",
+          "c7110 3010"
+        ],
+        "moveset": "research/ground_truth/semantic/genichiro_tomoe_actions.md"
+      }
+    },
+    {
+      "product_moves": [
+        "horizontal-slash"
+      ],
+      "fextralife": [],
+      "fandom": [],
+      "relation": "engine_only",
+      "notes": "Castle Genichiro's move.",
+      "v4_status": "unverified",
+      "engine_evidence": {
+        "actions": [
+          "c7110 3005",
+          "c7110 3016"
+        ],
+        "moveset": "research/ground_truth/semantic/genichiro_tomoe_actions.md"
+      }
+    },
+    {
+      "product_moves": [
+        "chasing-slice"
+      ],
+      "fextralife": [],
+      "fandom": [],
+      "relation": "engine_only",
+      "notes": "Castle Genichiro's move; the Fandom castle page calls Chasing Two-Hit Slash Chasing Slice.",
+      "v4_status": "unverified",
+      "engine_evidence": {
+        "actions": [
+          "c7110 3006"
+        ],
+        "moveset": "research/ground_truth/semantic/genichiro_tomoe_actions.md"
+      }
+    },
+    {
+      "product_moves": [
+        "arrow-shot"
+      ],
+      "fextralife": [],
+      "fandom": [],
+      "relation": "engine_only",
+      "notes": "Castle Genichiro's move.",
+      "v4_status": "unverified",
+      "engine_evidence": {
+        "actions": [
+          "c7110 3012",
+          "c7110 3013",
+          "c7110 3014",
+          "c7110 3018",
+          "c7110 3031",
+          "c7110 3034",
+          "c7110 3036"
+        ],
+        "moveset": "research/ground_truth/semantic/genichiro_tomoe_actions.md"
+      }
+    },
+    {
+      "product_moves": [
+        "counter-slash"
+      ],
+      "fextralife": [],
+      "fandom": [],
+      "relation": "engine_only",
+      "notes": "Castle Genichiro's move.",
+      "v4_status": "unverified",
+      "engine_evidence": {
+        "actions": [
+          "c7110 3050",
+          "c7110 3055",
+          "c7110 3076"
+        ],
+        "moveset": "research/ground_truth/semantic/genichiro_tomoe_actions.md"
+      }
+    }
+  ]
+}
