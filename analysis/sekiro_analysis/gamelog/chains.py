@@ -6,6 +6,10 @@ backend's tests); bosses.Boss names each boss's (catalog, classes). Castle Genic
     genichiro_catalog.csv                                      the approved chains (the chain column)
     genichiro_castle_tae_classes.csv, ..._tae_deferred.csv     the class of every TAE entry (reactions, movement...)
 
+An animation is named by its ID as the game and the logs give it: a boss that plays a second animation set (Sword Saint
+Isshin's phases 2-3 play a100) has IDs of 100,000,000 + n there, and a chain of that set is written "a100: ..." with the
+numbers inside the set. The other bosses' IDs are below 1,000,000 and read as before.
+
 Each chain is turned into, per phase, the animations it can start with, the ones it can end with, and every
 "a can be followed by b" step; a phase condition in the chains (Boss.chain_phases; Genichiro's only one is 剩余忍杀数
 ≤ 1, true in phase 2 only) is resolved, so 3030 → 3067 is allowed in phase 2 and not in phase 1. The interrupt
@@ -96,6 +100,28 @@ def parse(s):
     return node
 
 
+def anim_id(name):
+    """The animation's ID as a string from its TAE name: a000_003000 -> "3000", a100_003000 -> "100003000"."""
+    return str(int(name[1:4]) * 1_000_000 + int(name[5:]))
+
+
+def shift(node, offset):
+    """A parsed chain with its animation IDs moved into an animation set (a100: offset 100,000,000)."""
+    if node[0] == "anim":
+        return ("anim", str(int(node[1]) + offset))
+    if node[0] == "seq":
+        return ("seq", [shift(x, offset) for x in node[1]])
+    if node[0] == "alt":
+        return ("alt", [(c, shift(x, offset)) for c, x in node[1]])
+    return node
+
+
+def parse_chain(s):
+    """A catalog chain, "a100: " and all."""
+    m = re.match(r"a(\d{3}): (.*)$", s)
+    return shift(parse(m.group(2)), int(m.group(1)) * 1_000_000) if m else parse(s)
+
+
 def decide(cond, phase, boss=bosses.GENICHIRO):
     """True / False when the condition is fixed in this phase of the boss's fight (Boss.chain_phases), None when it is
     not."""
@@ -152,7 +178,7 @@ class Chains:
         self.step, self.start, self.end = defaultdict(set), defaultdict(set), defaultdict(set)
         self.members = defaultdict(set)
         for r in self.catalog:
-            node = parse(r["chain"])
+            node = parse_chain(r["chain"])
             kinds = {re.sub(r"\d+$", "", o.split(":")[1]) for o in r["ai_options"].split("、")}
             for ph in r["phases"].split("、"):
                 f, l, _, e = walk(node, ph, boss)
@@ -166,7 +192,7 @@ class Chains:
         self.klass = {}
         for f in boss.classes:
             for r in csv.DictReader(open(TABLES / f, encoding="utf-8")):
-                self.klass[(r["character"], r["anim"][-6:].lstrip("0") or "0")] = r["class"]
+                self.klass[(r["character"], anim_id(r["anim"]))] = r["class"]
 
 
 @lru_cache(maxsize=None)
@@ -188,8 +214,13 @@ INTERRUPTS = bosses.GENICHIRO.interrupts
 PARRY = bosses.GENICHIRO.parry
 
 
+def reaction_84_87(x):
+    """An 84xx-87xx clash reaction, in any animation set."""
+    return 8400 <= int(x) % 1_000_000 < 8800
+
+
 def clash(a, between, boss=bosses.GENICHIRO):
-    return a in boss.parry or any(8400 <= int(x) < 8800 for x in between)
+    return a in boss.parry or any(reaction_84_87(x) for x in between)
 
 
 def mmss(t):
@@ -207,7 +238,7 @@ def transitions(name, occ, seen_steps=None, reactions=None, confirmed=None, boss
     confirmed = confirmed or {}
     rows = []
     for o in occ:
-        o["id"], o["ch"] = o["anim"][-6:].lstrip("0") or "0", o["character"][:5]
+        o["id"], o["ch"] = anim_id(o["anim"]), o["character"][:5]
         o["sf"], o["ef"] = int(o["start_frame"]), int(o["end_frame"])
         o["st"], o["et"] = float(o["start_time"]), float(o["end_time"])
     occ.sort(key=lambda o: (o["sf"], o["ef"]))
@@ -244,7 +275,7 @@ def transitions(name, occ, seen_steps=None, reactions=None, confirmed=None, boss
                 verdict = "打断衔接"
                 detail = f"前面是 {a}" if a in rule[0] else "中间有 " + " ".join(sorted(set(between) & rule[1]))
             elif "Kengeki" in kinds and clash(a, between, boss):
-                verdict, detail = "拼刀后选招", ("他弹刀 " + a) if a in boss.parry else "中间有 " + " ".join(x for x in between if 8400 <= int(x) < 8800)
+                verdict, detail = "拼刀后选招", ("他弹刀 " + a) if a in boss.parry else "中间有 " + " ".join(x for x in between if reaction_84_87(x))
             elif "Act" in kinds:
                 verdict = "主动选招"
             elif kinds & {"Event", "Logic.Main"}:

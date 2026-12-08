@@ -5,7 +5,9 @@ chain check.
 
 A boss is found in a log by entity ID (research/ground_truth/characters/<boss>.json, owner-confirmed), never by its HP,
 which changes with the save. The site takes the fights of every boss in BOSSES: castle Genichiro, and Owl (Father)
-since he passed his measurement (plan step 7, owner 2026-12-03).
+since he passed his measurement (plan step 7, owner 2026-12-03). Sword Saint Isshin and the Way of Tomoe Genichiro of the
+same fight (his own boss since 2026-12-07) are defined here for their measurement (plan_sword_saint_isshin.md, steps 6-7)
+and join BOSSES once they passed it.
 """
 from dataclasses import dataclass, field
 
@@ -31,6 +33,8 @@ class Boss:
     v2_actions: str = ""                        # tables/: the version-2 action -> move table, if the boss has one
     v2_apart: dict = field(default_factory=dict)        # version-2 move name -> slug, for the actions counted apart
     by_previous: dict = field(default_factory=dict)     # animation -> {previous animation: slug} (attribution.py)
+    # animation -> {chain entry: slug}: the move when the chain check leaves the animation in that entry only (attribution.py)
+    by_entry: dict = field(default_factory=dict)
     # Interrupt options: (character, animation) -> (previous animations, reactions in between, a trigger not on screen)
     interrupts: dict = field(default_factory=dict)
     parry: frozenset = frozenset()              # the boss's own deflect animations (a clash before a Kengeki option)
@@ -98,6 +102,77 @@ OWL_FATHER = Boss(
     chain_phases={"第 1 阶段": {"1"}, "第 2 阶段": {"2"}},
     own_after_break=frozenset({"stomp-deathblow"}),      # owner, 2026-12-03: it is dodged in its own way
     **_OWL_TABLES,
+)
+
+# Sword Saint Isshin (research/ground_truth/characters/isshin.json, owner-confirmed 2026-12-01): one character, entity
+# 1120860, whose own phases are 1-3 (owner, 2026-12-04). Phase 1 is AI 540000 playing the a000 set, phases 2-3 AI 540010
+# playing a100 (IDs 100,000,000 + n). Each deathblow refills his HP (18480 in phase 1, 23469 after).
+ISSHIN = Boss(
+    slug="isshin-sword-saint",
+    characters={1120860: "c5400"},
+    attempt="c5400",
+    phases=(("c5400", 1, 3),),
+    winner="c5400",
+    windows="sword_saint_isshin_attack_windows.csv",
+    moveset="",
+    catalog="sword_saint_isshin_catalog.csv",
+    classes=("sword_saint_isshin_tae_classes.csv",),
+    actions="sword_saint_isshin_actions.csv",
+    # what makes each Interrupt option fire (semantic/sword_saint_isshin_catalog.md, the trigger column): the animations
+    # that add the special effect it waits for, or a trigger not on screen; the options his fight cannot play are left out
+    interrupts={
+        ("c5400", "3012"): ({"3009", "3011", "3037"}, set(), ""),
+        ("c5400", "3023"): ({"3009", "3011", "3037", "3084"}, set(), ""),
+        ("c5400", "3024"): (set(), set(), "你使用道具"),
+        ("c5400", "3041"): ({"3103", "3016"}, set(), ""),
+        ("c5400", "3077"): ({"3072"}, set(), ""),
+        ("c5400", "100003005"): ({"100003007", "100003009", "100003056"}, set(), ""),
+        ("c5400", "100003007"): (set(), set(), "你使用道具"),
+        ("c5400", "100003012"): ({"100003004", "100003007", "100003009", "100003028", "100003056", "100003091",
+                                  "100003092"}, set(), "你使用道具"),
+        ("c5400", "100003013"): ({"100003015"}, set(), ""),
+        ("c5400", "100003015"): ({"100003016", "100003017", "100003021", "100003040"}, set(), ""),
+        ("c5400", "100003026"): ({"100003007", "100003009", "100003056"}, set(), ""),
+        ("c5400", "100003028"): ({"100003027"}, set(), ""),
+        ("c5400", "100003100"): (set(), set(), "他被飞行物打中"),
+    },
+    parry=frozenset({"3100", "3101", "3102", "3103", "100003100", "100003101", "100003102", "100003103"}),
+    # 540010 runs phases 2-3: two deathblows left in phase 2, one in phase 3
+    chain_phases={"2 ≤ 剩余忍杀数": {"2"}},
+    reversal="c5400",
+)
+
+# The Way of Tomoe Genichiro (research/ground_truth/characters/genichiro.json): entity 1120830, c7110 with AI 711000 as in
+# castle phase 3, but NpcParam 71101000 gives him SpEffect 3711500 for good (the Mortal Blade options; no lightning). One
+# phase. The story fight goes on with Isshin, whose entity is read apart: each boss's analysis sees its own fight.
+TOMOE = Boss(
+    slug="genichiro-way-of-tomoe",
+    characters={1120830: "c7110"},
+    attempt="c7110",
+    phases=(("c7110", 1, 1),),
+    winner="c7110",
+    windows="genichiro_attack_windows.csv",          # the same c7110 animations as castle phase 3
+    moveset="",
+    catalog="genichiro_tomoe_catalog.csv",
+    classes=("genichiro_tomoe_tae_classes.csv",),
+    actions="genichiro_tomoe_actions.csv",
+    # the owner's rules (semantic/genichiro_tomoe_actions.md, 2026-12-07): the castle's 3067 after 3030 is the perilous
+    # follow-up; 3003 opening Act41 (T-02: 3003 -> 3045 -> 3085) is Slash into Back Kick
+    by_previous={3067: {3030: "perilous-attack-follow-up"}},
+    by_entry={3003: {"T-02": "two-hit-combo"}},
+    interrupts={
+        ("c7110", "3092"): ({"3063", "3068"}, set(), ""),
+        ("c7110", "3018"): ({"3040"}, set(), ""),
+        ("c7110", "3008"): ({"3040"}, set(), "你使用道具"),
+        ("c7110", "3009"): ({"3008"}, set(), ""),
+        ("c7110", "3080"): (set(), {"8604", "8704"}, ""),
+        ("c7110", "3085"): ({"3040"}, set(), ""),
+        ("c7110", "3086"): ({"3085", "3087"}, set(), ""),
+    },
+    parry=frozenset({"3100", "3101", "3102", "3103"}),
+    reactions=frozenset({"8604", "8704"}),
+    # he has SpEffect 3711500 throughout the fight
+    chain_phases={"Boss有特效3711500": {"1"}, "计时器4已到 且 非 Boss有特效3711500": set()},
 )
 
 BOSSES = {b.slug: b for b in (GENICHIRO, OWL_FATHER)}
