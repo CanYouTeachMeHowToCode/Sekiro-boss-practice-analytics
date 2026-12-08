@@ -239,6 +239,104 @@ def test_owl_migration_keeps_the_attempts_of_the_rebuilt_moves(engine, database_
         command.upgrade(config, "head")
 
 
+def test_way_of_tomoe_split_moves_the_isshin_attempts(engine, database_url):
+    config = alembic_config(database_url)
+    command.downgrade(config, "d2f7a9c41e68")  # the revision before the split
+    query = text(
+        "SELECT b.slug, a.notes, a.phase_reached, a.result, COALESCE(m.slug, a.failure_category) FROM attempts a "
+        "JOIN bosses b ON b.id = a.boss_id LEFT JOIN moves m ON m.id = a.failure_move_id "
+        "WHERE b.game_id = :g ORDER BY a.notes"
+    )
+    # (note, phase reached, result, move) in the old layout: phase 1 the Way of Tomoe, Isshin phases 2-4
+    old = [
+        ("a01", 1, "failed", "tomoe-mortal-blade-slash"),
+        ("a02", 1, "failed", "dragon-flash"),                    # an Isshin move in the Tomoe phase
+        ("a03", 2, "failed", "thrust"),
+        ("a04", 3, "failed", "ichimonji-double"),
+        ("a05", 2, "failed", "long-range-wind-attack"),
+        ("a06", 4, "failed", "lightning-slash"),
+        ("a07", 4, "victory", None),
+        ("a08", 4, "failed", "dragon-flash"),
+        ("a09", 3, "failed", "ashina-cross"),
+        ("a10", 1, "failed", "tomoe-perilous-grab"),
+    ]
+    try:
+        with engine.begin() as conn:
+            game_id = conn.scalar(text("INSERT INTO games (slug, name) VALUES ('mig', 'Mig') RETURNING id"))
+            boss_id = conn.scalar(
+                text("INSERT INTO bosses (game_id, slug, name, location) VALUES (:g, 'isshin-sword-saint', 'I', 'L') RETURNING id"),
+                {"g": game_id},
+            )
+            for n in (1, 2, 3, 4):
+                conn.execute(text("INSERT INTO boss_phases (boss_id, phase_number, name) VALUES (:b, :n, 'P')"), {"b": boss_id, "n": n})
+            user_id = conn.scalar(text("INSERT INTO users (username, password_hash) VALUES ('mig-wolf', 'x') RETURNING id"))
+            moves = {}
+            for slug in ("tomoe-mortal-blade-slash", "tomoe-perilous-grab", "dragon-flash", "thrust", "ichimonji-double",
+                         "long-range-wind-attack", "lightning-slash", "ashina-cross", "charged-double-projected-force"):
+                moves[slug] = conn.scalar(
+                    text("INSERT INTO moves (boss_id, slug, name, move_type) VALUES (:b, :s, :s, 'combo') RETURNING id"),
+                    {"b": boss_id, "s": slug},
+                )
+            for note, phase, result, slug in old:
+                conn.execute(
+                    text(
+                        "INSERT INTO attempts (boss_id, user_id, result, phase_reached, failure_move_id, notes) "
+                        "VALUES (:b, :u, :r, :p, :m, :n)"
+                    ),
+                    {"b": boss_id, "u": user_id, "r": result, "p": phase, "m": moves.get(slug), "n": note},
+                )
+
+        command.upgrade(config, "head")
+
+        with engine.connect() as conn:
+            attempts = [tuple(r) for r in conn.execute(query, {"g": game_id}).all()]
+            slugs = conn.execute(
+                text("SELECT b.slug, m.slug FROM moves m JOIN bosses b ON b.id = m.boss_id WHERE b.game_id = :g ORDER BY 1, 2"),
+                {"g": game_id},
+            ).all()
+            phases = conn.execute(text("SELECT phase_number FROM boss_phases WHERE boss_id = :b ORDER BY 1"), {"b": boss_id}).scalars().all()
+        tomoe, isshin = "genichiro-way-of-tomoe", "isshin-sword-saint"
+        assert attempts == [
+            (tomoe, "a01", 1, "failed", "mortal-blade"),            # the Tomoe phase is the new boss, his moves go with it
+            (tomoe, "a02", 1, "failed", "not_sure"),
+            (isshin, "a03", 1, "failed", "perilous-thrust"),        # renamed, one phase down
+            (isshin, "a04", 2, "failed", "ichimonji-double-phases-2-3"),
+            (isshin, "a05", 1, "failed", "dragon-flash"),           # the same move as Dragon Flash
+            (isshin, "a06", 3, "failed", "not_sure"),               # cannot be told apart
+            (isshin, "a07", 3, "victory", None),
+            (isshin, "a08", 3, "failed", "dragon-flash-two-shockwaves"),
+            (isshin, "a09", 2, "failed", "not_sure"),               # Ashina Cross is phase 1 only
+            (tomoe, "a10", 1, "failed", "perilous-grab"),
+        ]
+        later = ["ichimonji-double-phases-2-3", "mangetsu-phases-2-3", "perilous-thrust-phases-2-3", "pursuing-slash",
+                 "slash-combo-phases-2-3"]
+        assert [s for b, s in slugs if b == isshin] == sorted(
+            ["ashina-cross", "dragon-flash", "dragon-flash-two-shockwaves", "ichimonji-double", "perilous-thrust", *later])
+        assert [s for b, s in slugs if b == tomoe] == ["mortal-blade", "perilous-grab"]
+        assert phases == [1, 2, 3]
+
+        command.downgrade(config, "d2f7a9c41e68")
+        with engine.connect() as conn:
+            attempts = [tuple(r) for r in conn.execute(query, {"g": game_id}).all()]
+            bosses = conn.execute(text("SELECT slug FROM bosses WHERE game_id = :g"), {"g": game_id}).scalars().all()
+        assert bosses == [isshin]
+        assert attempts == [
+            (isshin, "a01", 1, "failed", "tomoe-mortal-blade-slash"),
+            (isshin, "a02", 1, "failed", "not_sure"),
+            (isshin, "a03", 2, "failed", "thrust"),
+            (isshin, "a04", 3, "failed", "ichimonji-double"),
+            (isshin, "a05", 2, "failed", "dragon-flash"),
+            (isshin, "a06", 4, "failed", "not_sure"),
+            (isshin, "a07", 4, "victory", None),
+            (isshin, "a08", 4, "failed", "charged-double-projected-force"),
+            (isshin, "a09", 3, "failed", "not_sure"),
+            (isshin, "a10", 1, "failed", "tomoe-perilous-grab"),
+        ]
+    finally:
+        remove_mig_rows(engine)
+        command.upgrade(config, "head")
+
+
 def user_id_is_nullable(engine) -> bool:
     with engine.connect() as conn:
         return conn.scalar(

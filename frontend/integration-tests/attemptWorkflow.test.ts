@@ -146,6 +146,7 @@ describe("frontend calling the real backend", () => {
     expect(bosses.map((b) => b.id).sort()).toEqual([
       "corrupted-monk",
       "genichiro-ashina",
+      "genichiro-way-of-tomoe",
       "great-shinobi-owl",
       "guardian-ape",
       "isshin-sword-saint",

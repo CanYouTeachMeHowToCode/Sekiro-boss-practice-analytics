@@ -6,7 +6,7 @@ from app.models.boss import Boss, BossMove, BossPhase, BossSummary
 
 
 def get_all_bosses(session: Session) -> list[BossSummary]:
-    rows = session.scalars(select(db.Boss).order_by(db.Boss.id))
+    rows = session.scalars(select(db.Boss).order_by(db.Boss.position, db.Boss.id))
     return [
         BossSummary(
             id=b.slug, name=b.name, name_zh=b.name_zh, location=b.location, location_zh=b.location_zh, crest=b.crest

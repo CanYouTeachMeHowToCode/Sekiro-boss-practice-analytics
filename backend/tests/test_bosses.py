@@ -17,6 +17,7 @@ def test_list_bosses(client):
         "corrupted-monk",
         "true-corrupted-monk",
         "great-shinobi-owl",
+        "genichiro-way-of-tomoe",
         "isshin-sword-saint",
     }
 
@@ -145,23 +146,42 @@ def test_get_seventh_boss_replaces_backflip_with_the_poison_variant_in_phase_2(c
     assert phase_1_move_ids - {"backflip"} <= phase_2_move_ids
 
 
-def test_get_eighth_boss_starts_with_genichiro_then_accumulates_isshin_moves(client):
+def test_isshin_has_his_own_three_phases_with_the_sword_then_the_spear(client):
     resp = client.get("/api/bosses/isshin-sword-saint")
     assert resp.status_code == 200
     data = resp.json()
     assert data["name"] == "Isshin, the Sword Saint"
-    assert len(data["phases"]) == 4
+    # The Way of Tomoe Genichiro is a boss of its own since 2026-12-07 (owner); Isshin's phases are 1-3.
+    assert [p["phase_number"] for p in data["phases"]] == [1, 2, 3]
 
-    tomoe, isshin_1, isshin_2, isshin_3 = ({m["id"] for m in p["moves"]} for p in data["phases"])
+    isshin_1, isshin_2, isshin_3 = ({m["id"] for m in p["moves"]} for p in data["phases"])
+    assert not any(m.startswith("tomoe-") for m in isshin_1 | isshin_2 | isshin_3)
+    # Phase 1 is AI 540000 with the sword; phases 2-3 are AI 540010 with the spear and the gun, which share only the moves
+    # both AIs have (research/ground_truth/semantic/sword_saint_isshin_actions.md).
+    assert isshin_1 & isshin_2 == {"double-slash", "counter-slash"}
+    assert {"dragon-flash", "ashina-cross", "mangetsu"} <= isshin_1
+    assert {"quad-shot", "leaping-slam", "floating-passage-spear"} <= isshin_2 & isshin_3
+    assert isshin_2 - isshin_3 == {"spear-retrieval-spin"}  # he opens phase 2 by picking up the spear
+    # His two lightning moves and the two-shockwave Dragon Flash are phase 3 only.
+    assert isshin_3 - isshin_2 == {"lightning-sweep", "lightning-cleave", "dragon-flash-two-shockwaves"}
+    assert len(isshin_1 | isshin_2 | isshin_3) == 44
 
-    # Phase 1 is Genichiro, Way of Tomoe; Isshin's own phases follow.
-    assert "Way of Tomoe" in data["phases"][0]["name"]
-    assert "tomoe-mortal-blade-slash" in tomoe
-    assert not tomoe & isshin_1
-    assert isshin_1 <= isshin_2 <= isshin_3
-    assert "quad-shot" in isshin_2
-    assert "lightning-slash" in isshin_3
-    assert "lightning-slash" not in isshin_2
+
+def test_way_of_tomoe_genichiro_is_his_own_boss_with_the_mortal_blade_and_no_lightning(client):
+    data = client.get("/api/bosses/genichiro-way-of-tomoe").json()
+    assert data["name"] == "Genichiro, Way of Tomoe"
+    assert data["name_zh"] == "巴流 苇名弦一郎"
+    assert len(data["phases"]) == 1
+    moves = {m["id"]: m for m in data["phases"][0]["moves"]}
+    assert len(moves) == 16
+    assert "mortal-blade" in moves and "floating-passage" in moves
+    assert not any(m.startswith("lightning") for m in moves)
+    # the texts of the moves castle phase 3 shares come from the castle's Fandom page
+    assert moves["floating-passage"]["source_url"].endswith("/Genichiro_Ashina,_Second_Encounter")
+    assert "Mortal Blade" in moves["floating-passage"]["description"]
+    # the moves that were Isshin's phase 1 keep their Fandom text, from the boss's own page
+    assert moves["mortal-blade"]["source_url"] is None
+    assert data["source_url"].endswith("/Isshin,_the_Sword_Saint")
 
 
 def test_get_boss_not_found(client):
@@ -187,7 +207,7 @@ def test_boss_detail_exposes_source_and_move_metadata(client):
     assert data["source_name"] == "Fextralife Sekiro Wiki"
     assert data["source_url"].endswith("/Isshin,+the+Sword+Saint")
 
-    dragon_flash = next(m for m in data["phases"][1]["moves"] if m["id"] == "dragon-flash")
+    dragon_flash = next(m for m in data["phases"][0]["moves"] if m["id"] == "dragon-flash")
     assert "glint" in dragon_flash["telegraph"]
     assert dragon_flash["common_mistakes"]
     # Dragon Flash comes from the boss's own source, so it has no move-level source.

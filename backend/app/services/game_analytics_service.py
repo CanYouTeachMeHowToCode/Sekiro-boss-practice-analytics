@@ -68,7 +68,7 @@ def _boss_rows(session: Session, user_id: int) -> list[BossComparisonRow]:
         .outerjoin(phase_counts, phase_counts.c.boss_id == db.Boss.id)
         .outerjoin(attempt_stats, attempt_stats.c.boss_id == db.Boss.id)
         .outerjoin(first_victory, first_victory.c.boss_id == db.Boss.id)
-        .order_by(db.Boss.id)
+        .order_by(db.Boss.position, db.Boss.id)
     )
     return [
         BossComparisonRow(
