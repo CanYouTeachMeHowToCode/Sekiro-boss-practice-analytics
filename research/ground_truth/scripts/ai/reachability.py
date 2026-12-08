@@ -4,6 +4,8 @@ Usage:
     python -I reachability.py <moves_dir> <tae_dir> <coverage.csv> <out.csv>                      castle Genichiro
     python -I reachability.py --boss owl_father <moves_dir> <tae_dir> <out.csv> [<coverage.csv>]  Owl (Father)
     python -I reachability.py --boss sword_saint_isshin <moves_dir> <tae_dir> <out.csv> [<coverage.csv> ...]
+    python -I reachability.py --boss genichiro_tomoe <moves_dir> <tae_dir> <out.csv> [<coverage.csv> ...]
+                                                     the Way of Tomoe Genichiro of the Sword Saint fight
                                                                                                   Sword Saint Isshin
 
     moves_dir     ai_moves.py output: <ai>_moves.json for the fight's AIs and the related AIs below
@@ -97,7 +99,7 @@ if args[:1] == ["--boss"]:
 if BOSS == "genichiro":
     moves_dir, tae_dir, cov_path, out_path = args
     cov_paths = [cov_path]
-elif BOSS in ("owl_father", "sword_saint_isshin"):
+elif BOSS in ("owl_father", "sword_saint_isshin", "genichiro_tomoe"):
     moves_dir, tae_dir, out_path = args[:3]
     cov_paths = args[3:]
 else:
@@ -144,6 +146,37 @@ if BOSS == "genichiro":
             if o not in (ai, INNER[char]) and requests(o, anim, True):
                 other.append(f"{o}(另一个角色的 AI)")
         return other
+elif BOSS == "genichiro_tomoe":
+    # The Way of Tomoe Genichiro before Isshin (entity 1120830, also alone in his Reflection of Strength m11_02_71_10):
+    # castle phase 3's character and AI (c7110, 711000) with NpcParam 71101000, whose resident SpEffect 3711500 changes
+    # the AI (owner 2026-12-03: done with Isshin, counted as its own fight). Read from the decompiled AI:
+    #   Activate  the opening (number 7 = 0) is Act40 (3085) instead of Act20; Act15 (7-10 m, 5-7 m) and Act41 (5 m and
+    #             closer) get 75; Act17-19 are zeroed
+    #   Act09     ends with 3086 instead of 3067;  Act13 does not go on to 3039;  Act15 and Act48 end with 3087 once
+    #             timer 8 has run out
+    #   Kengeki   Kengeki32, 33, 45, 46, 47 are zeroed; Kengeki22 gets 100 once timer 8 has run out
+    #   Interrupt 5029 at 3-8 m: 3085;  5031 (from 3085 / 3087): 3086
+    FIGHT = {"711000": ("c7110", ("1",))}
+    PHASES, PREFIX = ("1",), "fight"
+    INNER = {"c7110": "711300"}
+    EXCLUDE_FUNCS = {"711000": {f: "带 3711500 时权重清零(巴流不出)" for f in
+                                ("Act17", "Act18", "Act19", "Kengeki32", "Kengeki33", "Kengeki45", "Kengeki46", "Kengeki47")}}
+    SPECIAL = {
+        ("711000", "Act09", 3067): (set(), "带 3711500 时 Act09 最后接 3086,不接 3067"),
+        ("711000", "Act13", 3039): (set(), "只在不带 3711500 时接"),
+        ("711000", "Interrupt", 3016): (set(), "随机数条件永远不成立"),
+    }
+    FORCED = {}
+    FOLLOW_UPS = {k: v for k, v in CATCH_OF.items() if k[0] == "c7110"}
+    RELATED = ("711000", "711300")
+    OFFSET = {}
+
+    def is_marker(e, char):
+        return e["type"] == 2 and 980 <= e["params"].get("BehaviorJudgeID", 0) <= 989 and e["params"].get("DummyPolyID") == 6
+
+    def other_requests(ais, char, anim):
+        inner = requests(INNER[char], anim, True)
+        return [f"{INNER[char]}(心中的弦一郎): " + ", ".join(inner)] if inner else []
 elif BOSS == "owl_father":
     FIGHT = {"506000": ("c5060", ("1", "2")), "507000": ("c5070", ("2",))}
     OFFSET = {}
@@ -218,7 +251,7 @@ else:
                 out.append(f"{o}({label}): " + ", ".join(requests(o, base, True)))
         return out
 
-LOAD = list(FIGHT) + ([a for a in RELATED if a not in FIGHT] if BOSS == "genichiro" else
+LOAD = list(FIGHT) + ([a for a in RELATED if a not in FIGHT] if BOSS in ("genichiro", "genichiro_tomoe") else
                       [a for r in RELATED.values() for a in r])
 
 
