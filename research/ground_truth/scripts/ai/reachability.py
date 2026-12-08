@@ -186,7 +186,9 @@ else:
     PHASES, PREFIX = ("1", "2", "3"), "fight"           # Isshin's own phases (owner, 2026-12-03)
     EXCLUDE_FUNCS = {
         "540000": {"Kengeki20": "Boss 带 200050 时权重被清零"},
-        "540010": {},
+        # line 180-184 of the decompiled AI: 100 when number 0 = 1 and timer 6 has run out, then 0 whenever timer 6 has
+        # run out, so the second line always wins; no other line gives it a weight (owner asked, 2026-12-07)
+        "540010": {"Act14": "权重先在“计数0 = 1 且计时器6已到”时设成 100,紧接着又在“计时器6已到”时清零,永远选不到"},
     }
     AFTER_FIRST = "剩余忍杀数 ≤ 2:第一次忍杀之后、事件换 AI(54000100)之前"
     LIGHTNING = "剩余忍杀数 ≤ 1(第 3 阶段)且计时器 11 已结束"

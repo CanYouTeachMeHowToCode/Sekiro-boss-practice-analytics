@@ -204,7 +204,7 @@ c5400,a100_003004,attack,,0,no,0,yes,0,yes,540010:Act02,,reachable_not_recorded,
 c5400,a100_003005,attack,,0,no,0,yes,0,yes,540010:Act02; 540010:Interrupt,,reachable_not_recorded,,"540310(心中的一心,枪): Act02, Interrupt"
 c5400,a100_003006,attack,,0,no,1,yes,2,yes,540010:Kengeki06,,recorded,,"540310(心中的一心,枪): Kengeki06"
 c5400,a100_003007,attack,,0,no,4,yes,3,yes,540010:Act04; 540010:Interrupt,,recorded,,"540310(心中的一心,枪): Act04, Interrupt"
-c5400,a100_003008,attack,,0,no,0,yes,0,yes,540010:Act14,,reachable_not_recorded,,"540310(心中的一心,枪): Act14"
+c5400,a100_003008,attack,,0,no,0,no,0,no,,,not_reachable,"Act14: 权重先在“计数0 = 1 且计时器6已到”时设成 100,紧接着又在“计时器6已到”时清零,永远选不到","540310(心中的一心,枪): Act14"
 c5400,a100_003009,attack,,0,no,1,yes,0,yes,540010:Act06; 540010:Act10,,recorded,,"540310(心中的一心,枪): Act06, Act10"
 c5400,a100_003010,attack,,0,no,0,yes,0,yes,540010:Kengeki02,,reachable_not_recorded,,"540310(心中的一心,枪): Kengeki02"
 c5400,a100_003011,attack,,0,no,11,yes,3,yes,540010:Kengeki05,,recorded,,"540310(心中的一心,枪): Kengeki05"
