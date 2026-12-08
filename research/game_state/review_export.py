@@ -11,7 +11,7 @@ writes in research/failure_attribution/work/<recording id>/, in video time:
 - The recording's "boss" in recordings.json picks the analysis's boss (castle Genichiro when it has none).
 - events.csv, in the HUD pipeline's format (events.py): the failure events (damage, death, posture_break) with keys
   type@time (0.1 s), plus for the 事件 view the resurrections, Wolf's deathblows (castle Genichiro's HP from more than
-  1 to 1 or less, or c7110's to 0; Owl's from more than 1 to 1 or less) and the lightning reversals that cost HP. hp_before / hp_after are shares of Wolf's
+  1 to 1 or less, or c7110's to 0; Owl's and Sword Saint Isshin's from more than 1 to 1 or less; the Way of Tomoe Genichiro is c7110) and the lightning reversals that cost HP. hp_before / hp_after are shares of Wolf's
   maximum HP.
 - failure_predictions.csv: the failures with failure_answers' columns, plus candidates (each product move the failure
   names, "slug:1") and certain. certain is 1 when the failure names exactly one product move and has no flag other
@@ -117,7 +117,7 @@ def main():
                 prev_wolf = wolf[0]
             for model, (chr_, hp, _) in bosses.items():
                 p = prev_boss.get(model)
-                if p and p[0] == chr_ and ((model in ("c7100", "c5060") and p[1] > 1 >= hp) or (model == "c7110" and p[1] > 0 == hp)):
+                if p and p[0] == chr_ and ((model in ("c7100", "c5060", "c5400") and p[1] > 1 >= hp) or (model == "c7110" and p[1] > 0 == hp)):
                     events_out.append({"key": key_of("deathblow", vt(t)), "type": "deathblow", "time_s": f"{vt(t):.3f}",
                                        "hp_before": "", "hp_after": "", "linked": "",
                                        "note": f"{model} HP {p[1]} -> {hp}"})

@@ -30,7 +30,8 @@ from sekiro_analysis.moves import SAME_MOTION  # noqa: E402,F401
 
 
 # product slug -> (folder under observations/ and annotations/, the name shown)
-BOSSES = {"genichiro-ashina": ("genichiro", "弦一郎"), "owl-father": ("owl_father", "义父")}
+BOSSES = {"genichiro-ashina": ("genichiro", "弦一郎"), "owl-father": ("owl_father", "义父"),
+          "isshin-sword-saint": ("sword_saint_isshin", "剑圣一心"), "genichiro-way-of-tomoe": ("genichiro_tomoe", "巴流弦一郎")}
 
 
 def boss_of(rec: dict) -> str:
@@ -38,10 +39,13 @@ def boss_of(rec: dict) -> str:
 
 
 def analysis_boss(slug: str):
-    """The boss as the game-state analysis knows it."""
+    """The boss as the game-state analysis knows it: one the site takes (bosses.BOSSES), or one defined for its
+    measurement before it joins them (Sword Saint Isshin and the Way of Tomoe Genichiro, plan_sword_saint_isshin.md
+    step 7)."""
     from sekiro_analysis.gamelog import bosses
 
-    return bosses.get(slug)
+    measured = {b.slug: b for b in (bosses.ISSHIN, bosses.TOMOE)}
+    return bosses.BOSSES[slug] if slug in bosses.BOSSES else measured[slug]
 
 
 def recordings() -> dict:

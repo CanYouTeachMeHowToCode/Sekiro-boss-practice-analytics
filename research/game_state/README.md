@@ -256,3 +256,18 @@
 
 **结论（提议）**：所有达标线都过了，第 7 步通过。下一步是第 8 步：辅助程序、worker 和网站支持义父。
 
+## 剑圣一心计划第 7 步：冻结并测量（2026-12-08）
+
+**冻结版本：45e6b62**（dev，PR #76 合并）。测量时 `git diff 45e6b62 -- analysis` 必须是空的；测试录像里的错误不拿来改规则，查出的问题记下来放到下一版。一心和巴流各是一个 Boss（`isshin-sword-saint`、`genichiro-way-of-tomoe`），分开标注、分开出结果。
+
+工具和义父第 7 步是同一套。`common.py` 认识这两个 Boss：标注放在 `annotations/vanilla/sword_saint_isshin/` 和 `genichiro_tomoe/`，分析用 `bosses.ISSHIN` 和 `bosses.TOMOE`（它们测量通过前不在 `BOSSES` 里，网站不收）。`review_export.py` 把一心血量掉到 1 也算作狼的忍杀事件（和弦一郎第 1、2 阶段、义父一样；巴流是 c7110，掉到 0）。
+
+顺序和义父一样：
+1. `sekiro_state.py fights <日志>`（循环脚本自动重启），同时开着 Steam 录像，不开开发者菜单。
+2. `measure_prep.py checks <日志> isshin-sword-saint`（巴流用 `genichiro-way-of-tomoe`）：漏读、不认识的动画、对不上、打崩没有跳回最大。不显示招式，盲标前就能跑。
+3. `measure_prep.py offset <日志> <Boss> <录像>`：日志和录像的时间差，每一场都要对上。
+4. 录像登记进 `recordings.json`（`boss`，`set: test`），`review_export.py <日志> <id> <时间差> <录像>`。
+5. 你盲标：`review_events.py 8770 <Boss>`，先核对事件，再在招式页标每次失败。
+6. 盲标完才跑 `step3_report.py <输出目录> <id>` 比对，再用 `tick_page.py serve <日志> <id> <时间差>` 打勾出招。
+
+在第 3 步的日志上试过（那些日志写规则时看过，不算测量）：`measure_prep.py checks` 对一心三场、巴流一场都能跑，没有不认识的动画。
