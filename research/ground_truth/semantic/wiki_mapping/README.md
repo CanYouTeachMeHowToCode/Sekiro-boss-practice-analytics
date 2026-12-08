@@ -28,11 +28,11 @@ For every boss in the product, each row lines up a product move with the Fextral
 | genichiro-way-of-tomoe | 16 | 18 | 1 | 1 | 1 | 1 | 0 | 0 | 9 | 5 | 1/16 |
 | great-shinobi-owl | 9 | 12 | 7 | 1 | 1 | 0 | 0 | 0 | 3 | 0 | 6/9 |
 | guardian-ape | 11 | 14 | 9 | 0 | 2 | 0 | 1 | 0 | 2 | 0 | 8/11 |
-| isshin-sword-saint | 44 | 40 | 6 | 3 | 6 | 0 | 0 | 1 | 6 | 18 | 6/44 |
+| isshin-sword-saint | 44 | 39 | 6 | 3 | 7 | 0 | 0 | 1 | 5 | 17 | 6/44 |
 | lady-butterfly | 8 | 10 | 4 | 3 | 2 | 0 | 0 | 0 | 1 | 0 | 4/8 |
 | owl-father | 20 | 18 | 6 | 3 | 5 | 0 | 1 | 0 | 1 | 2 | 6/20 |
 | true-corrupted-monk | 10 | 12 | 3 | 2 | 2 | 0 | 1 | 1 | 3 | 0 | 3/10 |
-| **Total** | **152** | **160** | **47** | **17** | **22** | **1** | **4** | **2** | **36** | **31** | **45/152** |
+| **Total** | **152** | **159** | **47** | **17** | **23** | **1** | **4** | **2** | **35** | **30** | **45/152** |
 
 ## corrupted-monk
 
@@ -97,28 +97,29 @@ For every boss in the product, each row lines up a product move with the Fextral
 - Fextralife: <https://sekiroshadowsdietwice.wiki.fextralife.com/Isshin,+the+Sword+Saint> (edited 2026-09-15, fetched 2026-10-03)
 - Fandom: <https://sekiro-shadows-die-twice.fandom.com/wiki/Isshin,_the_Sword_Saint> (revid 14130 (2024-10-22), fetched 2026-12-07)
 - The first part of the Sword Saint fight, a boss of its own since 2026-12-07 (owner). Both wikis describe it on Isshin's page: Fandom in Part 1 (Genichiro Ashina, Third Encounter), Fextralife only in its strategy text.
-- The moveset is the owner-approved action table (semantic/genichiro_tomoe_actions.md): castle phase 3's moves with the same c7110 animations and AI, plus the Mortal Blade. Rows are unverified until the owner confirms them.
+- The moveset is the owner-approved action table (semantic/genichiro_tomoe_actions.md): castle phase 3's moves with the same c7110 animations and AI, plus the Mortal Blade.
+- Every row is owner-confirmed (2026-12-08).
 
 | Product moves | Fextralife | Fandom | Relation | Status | Notes |
 |---|---|---|---|---|---|
-| `mortal-blade` | strategy text: big, black Mortal Blade swings he starts with and repeats | Empowered Mortal Draw<br>Mortal Draw | `split` | `unverified` | Fandom's Mortal Draw is two arrows and a quicker Mortal Draw (3018 -> 3087): the arrows count as Arrow Shot. Chinese name left as a translation: Fandom links the move to Empowered Mortal Draw (BWIKI: 秘传·不死斩), while BWIKI's Mortal Draw page (绝技·不死斩) compares it with Genichiro's slash. |
-| `deaths-thrust` | strategy text: he will lunge; Mikiri Counter it | Death's Thrust | `same` | `unverified` |  |
-| `floating-passage` | strategy text: very similar to his third phase | Floating Passage | `partial` | `unverified` | Fandom: followed by a delayed Perilous Thrust. The AI: only after a perfect deflect of the last hit; otherwise the first variant ends with the Mortal Blade (3086). |
-| — | strategy text: very similar to his third phase (which has lightning) | (says he abandons lightning attacks) | `conflict` | `unverified` | Settled by the AI: with SpEffect 3711500 the Lightning of Tomoe options (Act17-19) are zeroed, so he has no lightning in this fight (engine/sword_saint_isshin_ai.md). |
-| `perilous-attack-follow-up` | — | Perilous Attack Follow Up | `only_fandom` | `unverified` |  |
-| `perilous-grab` | — | Perilous Grab | `only_fandom` | `unverified` | Fandom: he runs at Wolf to grab him. The AI plays it only when Death's Thrust hits (as in castle phase 3, owner-confirmed 2026-10-15). |
-| `perilous-thrust` | — | Perilous Thrust | `only_fandom` | `unverified` |  |
-| `perilous-sweep` | — | Perilous Sweep | `only_fandom` | `unverified` |  |
-| `advance` | — | Advance | `only_fandom` | `unverified` |  |
-| — | — | Low Slash | `only_fandom` | `unverified` | Two horizontal slashes with a delay, maybe followed by Floating Passage: not matched to one product move (Horizontal Slash or Chasing Two-Hit Slash). |
-| `closing-tide` | — | Closing Tide | `only_fandom` | `unverified` |  |
-| `receding-tide` | — | Iaijutsu | `only_fandom` | `unverified` | Iaijutsu is part of Receding Tide in the product, as for castle Genichiro (owner, 2026-10-15). |
-| `two-hit-combo` | — | Two-hit Combo | `only_fandom` | `unverified` | Fandom: followed by Empowered Mortal Draw, as the AI (Act41: 3003 -> 3045 -> 3085). |
-| `slash-combo` | — | — | `engine_only` | `unverified` | Castle Genichiro's move. |
-| `horizontal-slash` | — | — | `engine_only` | `unverified` | Castle Genichiro's move. |
-| `chasing-slice` | — | — | `engine_only` | `unverified` | Castle Genichiro's move; the Fandom castle page calls Chasing Two-Hit Slash Chasing Slice. |
-| `arrow-shot` | — | — | `engine_only` | `unverified` | Castle Genichiro's move. |
-| `counter-slash` | — | — | `engine_only` | `unverified` | Castle Genichiro's move. |
+| `mortal-blade` | strategy text: big, black Mortal Blade swings he starts with and repeats | Empowered Mortal Draw<br>Mortal Draw | `split` | `owner_confirmed` | Fandom's Mortal Draw is two arrows and a quicker Mortal Draw (3018 -> 3087): the arrows count as Arrow Shot. Chinese name left as a translation: Fandom links the move to Empowered Mortal Draw (BWIKI: 秘传·不死斩), while BWIKI's Mortal Draw page (绝技·不死斩) compares it with Genichiro's slash. |
+| `deaths-thrust` | strategy text: he will lunge; Mikiri Counter it | Death's Thrust | `same` | `owner_confirmed` |  |
+| `floating-passage` | strategy text: very similar to his third phase | Floating Passage | `partial` | `owner_confirmed` | Fandom: followed by a delayed Perilous Thrust. The AI: only after a perfect deflect of the last hit; otherwise the first variant ends with the Mortal Blade (3086). |
+| — | strategy text: very similar to his third phase (which has lightning) | (says he abandons lightning attacks) | `conflict` | `owner_confirmed` | Settled by the AI: with SpEffect 3711500 the Lightning of Tomoe options (Act17-19) are zeroed, so he has no lightning in this fight (engine/sword_saint_isshin_ai.md). |
+| `perilous-attack-follow-up` | — | Perilous Attack Follow Up | `only_fandom` | `owner_confirmed` |  |
+| `perilous-grab` | — | Perilous Grab | `only_fandom` | `owner_confirmed` | Fandom: he runs at Wolf to grab him. The AI plays it only when Death's Thrust hits (as in castle phase 3, owner-confirmed 2026-10-15). |
+| `perilous-thrust` | — | Perilous Thrust | `only_fandom` | `owner_confirmed` |  |
+| `perilous-sweep` | — | Perilous Sweep | `only_fandom` | `owner_confirmed` |  |
+| `advance` | — | Advance | `only_fandom` | `owner_confirmed` |  |
+| — | — | Low Slash | `only_fandom` | `owner_confirmed` | Two horizontal slashes with a delay, maybe followed by Floating Passage: not matched to one product move (Horizontal Slash or Chasing Two-Hit Slash). |
+| `closing-tide` | — | Closing Tide | `only_fandom` | `owner_confirmed` |  |
+| `receding-tide` | — | Iaijutsu | `only_fandom` | `owner_confirmed` | Iaijutsu is part of Receding Tide in the product, as for castle Genichiro (owner, 2026-10-15). |
+| `two-hit-combo` | — | Two-hit Combo | `only_fandom` | `owner_confirmed` | Fandom: followed by Empowered Mortal Draw, as the AI (Act41: 3003 -> 3045 -> 3085). |
+| `slash-combo` | — | — | `engine_only` | `owner_confirmed` | Castle Genichiro's move. |
+| `horizontal-slash` | — | — | `engine_only` | `owner_confirmed` | Castle Genichiro's move. |
+| `chasing-slice` | — | — | `engine_only` | `owner_confirmed` | Castle Genichiro's move; the Fandom castle page calls Chasing Two-Hit Slash Chasing Slice. |
+| `arrow-shot` | — | — | `engine_only` | `owner_confirmed` | Castle Genichiro's move. |
+| `counter-slash` | — | — | `engine_only` | `owner_confirmed` | Castle Genichiro's move. |
 
 ## great-shinobi-owl
 
@@ -171,50 +172,50 @@ For every boss in the product, each row lines up a product move with the Fextral
 - Fextralife: <https://sekiroshadowsdietwice.wiki.fextralife.com/Isshin,+the+Sword+Saint> (edited 2026-09-15, fetched 2026-10-03)
 - Fandom: <https://sekiro-shadows-die-twice.fandom.com/wiki/Isshin,_the_Sword_Saint> (revid 14130 (2024-10-22), fetched 2026-10-03)
 - Since 2026-12-07 (plan step 5) the Way of Tomoe Genichiro is its own boss (genichiro-way-of-tomoe.json), and Isshin's own phases are product phases 1-3.
-- 2026-12-07: the moveset was rebuilt from the owner-approved action table (a hit counts for the action that hit). engine_evidence names the actions of each product move. Phase 1 is AI 540000 (animation set a000), phases 2-3 AI 540010 (set a100, written 'a100 n'). Rows are unverified until the owner confirms them.
+- 2026-12-07: the moveset was rebuilt from the owner-approved action table (a hit counts for the action that hit). engine_evidence names the actions of each product move. Phase 1 is AI 540000 (animation set a000), phases 2-3 AI 540010 (set a100, written 'a100 n').
+- Every row is owner-confirmed (2026-12-08).
 
 | Product moves | Fextralife | Fandom | Relation | Status | Notes |
 |---|---|---|---|---|---|
-| `dragon-flash` | Dragon Flash<br>strategy text: long range wind attack, vertical | Dragon Flash (phase 1) | `same` | `unverified` | Fextralife's long range wind attack is the same move (owner, 2026-12-07); the product's row for it was dropped. |
-| `ashina-cross` | Ashina Cross | Ashina Cross | `same` | `unverified` |  |
-| `cross-cut-short-perilous-sweep` | Ashina Cross Cancel | Ashina Cross Cancel | `same` | `unverified` | Fextralife also has it after repeated deflects; the AI plays it only from Ashina Cross (3072) when Wolf is within about 3 m, so the product drops that sentence (owner, 2026-12-07). |
-| `ichimonji-double`<br>`ichimonji-follow-up` | Ichimonji Double | Ichimonji - Double (phase 1) | `split` | `unverified` | Fandom: a deflected first strike brings Dragon Flash, a dodged one a quick horizontal slash. The product counts that slash (3023) as Ichimonji Follow-up. |
-| `distance-slash` | Distance Slash | Cloud Walk | `partial` | `unverified` | Both: a long dash ending in a slash; Fextralife adds that items and distance trigger it, as the AI does (3024). |
-| `mangetsu` | Charged Attack, Horizontal Force Wave<br>strategy text: close range, full screen sweep | Mangetsu | `partial` | `unverified` | Fextralife's close range full screen sweep is the same move (owner, 2026-12-07); the product's row for it was dropped. Fandom does not mention a force wave. |
-| `slash-combo` | strategy text: three-to-four hit combo | Three-hit combo | `same` | `unverified` |  |
-| `perilous-thrust`<br>`slash-into-thrust` | strategy text: thrust, easy Mikiri Counter | Perilous Thrust (phase 1)<br>Perilous Thrust Combo | `split` | `unverified` | Fandom's Perilous Thrust Combo is a slash and a palm strike before the thrust: the product counts the slash (3013) as Horizontal Slash (Into Perilous Thrust) and the thrust (3003) as Perilous Thrust. |
-| `double-slash`<br>`iai-perilous-sweep` | — | Perilous Sweep Combo | `split` | `unverified` | Fandom: two slashes, then he sheathes and does a Perilous Sweep. The product counts the slashes (3004; a100 3010 in phases 2-3) as Double Slash and the sweep (3005) as Iai Perilous Sweep. |
-| `dashing-slash` | — | Iaijutsu | `only_fandom` | `unverified` | Fandom: a quick drawn slash from far, followed by Mangetsu if blocked; the AI chain 3009 -> 3044. |
-| — | — | Anticipate | `only_fandom` | `unverified` | Matching Wolf's jump: no action that hits corresponds to it. |
-| `dragon-flash-two-shockwaves` | Charge Attack, Double Projected Force | Dragon Flash (phase 3) | `same` | `unverified` | Two slashes, each launching a shockwave (a100 3090, phase 3 only). |
-| `leaping-slam`<br>`leaping-slam-follow-up` | Leaping Slam | Leaping Smash | `split` | `unverified` | Fandom: he may leap again for a second plunging attack; the product counts the follow-ups (a100 3005, 3026) as Leaping Slam Follow-up. |
-| `retreating-sweep` | Retreating Sweep | Retreat | `same` | `unverified` |  |
-| `quad-shot`<br>`powerful-shot` | Quad Shot | Gun Shot | `split` | `unverified` | Fandom's single powerful shell that breaks guard is the product's Powerful Shot (a100 3019). |
-| `perilous-thrust-phases-2-3` | — | Perilous Thrust (phase 2) | `only_fandom` | `unverified` |  |
-| `perilous-sweep-phases-2-3` | — | Perilous Sweep (phase 2) | `only_fandom` | `unverified` |  |
-| `ichimonji-double-phases-2-3` | — | Ichimonji - Double (phase 2) | `only_fandom` | `unverified` |  |
-| `pursuing-slash` | — | Pressure | `partial` | `unverified` | Fandom: an item used close by brings a gap closer; a100 3024 is the item interrupt's answer in phases 2-3, as 3024 is in phase 1. |
-| `floating-passage-spear` | — | Floating Passage (phase 2) | `only_fandom` | `unverified` |  |
-| `lightning-sweep`<br>`lightning-cleave` | strategy text: large swing with a lightning-covered spear<br>strategy text: lightning added to large overhead attacks<br>Lightning Slash | Lightning Cleave | `split` | `unverified` | Fandom: leaps back, or forth in another variation, and releases lightning with the spear: a100 3055 (from the retreating sweep) and 3056 (from the leaping slam). Isshin has only these two lightning moves (owner, 2026-12-07); Fextralife's Lightning Slash was dropped from the product, as which of them it is cannot be told. |
-| — | strategy text: distance slash similar to the phase-1 wind attack | — | `only_fextralife` | `unverified` | Dropped from the product (owner, 2026-12-07): no action in the approved table matches it. |
-| `side-on-slash` | — | — | `engine_only` | `unverified` |  |
-| `turning-slash` | — | — | `engine_only` | `unverified` |  |
-| `left-side-slash` | — | — | `engine_only` | `unverified` |  |
-| `clash-perilous-thrust` | — | — | `engine_only` | `unverified` |  |
-| `dashing-strike` | — | — | `engine_only` | `unverified` |  |
-| `dashing-strike-cross` | — | — | `engine_only` | `unverified` |  |
-| `counter-slash` | — | — | `engine_only` | `unverified` |  |
-| `light-deflect-slash` | — | — | `engine_only` | `unverified` |  |
-| `hard-deflect-slash` | — | — | `engine_only` | `unverified` |  |
-| `rear-turning-slash` | — | — | `engine_only` | `unverified` |  |
-| `slash-combo-phases-2-3` | — | — | `engine_only` | `unverified` |  |
-| `spear-smash` | — | — | `engine_only` | `unverified` |  |
-| `spear-retrieval-spin` | — | — | `engine_only` | `unverified` |  |
-| `close-leaping-stab` | — | — | `engine_only` | `unverified` |  |
-| `counter-slash-sword-spear` | — | — | `engine_only` | `unverified` |  |
-| `counter-slash-spear` | — | — | `engine_only` | `unverified` |  |
-| `thrust-spear-pull` | — | — | `engine_only` | `unverified` |  |
-| `mangetsu-phases-2-3` | — | — | `engine_only` | `unverified` |  |
+| `dragon-flash` | Dragon Flash<br>strategy text: long range wind attack, vertical | Dragon Flash (phase 1) | `same` | `owner_confirmed` | Fextralife's long range wind attack is the same move (owner, 2026-12-07); the product's row for it was dropped. |
+| `ashina-cross` | Ashina Cross | Ashina Cross | `same` | `owner_confirmed` |  |
+| `cross-cut-short-perilous-sweep` | Ashina Cross Cancel | Ashina Cross Cancel | `same` | `owner_confirmed` | Fextralife also has it after repeated deflects; the AI plays it only from Ashina Cross (3072) when Wolf is within about 3 m, so the product drops that sentence (owner, 2026-12-07). |
+| `ichimonji-double`<br>`ichimonji-follow-up` | Ichimonji Double | Ichimonji - Double (phase 1) | `split` | `owner_confirmed` | Fandom: a deflected first strike brings Dragon Flash, a dodged one a quick horizontal slash. The product counts that slash (3023) as Ichimonji Follow-up. |
+| `distance-slash` | Distance Slash | Cloud Walk | `partial` | `owner_confirmed` | Both: a long dash ending in a slash; Fextralife adds that items and distance trigger it, as the AI does (3024). |
+| `mangetsu` | Charged Attack, Horizontal Force Wave<br>strategy text: close range, full screen sweep | Mangetsu | `partial` | `owner_confirmed` | Fextralife's close range full screen sweep is the same move (owner, 2026-12-07); the product's row for it was dropped. Fandom does not mention a force wave. |
+| `slash-combo` | strategy text: three-to-four hit combo | Three-hit combo | `same` | `owner_confirmed` |  |
+| `perilous-thrust`<br>`slash-into-thrust` | strategy text: thrust, easy Mikiri Counter | Perilous Thrust (phase 1)<br>Perilous Thrust Combo | `split` | `owner_confirmed` | Fandom's Perilous Thrust Combo is a slash and a palm strike before the thrust: the product counts the slash (3013) as Horizontal Slash (Into Perilous Thrust) and the thrust (3003) as Perilous Thrust. |
+| `double-slash`<br>`iai-perilous-sweep` | — | Perilous Sweep Combo | `split` | `owner_confirmed` | Fandom: two slashes, then he sheathes and does a Perilous Sweep. The product counts the slashes (3004; a100 3010 in phases 2-3) as Double Slash and the sweep (3005) as Iai Perilous Sweep. |
+| `dashing-slash` | — | Iaijutsu | `only_fandom` | `owner_confirmed` | Fandom: a quick drawn slash from far, followed by Mangetsu if blocked; the AI chain 3009 -> 3044. |
+| — | — | Anticipate | `only_fandom` | `owner_confirmed` | Matching Wolf's jump: no action that hits corresponds to it. |
+| `dragon-flash-two-shockwaves` | Charge Attack, Double Projected Force | Dragon Flash (phase 3) | `same` | `owner_confirmed` | Two slashes, each launching a shockwave (a100 3090, phase 3 only). |
+| `leaping-slam`<br>`leaping-slam-follow-up` | Leaping Slam | Leaping Smash | `split` | `owner_confirmed` | Fandom: he may leap again for a second plunging attack; the product counts the follow-ups (a100 3005, 3026) as Leaping Slam Follow-up. |
+| `retreating-sweep` | Retreating Sweep | Retreat | `same` | `owner_confirmed` |  |
+| `quad-shot`<br>`powerful-shot` | Quad Shot | Gun Shot | `split` | `owner_confirmed` | Fandom's single powerful shell that breaks guard is the product's Powerful Shot (a100 3019). |
+| `perilous-thrust-phases-2-3` | — | Perilous Thrust (phase 2) | `only_fandom` | `owner_confirmed` |  |
+| `perilous-sweep-phases-2-3` | — | Perilous Sweep (phase 2) | `only_fandom` | `owner_confirmed` |  |
+| `ichimonji-double-phases-2-3` | — | Ichimonji - Double (phase 2) | `only_fandom` | `owner_confirmed` |  |
+| `pursuing-slash` | — | Pressure | `partial` | `owner_confirmed` | Fandom: an item used close by brings a gap closer; a100 3024 is the item interrupt's answer in phases 2-3, as 3024 is in phase 1. |
+| `floating-passage-spear`<br>`mangetsu-phases-2-3` | — | Floating Passage (phase 2) | `split` | `owner_confirmed` | Fandom's spear Floating Passage ends with a charged spin of the spear: the product counts that spin (a100 3032) as Mangetsu (Phases 2-3), as the owner ruled on 2026-12-07, and the rest as Floating Passage (Spear). |
+| `lightning-sweep`<br>`lightning-cleave` | strategy text: large swing with a lightning-covered spear<br>strategy text: lightning added to large overhead attacks<br>Lightning Slash | Lightning Cleave | `split` | `owner_confirmed` | Fandom: leaps back, or forth in another variation, and releases lightning with the spear: a100 3055 (from the retreating sweep) and 3056 (from the leaping slam). Isshin has only these two lightning moves (owner, 2026-12-07); Fextralife's Lightning Slash was dropped from the product, as which of them it is cannot be told. |
+| — | strategy text: distance slash similar to the phase-1 wind attack | — | `only_fextralife` | `owner_confirmed` | Dropped from the product (owner, 2026-12-07): no action in the approved table matches it. |
+| `side-on-slash` | — | — | `engine_only` | `owner_confirmed` |  |
+| `turning-slash` | — | — | `engine_only` | `owner_confirmed` |  |
+| `left-side-slash` | — | — | `engine_only` | `owner_confirmed` |  |
+| `clash-perilous-thrust` | — | — | `engine_only` | `owner_confirmed` |  |
+| `dashing-strike` | — | — | `engine_only` | `owner_confirmed` |  |
+| `dashing-strike-cross` | — | — | `engine_only` | `owner_confirmed` |  |
+| `counter-slash` | — | — | `engine_only` | `owner_confirmed` |  |
+| `light-deflect-slash` | — | — | `engine_only` | `owner_confirmed` |  |
+| `hard-deflect-slash` | — | — | `engine_only` | `owner_confirmed` |  |
+| `rear-turning-slash` | — | — | `engine_only` | `owner_confirmed` |  |
+| `slash-combo-phases-2-3` | — | — | `engine_only` | `owner_confirmed` |  |
+| `spear-smash` | — | — | `engine_only` | `owner_confirmed` |  |
+| `spear-retrieval-spin` | — | — | `engine_only` | `owner_confirmed` |  |
+| `close-leaping-stab` | — | — | `engine_only` | `owner_confirmed` |  |
+| `counter-slash-sword-spear` | — | — | `engine_only` | `owner_confirmed` |  |
+| `counter-slash-spear` | — | — | `engine_only` | `owner_confirmed` |  |
+| `thrust-spear-pull` | — | — | `engine_only` | `owner_confirmed` |  |
 
 ## lady-butterfly
 

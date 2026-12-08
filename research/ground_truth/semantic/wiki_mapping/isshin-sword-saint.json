@@ -17,7 +17,8 @@
   },
   "notes": [
     "Since 2026-12-07 (plan step 5) the Way of Tomoe Genichiro is its own boss (genichiro-way-of-tomoe.json), and Isshin's own phases are product phases 1-3.",
-    "2026-12-07: the moveset was rebuilt from the owner-approved action table (a hit counts for the action that hit). engine_evidence names the actions of each product move. Phase 1 is AI 540000 (animation set a000), phases 2-3 AI 540010 (set a100, written 'a100 n'). Rows are unverified until the owner confirms them."
+    "2026-12-07: the moveset was rebuilt from the owner-approved action table (a hit counts for the action that hit). engine_evidence names the actions of each product move. Phase 1 is AI 540000 (animation set a000), phases 2-3 AI 540010 (set a100, written 'a100 n').",
+    "Every row is owner-confirmed (2026-12-08)."
   ],
   "entries": [
     {
@@ -33,7 +34,7 @@
       ],
       "relation": "same",
       "notes": "Fextralife's long range wind attack is the same move (owner, 2026-12-07); the product's row for it was dropped.",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 3045"
@@ -53,7 +54,7 @@
       ],
       "relation": "same",
       "notes": "",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 3006",
@@ -74,7 +75,7 @@
       ],
       "relation": "same",
       "notes": "Fextralife also has it after repeated deflects; the AI plays it only from Ashina Cross (3072) when Wolf is within about 3 m, so the product drops that sentence (owner, 2026-12-07).",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 3077"
@@ -95,7 +96,7 @@
       ],
       "relation": "split",
       "notes": "Fandom: a deflected first strike brings Dragon Flash, a dodged one a quick horizontal slash. The product counts that slash (3023) as Ichimonji Follow-up.",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 3011",
@@ -117,7 +118,7 @@
       ],
       "relation": "partial",
       "notes": "Both: a long dash ending in a slash; Fextralife adds that items and distance trigger it, as the AI does (3024).",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 3024"
@@ -138,7 +139,7 @@
       ],
       "relation": "partial",
       "notes": "Fextralife's close range full screen sweep is the same move (owner, 2026-12-07); the product's row for it was dropped. Fandom does not mention a force wave.",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 3044"
@@ -158,7 +159,7 @@
       ],
       "relation": "same",
       "notes": "",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 3000",
@@ -182,7 +183,7 @@
       ],
       "relation": "split",
       "notes": "Fandom's Perilous Thrust Combo is a slash and a palm strike before the thrust: the product counts the slash (3013) as Horizontal Slash (Into Perilous Thrust) and the thrust (3003) as Perilous Thrust.",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 3003",
@@ -202,7 +203,7 @@
       ],
       "relation": "split",
       "notes": "Fandom: two slashes, then he sheathes and does a Perilous Sweep. The product counts the slashes (3004; a100 3010 in phases 2-3) as Double Slash and the sweep (3005) as Iai Perilous Sweep.",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 3004",
@@ -222,7 +223,7 @@
       ],
       "relation": "only_fandom",
       "notes": "Fandom: a quick drawn slash from far, followed by Mangetsu if blocked; the AI chain 3009 -> 3044.",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 3009"
@@ -238,7 +239,7 @@
       ],
       "relation": "only_fandom",
       "notes": "Matching Wolf's jump: no action that hits corresponds to it.",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": null
     },
     {
@@ -253,7 +254,7 @@
       ],
       "relation": "same",
       "notes": "Two slashes, each launching a shockwave (a100 3090, phase 3 only).",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 a100 3090"
@@ -274,7 +275,7 @@
       ],
       "relation": "split",
       "notes": "Fandom: he may leap again for a second plunging attack; the product counts the follow-ups (a100 3005, 3026) as Leaping Slam Follow-up.",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 a100 3007",
@@ -297,7 +298,7 @@
       ],
       "relation": "same",
       "notes": "",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 a100 3022"
@@ -318,7 +319,7 @@
       ],
       "relation": "split",
       "notes": "Fandom's single powerful shell that breaks guard is the product's Powerful Shot (a100 3019).",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 a100 3018",
@@ -338,7 +339,7 @@
       ],
       "relation": "only_fandom",
       "notes": "",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 a100 3016",
@@ -357,7 +358,7 @@
       ],
       "relation": "only_fandom",
       "notes": "",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 a100 3006",
@@ -376,7 +377,7 @@
       ],
       "relation": "only_fandom",
       "notes": "",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 a100 3027",
@@ -395,7 +396,7 @@
       ],
       "relation": "partial",
       "notes": "Fandom: an item used close by brings a gap closer; a100 3024 is the item interrupt's answer in phases 2-3, as 3024 is in phase 1.",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 a100 3024"
@@ -405,19 +406,22 @@
     },
     {
       "product_moves": [
-        "floating-passage-spear"
+        "floating-passage-spear",
+        "mangetsu-phases-2-3"
       ],
       "fextralife": [],
       "fandom": [
         "Floating Passage (phase 2)"
       ],
-      "relation": "only_fandom",
-      "notes": "",
-      "v4_status": "unverified",
+      "relation": "split",
+      "notes": "Fandom's spear Floating Passage ends with a charged spin of the spear: the product counts that spin (a100 3032) as Mangetsu (Phases 2-3), as the owner ruled on 2026-12-07, and the rest as Floating Passage (Spear).",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 a100 3021",
-          "c5400 a100 3020"
+          "c5400 a100 3020",
+          "c5400 a100 3032",
+          "c5400 a100 3031"
         ],
         "moveset": "research/ground_truth/semantic/sword_saint_isshin_actions.md"
       }
@@ -437,7 +441,7 @@
       ],
       "relation": "split",
       "notes": "Fandom: leaps back, or forth in another variation, and releases lightning with the spear: a100 3055 (from the retreating sweep) and 3056 (from the leaping slam). Isshin has only these two lightning moves (owner, 2026-12-07); Fextralife's Lightning Slash was dropped from the product, as which of them it is cannot be told.",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 a100 3055",
@@ -454,7 +458,7 @@
       "fandom": [],
       "relation": "only_fextralife",
       "notes": "Dropped from the product (owner, 2026-12-07): no action in the approved table matches it.",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": null
     },
     {
@@ -465,7 +469,7 @@
       "fandom": [],
       "relation": "engine_only",
       "notes": "",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 3016",
@@ -482,7 +486,7 @@
       "fandom": [],
       "relation": "engine_only",
       "notes": "",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 3041"
@@ -498,7 +502,7 @@
       "fandom": [],
       "relation": "engine_only",
       "notes": "",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 3025"
@@ -514,7 +518,7 @@
       "fandom": [],
       "relation": "engine_only",
       "notes": "",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 3026"
@@ -530,7 +534,7 @@
       "fandom": [],
       "relation": "engine_only",
       "notes": "",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 3027"
@@ -546,7 +550,7 @@
       "fandom": [],
       "relation": "engine_only",
       "notes": "",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 3028"
@@ -562,7 +566,7 @@
       "fandom": [],
       "relation": "engine_only",
       "notes": "",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 3060",
@@ -579,7 +583,7 @@
       "fandom": [],
       "relation": "engine_only",
       "notes": "",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 3070"
@@ -595,7 +599,7 @@
       "fandom": [],
       "relation": "engine_only",
       "notes": "",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 3071"
@@ -611,7 +615,7 @@
       "fandom": [],
       "relation": "engine_only",
       "notes": "",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 3076"
@@ -627,7 +631,7 @@
       "fandom": [],
       "relation": "engine_only",
       "notes": "",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 a100 3000",
@@ -646,7 +650,7 @@
       "fandom": [],
       "relation": "engine_only",
       "notes": "",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 a100 3004"
@@ -662,7 +666,7 @@
       "fandom": [],
       "relation": "engine_only",
       "notes": "",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 3015"
@@ -678,7 +682,7 @@
       "fandom": [],
       "relation": "engine_only",
       "notes": "",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 a100 3012"
@@ -694,7 +698,7 @@
       "fandom": [],
       "relation": "engine_only",
       "notes": "",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 a100 3013"
@@ -710,7 +714,7 @@
       "fandom": [],
       "relation": "engine_only",
       "notes": "",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 a100 3060",
@@ -728,27 +732,10 @@
       "fandom": [],
       "relation": "engine_only",
       "notes": "",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c5400 a100 3015"
-        ],
-        "moveset": "research/ground_truth/semantic/sword_saint_isshin_actions.md"
-      }
-    },
-    {
-      "product_moves": [
-        "mangetsu-phases-2-3"
-      ],
-      "fextralife": [],
-      "fandom": [],
-      "relation": "engine_only",
-      "notes": "",
-      "v4_status": "unverified",
-      "engine_evidence": {
-        "actions": [
-          "c5400 a100 3032",
-          "c5400 a100 3031"
         ],
         "moveset": "research/ground_truth/semantic/sword_saint_isshin_actions.md"
       }

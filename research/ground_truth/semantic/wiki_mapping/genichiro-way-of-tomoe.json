@@ -17,7 +17,8 @@
   },
   "notes": [
     "The first part of the Sword Saint fight, a boss of its own since 2026-12-07 (owner). Both wikis describe it on Isshin's page: Fandom in Part 1 (Genichiro Ashina, Third Encounter), Fextralife only in its strategy text.",
-    "The moveset is the owner-approved action table (semantic/genichiro_tomoe_actions.md): castle phase 3's moves with the same c7110 animations and AI, plus the Mortal Blade. Rows are unverified until the owner confirms them."
+    "The moveset is the owner-approved action table (semantic/genichiro_tomoe_actions.md): castle phase 3's moves with the same c7110 animations and AI, plus the Mortal Blade.",
+    "Every row is owner-confirmed (2026-12-08)."
   ],
   "entries": [
     {
@@ -33,7 +34,7 @@
       ],
       "relation": "split",
       "notes": "Fandom's Mortal Draw is two arrows and a quicker Mortal Draw (3018 -> 3087): the arrows count as Arrow Shot. Chinese name left as a translation: Fandom links the move to Empowered Mortal Draw (BWIKI: 秘传·不死斩), while BWIKI's Mortal Draw page (绝技·不死斩) compares it with Genichiro's slash.",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c7110 3085",
@@ -55,7 +56,7 @@
       ],
       "relation": "same",
       "notes": "",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c7110 3008"
@@ -75,7 +76,7 @@
       ],
       "relation": "partial",
       "notes": "Fandom: followed by a delayed Perilous Thrust. The AI: only after a perfect deflect of the last hit; otherwise the first variant ends with the Mortal Blade (3086).",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c7110 3028",
@@ -98,7 +99,7 @@
       ],
       "relation": "conflict",
       "notes": "Settled by the AI: with SpEffect 3711500 the Lightning of Tomoe options (Act17-19) are zeroed, so he has no lightning in this fight (engine/sword_saint_isshin_ai.md).",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": null
     },
     {
@@ -111,7 +112,7 @@
       ],
       "relation": "only_fandom",
       "notes": "",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c7110 3030",
@@ -130,7 +131,7 @@
       ],
       "relation": "only_fandom",
       "notes": "Fandom: he runs at Wolf to grab him. The AI plays it only when Death's Thrust hits (as in castle phase 3, owner-confirmed 2026-10-15).",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c7110 3009",
@@ -149,7 +150,7 @@
       ],
       "relation": "only_fandom",
       "notes": "",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c7110 3025",
@@ -169,7 +170,7 @@
       ],
       "relation": "only_fandom",
       "notes": "",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c7110 3007",
@@ -188,7 +189,7 @@
       ],
       "relation": "only_fandom",
       "notes": "",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c7110 3004"
@@ -204,7 +205,7 @@
       ],
       "relation": "only_fandom",
       "notes": "Two horizontal slashes with a delay, maybe followed by Floating Passage: not matched to one product move (Horizontal Slash or Chasing Two-Hit Slash).",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": null
     },
     {
@@ -217,7 +218,7 @@
       ],
       "relation": "only_fandom",
       "notes": "",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c7110 3015"
@@ -235,7 +236,7 @@
       ],
       "relation": "only_fandom",
       "notes": "Iaijutsu is part of Receding Tide in the product, as for castle Genichiro (owner, 2026-10-15).",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c7110 3019",
@@ -254,7 +255,7 @@
       ],
       "relation": "only_fandom",
       "notes": "Fandom: followed by Empowered Mortal Draw, as the AI (Act41: 3003 -> 3045 -> 3085).",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c7110 3045"
@@ -270,7 +271,7 @@
       "fandom": [],
       "relation": "engine_only",
       "notes": "Castle Genichiro's move.",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c7110 3000",
@@ -290,7 +291,7 @@
       "fandom": [],
       "relation": "engine_only",
       "notes": "Castle Genichiro's move.",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c7110 3005",
@@ -307,7 +308,7 @@
       "fandom": [],
       "relation": "engine_only",
       "notes": "Castle Genichiro's move; the Fandom castle page calls Chasing Two-Hit Slash Chasing Slice.",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c7110 3006"
@@ -323,7 +324,7 @@
       "fandom": [],
       "relation": "engine_only",
       "notes": "Castle Genichiro's move.",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c7110 3012",
@@ -345,7 +346,7 @@
       "fandom": [],
       "relation": "engine_only",
       "notes": "Castle Genichiro's move.",
-      "v4_status": "unverified",
+      "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
           "c7110 3050",
