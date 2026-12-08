@@ -110,7 +110,8 @@ for char, anims, slug, why, ask in D.ACTIONS:
             "damage": text, "recorded": "/".join(map(str, n)), "hits_in_log": hit[(char, a)],
             "before": top(before[(char, a)]), "after": top(after[(char, a)]),
             "chains": " ".join(chains[(char, a)]), "order": list(D.MOVES).index(slug), "move_slug": slug, "move_zh": zh, "move_en": en,
-            "response": response and f"{response}({source})", "decided": "你定(2026-12-02)" if (char, a) in D.OWNER_RULED else "",
+            "response": response and f"{response}({source})", "decided": (f"你定({D.OWNER_RULED[(char, a)]})" if isinstance(D.OWNER_RULED, dict) else "你定(2026-12-02)")
+            if (char, a) in D.OWNER_RULED else "",
             "basis": why, "question": ask, "mark": mark, "owner_review": status(mark), "owner_reason": reason,
             "owner_name": owner_name})
 
