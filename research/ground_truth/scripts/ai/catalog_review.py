@@ -11,6 +11,7 @@ Sheets:
                      Chinese name has no wiki source
     owl_father       semantic/owl_father_actions.md and .csv (Owl (Father): which move each action counts for,
                      boss_actions.py), with a name box on every row
+    sword_saint_isshin   semantic/sword_saint_isshin_actions.md and .csv (Sword Saint Isshin, the same as owl_father)
     owl_father_moveset   semantic/owl_father_moveset.md and .csv (the site's Owl (Father) moves and texts,
                      boss_moveset.py)
     content          semantic/genichiro_content_review.md and .csv (the product's Genichiro move texts to keep or
@@ -118,6 +119,10 @@ SHEETS = {
                    "title": "义父:动作 → 招式 · 审核", "view": actions_view, "tags": [], "chars": ("c5060", "c5070"),
                    "name": {"col": 4, "csv": "owner_name", "label": "招式名称", "editable": lambda r: True,
                             "placeholder": lambda r: f"留空 = 用建议:{r['move_zh']}"}},
+    "sword_saint_isshin": {"md": GT / "semantic/sword_saint_isshin_actions.md", "csv": GT / "semantic/sword_saint_isshin_actions.csv",
+                           "key": "key", "title": "剑圣一心:动作 → 招式 · 审核", "view": actions_view, "tags": [], "chars": ("c5400",),
+                           "name": {"col": 4, "csv": "owner_name", "label": "招式名称", "editable": lambda r: True,
+                                    "placeholder": lambda r: f"留空 = 用建议:{r['move_zh']}"}},
     "owl_father_moveset": {"md": GT / "semantic/owl_father_moveset.md", "csv": GT / "semantic/owl_father_moveset.csv", "key": "key",
                            "title": "义父:网站招式表 · 审核", "view": moveset_view, "tags": [], "chars": ("c5060", "c5070")},
     "classification": {"md": GT / "semantic/genichiro_classification.md", "csv": GT / "engine/genichiro_castle_tae_classes.csv",

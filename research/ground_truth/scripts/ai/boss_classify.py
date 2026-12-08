@@ -40,12 +40,19 @@ def rows_of(name):
     return list(csv.DictReader(open(GT / name, encoding="utf-8")))
 
 
-reach = {(r["character"], int(r["anim"][5:])): r for r in rows_of(f"engine/{D.REACHABILITY}")}
+def aid(name):
+    """a000_003000 -> 3000, a100_003055 -> 100003055: the ID the game, the logs and the tables use (a boss can play
+    several animation sets, Sword Saint Isshin a000 and a100)."""
+    return int(name[1:4]) * 1_000_000 + int(name[5:])
+
+
+reach = {(r["character"], aid(r["anim"])): r for r in rows_of(f"engine/{D.REACHABILITY}")}
+NOT_MOVES = getattr(D, "NOT_MOVES", {})
 actions = {(r["character"], int(r["anim"])): r for r in rows_of(f"semantic/{D.SLUG}_actions.csv")}
 seen = Counter()
 for obs in D.OBSERVATIONS:
     for r in rows_of(f"{obs}/occurrences.csv"):
-        seen[(r["character"], int(r["anim"][5:]))] += 1
+        seen[(r["character"], aid(r["anim"]))] += 1
 
 
 def other(c, n):
@@ -58,7 +65,7 @@ def other(c, n):
 rows = []
 for c in dict.fromkeys(D.AIS.values()):
     tae = json.load(open(f"{TAE_DIR}/{c}_tae.json", encoding="utf-8"))["animations"]
-    imports = {a["id_int"]: int(a["imports_from"][5:]) for a in tae if a["kind"] == "import_other_anim"}
+    imports = {a["id_int"]: aid(a["imports_from"]) for a in tae if a["kind"] == "import_other_anim"}
     users = defaultdict(list)
     for x, src in imports.items():
         users[src].append(x)
@@ -67,10 +74,12 @@ for c in dict.fromkeys(D.AIS.values()):
         r, act = reach[(c, n)], actions.get((c, n))
         hkx = a.get("hkx")
         note = f"完全借用 {imports[n]:06d}" if n in imports else (
-            f"画面用 {hkx[5:]}" if hkx and int(hkx[5:]) != n else "")
+            f"画面用 {hkx[5:] if hkx.startswith('a000') else hkx}" if hkx and aid(hkx) != n else "")
         if act:
             cls, conf = "mapped_to_semantic_move", "高" if act["owner_review"] == "通过" else "中"
             basis = f"动作表:{act['owner_name'] or act['move_zh']}({'你审核通过' if conf == '高' else act['owner_review']})"
+        elif (c, n) in NOT_MOVES:          # owner-ruled: an attack window, but no move of this fight
+            cls, conf, basis = getattr(D, "NOT_MOVE_CLASS", {}).get((c, n), "non_combat"), "高", NOT_MOVES[(c, n)]
         elif r["category"] in DAMAGE:
             shared = [x for x in users[n] if (c, x) in actions]
             if shared:
@@ -101,7 +110,7 @@ md = [f"# {D.TITLE}:动作表以外的 TAE 编号(草稿,不审核)", "",
       f"- 一共 {len(rows)} 个编号,全部分了类。能伤到你的 {len(hurts)} 个里,分到 unknown 的 "
       f"{sum(r['class'] == 'unknown' for r in hurts)} 个。",
       f"- {len(rows) - len(rest)} 个在你批准的动作表 `semantic/{D.SLUG}_actions.md` 里。其余 {len(rest)} 个只做分类草稿,不审核,和弦一郎一样(你定,2026-10-13)。",
-      "- 以后打义父时见到动作表里没有的攻击,先在这里查它的分类和依据。",
+      f"- 以后打{D.TITLE.split('(')[0]}时见到动作表里没有的攻击,先在这里查它的分类和依据。",
       "- 置信度:高 = 你已确认,或 AI 和日志一致;中 = 日志里有稳定的规律;低 = 只凭编号段,或它借用的动画。", "",
       "| 分类 | " + " | ".join(D.CHARACTERS[c][1] for c in chars) + " | 其中能伤到你 |", "|---|" + "---|" * (len(chars) + 1)]
 for cls, zh in CLASS_ZH.items():
@@ -113,7 +122,7 @@ for cls, zh in CLASS_ZH.items():
     rc = [r for r in rest if r["class"] == cls]
     if rc:
         md += ["", f"## {zh}(`{cls}`,{len(rc)} 个)", "", "| 编号 | 类别 | 日志里 | 置信度 | 依据 | 备注 |", "|---|---|---|---|---|---|"]
-        md += [f"| {r['character']} {r['anim'][5:]} | {r['tae_category']} | {r['recorded']} | {r['confidence']} | "
+        md += [f"| {r['character']} {r['anim'][5:] if r['anim'].startswith('a000') else r['anim']} | {r['tae_category']} | {r['recorded']} | {r['confidence']} | "
                f"{r['basis'].replace('|', '｜')} | {r['note'] or '—'} |" for r in rc]
 Path(OUT_MD).parent.mkdir(parents=True, exist_ok=True)
 open(OUT_MD, "w", encoding="utf-8", newline="\n").write("\n".join(md) + "\n")

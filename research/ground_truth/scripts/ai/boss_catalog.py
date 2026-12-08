@@ -45,8 +45,18 @@ def rows_of(name):
     return list(csv.DictReader(open(GT / name, encoding="utf-8")))
 
 
+def aid(name):
+    """a000_003000 -> 3000, a100_003055 -> 100003055: the ID the game, the logs and the tables use (a boss can play
+    several animation sets, Sword Saint Isshin a000 and a100)."""
+    return int(name[1:4]) * 1_000_000 + int(name[5:])
+
+
+OFFSET = getattr(D, "OFFSET", {})        # AI -> the ID offset of the animation set it plays
+NOT_MOVES = getattr(D, "NOT_MOVES", {})  # (character, animation) -> why it is no move although it has an attack window
+
+
 # ---------------------------------------------------------------- engine facts
-info = {(r["character"], int(r["anim"][5:])): r for r in rows_of(f"engine/{D.REACHABILITY}")}
+info = {(r["character"], aid(r["anim"])): r for r in rows_of(f"engine/{D.REACHABILITY}")}
 behavior = {(r["character"], r["judge"]): r for r in rows_of(f"engine/{D.BEHAVIORS}")}
 windows = defaultdict(list)
 for r in rows_of(f"engine/{D.WINDOWS}"):
@@ -83,13 +93,14 @@ REACT = {0, 4, 9999, 12000, 13800, 40000, 41500}
 
 
 def reaction(a):
+    a %= 100_000_000
     return a in REACT or 8000 <= a < 10000 or a >= 400000
 
 
 plays, seen = Counter(), defaultdict(list)                  # (char, anim, phase), then fight's plays
 for obs in D.OBSERVATIONS:
     for r in rows_of(f"{obs}/occurrences.csv"):
-        a = int(r["anim"][5:])
+        a = aid(r["anim"])
         plays[(r["character"], a, r["phase"])] += 1
         seen[(obs, r["fight"], r["character"])].append((float(r["t_s"]), a, float(r["reached_s"])))
 steps, total = Counter(), Counter()                         # (char, a, b) followed directly; (char, a) plays
@@ -176,7 +187,8 @@ for (ai, opt), anims in sorted(options.items()):
     else:
         chain = " / ".join(str(a) for _, a in sorted(anims))      # the logic script
     char = next(c for c, _ in anims)
-    e = entries.setdefault((char, chain), {"character": char, "chain": chain, "keys": [], "anims": set()})
+    off = OFFSET.get(ai, 0)
+    e = entries.setdefault((char, off, chain), {"character": char, "offset": off, "chain": chain, "keys": [], "anims": set()})
     e["keys"].append(key)
     e["anims"] |= {a for _, a in anims}
     e["anims"] |= {D.FOLLOW_UPS[x] for x in anims if x in D.FOLLOW_UPS}
@@ -186,9 +198,9 @@ if missing:
     raise SystemExit(f"no trigger written for {missing}")
 
 rows = []
-for (char, chain), e in entries.items():
+for (char, off, chain), e in entries.items():
     anims, keys = sorted(e["anims"]), e["keys"]
-    cats = {a: info[(char, a)]["category"] for a in anims}
+    cats = {a: "other" if (char, a) in NOT_MOVES else info[(char, a)]["category"] for a in anims}
     combat = [a for a in anims if cats[a] in DAMAGE]
     rec = {a: {p: plays[(char, a, p)] for p in D.PHASES} for a in anims}
     phases = sorted({p for k in keys for p in (D.PHASE_OF.get(k) or "".join(D.PHASES))}) if char != "c5070" else ["2"]
@@ -196,6 +208,7 @@ for (char, chain), e in entries.items():
     evidence = ("" if not combat else "日志里见过" if len(have) == len(combat) else "部分见过" if have else "仅静态证据")
     pairs = []
     for path in paths(chain):
+        path = [a + off for a in path]                     # the chain names IDs within its animation set
         for a, b in zip(path, path[1:]):
             if (a, b) not in pairs and a != b:
                 pairs.append((a, b))
@@ -205,7 +218,7 @@ for (char, chain), e in entries.items():
     trig = [D.TRIGGERS[k] for k in keys if k in D.TRIGGERS] or ([D.BIRD] if char == "c5070" else [])
     rows.append({
         "character": char, "phases": "、".join(phases), "kind": "move" if combat else "not_move",
-        "ai_options": "、".join(f"{ai}:{o}" for ai, o in keys), "chain": chain,
+        "ai_options": "、".join(f"{ai}:{o}" for ai, o in keys), "chain": (f"a{off // 1_000_000:03d}: " if off else "") + chain,
         "trigger": "；".join(dict.fromkeys(trig)),
         "damage": "; ".join(describe(char, a) for a in combat),
         "attack_anims": " ".join(str(a) for a in anims if cats[a] == "attack"),
@@ -264,7 +277,7 @@ md = [f"# {D.TITLE}的 AI 连段(证据,不用审)", "",
       "- “伤害”是每个动画里判定的数值:`物` 物理、`躯` 躯干;编号后的“危”是动画里有危字。",
       "- “录到”是日志里的次数,写成 第 1 阶段/第 2 阶段。",
       "- “每一步”是连段里前一个动画之后,紧接着出下一个的次数 / 前一个动画一共出的次数(分母包括别的选项请求的);中间被你打断、弹刀的不算。",
-      "- 触发条件和 wiki 候选都是建议,依据写在后面。", "", "## 统计", ""]
+      "- 触发条件和 wiki 候选都是建议,依据写在后面。"] + getattr(D, "LEGEND", []) + ["", "## 统计", ""]
 md += table([""] + [D.CHARACTERS[c][1] for c in chars],
             [[ev] + count(kind="move", evidence=ev) for ev in ("日志里见过", "部分见过", "仅静态证据")]
             + [["能打中你的连段合计"] + count(kind="move"), ["没有伤害的选项"] + count(kind="not_move")])
@@ -285,9 +298,9 @@ sys.stdout.reconfigure(encoding="utf-8")
 print(len(rows), "entries:", len(moves), "move candidates,", len(rows) - len(moves), "not moves")
 covered = {(r["character"], int(a)) for r in rows for k in ("attack_anims", "throw_anims", "bullet_anims")
            for a in r[k].split()}
-left = [(c, a) for (c, a), x in info.items() if x["category"] in DAMAGE and (c, a) not in covered
+left = [(c, a) for (c, a), x in info.items() if x["category"] in DAMAGE and (c, a) not in covered and (c, a) not in NOT_MOVES
         and any(x[f"fight_ai_phase{p}"] == "yes" for p in D.PHASES)]
 print("reachable damage animations in no entry:", left or "none")
-played = [(c, a) for (c, a), x in info.items() if x["category"] in DAMAGE and (c, a) not in covered
+played = [(c, a) for (c, a), x in info.items() if x["category"] in DAMAGE and (c, a) not in covered and (c, a) not in NOT_MOVES
           and any(plays[(c, a, p)] for p in D.PHASES)]
 print("damage animations in the logs in no entry:", played or "none")
