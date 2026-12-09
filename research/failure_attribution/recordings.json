@@ -402,6 +402,28 @@
       "overlay": true,
       "use": "reference: dev-menu fight recorded for version 5, taking perilous grabs (phase 3) on purpose",
       "set": "development"
+    },
+    {
+      "id": "2026-12-09-isshin-1",
+      "boss": "isshin-sword-saint",
+      "file_name": "一心巴流弦一郎测试录像/一心巴流弦一郎测试录像全.mp4",
+      "sha256": "b0c9fd639061ef3b87b9bd0cbdf5d598c72e326f17d1d30c6163614e733c4a00",
+      "ruleset": "vanilla",
+      "game_version": "1.06",
+      "overlay": false,
+      "use": "Sword Saint Isshin plan step 7 measurement: four new Isshin fights and four new Way of Tomoe fights in one recording without the dev menu, logged by sekiro_state.py fights (work/isshin/step7/fights_2026-12-09_002725.csv), Steam background recording exported at 60 fps; registered once per boss (same file), failures labelled blind by the owner; this entry: the Isshin fights",
+      "set": "test"
+    },
+    {
+      "id": "2026-12-09-tomoe-1",
+      "boss": "genichiro-way-of-tomoe",
+      "file_name": "一心巴流弦一郎测试录像/一心巴流弦一郎测试录像全.mp4",
+      "sha256": "b0c9fd639061ef3b87b9bd0cbdf5d598c72e326f17d1d30c6163614e733c4a00",
+      "ruleset": "vanilla",
+      "game_version": "1.06",
+      "overlay": false,
+      "use": "Sword Saint Isshin plan step 7 measurement: four new Isshin fights and four new Way of Tomoe fights in one recording without the dev menu, logged by sekiro_state.py fights (work/isshin/step7/fights_2026-12-09_002725.csv), Steam background recording exported at 60 fps; registered once per boss (same file), failures labelled blind by the owner; this entry: the Way of Tomoe fights",
+      "set": "test"
     }
   ]
 }
