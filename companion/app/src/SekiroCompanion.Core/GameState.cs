@@ -31,10 +31,14 @@ public static class Layout
 /// <param name="Attempt">a new character with this entity is a new attempt (FightSegmenter; bosses.Boss.attempt)</param>
 /// <param name="Unsupported">other placements of the same boss: recognised so the app can say they are not supported,
 /// never recorded</param>
-public sealed record BossFight(string Slug, IReadOnlySet<int> Entities, int Attempt, IReadOnlySet<int> Unsupported);
+/// <param name="Follows">the boss whose fight this one ends when it appears (the final fight: Sword Saint Isshin after
+/// the Way of Tomoe Genichiro), or null</param>
+public sealed record BossFight(string Slug, IReadOnlySet<int> Entities, int Attempt, IReadOnlySet<int> Unsupported,
+                               string? Follows = null);
 
-/// <summary>The boss fights the app records: castle Genichiro, and Owl (Father) since 0.3.0 (the site analyses his fights
-/// since his measurement, research/ground_truth/plan_owl_father.md step 7).</summary>
+/// <summary>The boss fights the app records: castle Genichiro; Owl (Father) since 0.3.0; Sword Saint Isshin and the Way of
+/// Tomoe Genichiro since 0.4.0 (the site analyses a boss's fights once it passed its measurement,
+/// research/ground_truth/plan_owl_father.md and plan_sword_saint_isshin.md, step 7).</summary>
 public static class Bosses
 {
     public static readonly BossFight CastleGenichiro = new(
@@ -44,8 +48,8 @@ public static class Bosses
         new HashSet<int>
         {
             1110890, 1110891,   // Inner Genichiro (Reflection of Strength)
-            1120800, 1120830,   // the Sword Saint fight's Genichiro, Way of Tomoe phase
-            1100727,            // the prologue
+            1120800,            // the prologue fight in the Ashina Reed Field
+            1100727,            // the Genichiro standing beside the Divine Heir in the Ashina Outskirts (no fight)
         });
 
     public static readonly BossFight OwlFather = new(
@@ -58,7 +62,29 @@ public static class Bosses
             1110850,            // the Great Shinobi Owl at Ashina Castle
         });
 
-    public static readonly IReadOnlyList<BossFight> All = [CastleGenichiro, OwlFather];
+    // research/ground_truth/characters/genichiro.json: the first part of the final fight in the Ashina Reed Field (c7110
+    // with the Mortal Blade); his Reflection of Strength is the same entity
+    public static readonly BossFight WayOfTomoe = new(
+        "genichiro-way-of-tomoe",
+        new HashSet<int> { 1120830 },
+        1120830,
+        new HashSet<int>());
+
+    // research/ground_truth/characters/isshin.json: his Reflection of Strength is the same entity. In the final fight the
+    // game loads him only once Tomoe's deathblows are used up (event 11125830 of m11_02), so his appearance ends Tomoe's
+    // fight and starts his (plan_sword_saint_isshin.md: two fights, uploaded apart).
+    public static readonly BossFight SwordSaintIsshin = new(
+        "isshin-sword-saint",
+        new HashSet<int> { 1120860 },             // c5400, phases 1-3
+        1120860,
+        new HashSet<int>
+        {
+            1120890,            // Inner Isshin (Reflection of Strength)
+            1110920,            // Isshin Ashina in the Shura ending (c5430)
+        },
+        Follows: "genichiro-way-of-tomoe");
+
+    public static readonly IReadOnlyList<BossFight> All = [CastleGenichiro, OwlFather, WayOfTomoe, SwordSaintIsshin];
 
     /// <summary>Every entity the app looks for: the recorded fights' characters and the unsupported placements.</summary>
     public static readonly IReadOnlySet<int> Watched =
@@ -71,6 +97,20 @@ public static class Bosses
     public static BossFight? UnsupportedOf(int entity) => All.FirstOrDefault(b => b.Unsupported.Contains(entity));
 
     public static bool IsUnsupported(int entity) => UnsupportedOf(entity) is not null;
+
+    /// <summary>The boss that ends the fight of `current` now: one that follows it (BossFight.Follows) and has a character
+    /// here with an animation record (`present`), or null.</summary>
+    public static BossFight? TakingOver(BossFight current, IEnumerable<int> present)
+    {
+        var here = present.ToHashSet();
+        return All.FirstOrDefault(b => b.Follows == current.Slug && b.Entities.Overlaps(here));
+    }
+
+    /// <summary>The boss whose fight starts when none is in progress: the first recorded one with a character loaded,
+    /// leaving out the characters whose fight was handed over to the boss that followed (Tomoe stays loaded through
+    /// Isshin's fight, never to start one of his own).</summary>
+    public static BossFight? Starting(IEnumerable<Tracked> tracked, IReadOnlySet<ulong> handedOver) =>
+        tracked.Where(t => !handedOver.Contains(t.Chr)).Select(t => Of(t.Entity)).FirstOrDefault(b => b is not null);
 }
 
 public sealed record Character(ulong Chr, int? Hp, int? HpMax, int? Post, int? PostMax, float[]? Pos, ulong Modules);

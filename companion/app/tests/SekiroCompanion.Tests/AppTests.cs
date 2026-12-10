@@ -432,7 +432,8 @@ public class BossesTests
         Assert.Null(Bosses.Of(1110890));
         Assert.True(Bosses.IsUnsupported(1110890));
         Assert.False(Bosses.IsUnsupported(1110800));
-        Assert.Subset(Bosses.Watched.ToHashSet(), new HashSet<int> { 1110800, 1110801, 1110890, 1110891, 1120800, 1120830, 1100727 });
+        Assert.Subset(Bosses.Watched.ToHashSet(), new HashSet<int> { 1110800, 1110801, 1110890, 1110891, 1120800, 1100727 });
+        Assert.Null(Bosses.UnsupportedOf(1120830));            // the Way of Tomoe is recorded since 0.4.0
     }
 
     [Fact]
@@ -450,6 +451,43 @@ public class BossesTests
         }
         Assert.Null(Bosses.UnsupportedOf(1000900));
         Assert.Same(Bosses.CastleGenichiro, Bosses.UnsupportedOf(1110890));
+    }
+
+    [Fact]
+    public void TomoeAndIsshinAreRecordedApartAndTheOtherIsshinsAreRecognised()
+    {
+        var tomoe = Bosses.WayOfTomoe;
+        var isshin = Bosses.SwordSaintIsshin;
+        Assert.Equal(("genichiro-way-of-tomoe", 1120830), (tomoe.Slug, tomoe.Attempt));
+        Assert.Equal(("isshin-sword-saint", 1120860), (isshin.Slug, isshin.Attempt));
+        Assert.Same(tomoe, Bosses.Of(1120830));
+        Assert.Same(isshin, Bosses.Of(1120860));
+        foreach (int other in new[] { 1120890, 1110920 })      // Inner Isshin, the Shura ending's Isshin
+        {
+            Assert.Null(Bosses.Of(other));
+            Assert.Same(isshin, Bosses.UnsupportedOf(other));
+        }
+    }
+
+    [Fact]
+    public void IsshinEndsTomoesFightWhenHeAppearsAndNothingElseTakesOver()
+    {
+        Assert.Same(Bosses.SwordSaintIsshin, Bosses.TakingOver(Bosses.WayOfTomoe, [1120830, 1120860]));
+        Assert.Null(Bosses.TakingOver(Bosses.WayOfTomoe, [1120830]));             // Tomoe alone: his fight goes on
+        Assert.Null(Bosses.TakingOver(Bosses.SwordSaintIsshin, [1120860, 1120830]));   // Tomoe never ends Isshin's
+        Assert.Null(Bosses.TakingOver(Bosses.CastleGenichiro, [1110800, 1120860]));
+        Assert.Single(Bosses.All, b => b.Follows is not null);
+    }
+
+    [Fact]
+    public void AFightStartsWithTheFirstLoadedBossLeavingOutTheCharactersHandedOver()
+    {
+        var tomoe = new Tracked(0x10, 1120830, null, null);
+        var isshin = new Tracked(0x20, 1120860, null, null);
+        Assert.Same(Bosses.WayOfTomoe, Bosses.Starting([tomoe, isshin], new HashSet<ulong>()));
+        Assert.Same(Bosses.SwordSaintIsshin, Bosses.Starting([tomoe, isshin], new HashSet<ulong> { 0x10 }));
+        Assert.Null(Bosses.Starting([tomoe], new HashSet<ulong> { 0x10 }));        // after Isshin's fight: no Tomoe fight
+        Assert.Null(Bosses.Starting([new Tracked(0x30, 1120890, null, null)], new HashSet<ulong>()));   // Inner Isshin
     }
 
     [Fact]

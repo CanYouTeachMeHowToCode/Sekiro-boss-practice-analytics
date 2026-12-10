@@ -37,16 +37,22 @@ internal static class Strings
     {
         "genichiro-ashina" => T("castle Genichiro", "天守阁弦一郎"),
         "owl-father" => T("Owl (Father)", "义父"),
+        "genichiro-way-of-tomoe" => T("Genichiro, Way of Tomoe", "巴流弦一郎"),
+        "isshin-sword-saint" => T("Isshin, the Sword Saint", "剑圣一心"),
         _ => slug,
     };
 
-    public static string Waiting => T("waiting for castle Genichiro or Owl (Father)", "等天守阁弦一郎或义父出现");
+    public static string Waiting => T("waiting for castle Genichiro, Owl (Father), Genichiro (Way of Tomoe) or Isshin (the Sword Saint)",
+                                      "等天守阁弦一郎、义父、巴流弦一郎或剑圣一心出现");
     public static string Recording(string boss) => T($"recording this fight ({BossName(boss)})", $"正在记录这一场（{BossName(boss)}）");
     public static string UnsupportedFight(string boss) => boss switch
     {
         "owl-father" => T("this Owl is not supported (Owl (Father) at Hirata Estate only)",
                           "这个枭不支持（只支持平田宅邸的义父）"),
-        _ => T("this Genichiro is not supported (castle Genichiro only)", "这个弦一郎不支持（只支持天守阁弦一郎）"),
+        "isshin-sword-saint" => T("this Isshin is not supported (Isshin, the Sword Saint only)",
+                                  "这个一心不支持（只支持剑圣一心）"),
+        _ => T("this Genichiro is not supported (castle Genichiro and Genichiro, Way of Tomoe only)",
+               "这个弦一郎不支持（只支持天守阁弦一郎和巴流弦一郎）"),
     };
     public static string NotRecording => T("—", "—");
 
@@ -74,7 +80,7 @@ internal static class Strings
     public static string Reconnect => T("Connect again", "重新连接");
     public static string LatestReport(string time) => T($"Latest report ({time})", $"最新报告（{time}）");
 
-    public static string NavRecordings => T("My Recordings", "我的录像");
+    public static string NavRecordings => T("My Fights", "我的战斗");
     public static string NavSummary => T("Summary", "战斗汇总");
     public static string NavUpload => T("Upload a Recording", "上传录像");
     public static string NavMoveset => T("Moveset", "招式表");

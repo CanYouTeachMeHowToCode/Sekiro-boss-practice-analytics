@@ -156,7 +156,7 @@ def test_a_retried_upload_is_stored_once(client, seeded_session, recordings_dir)
 
 @pytest.mark.parametrize("params,code", [
     ({"game_sha256": "0" * 64}, "unsupported_game"),
-    ({"boss": "isshin-sword-saint"}, "unsupported_boss"),  # not yet analysed (research/ground_truth/plan_sword_saint_isshin.md)
+    ({"boss": "guardian-ape"}, "unsupported_boss"),  # a boss of the site the log analysis does not know yet
     ({"app_version": "0.0.9"}, "app_too_old"),
     ({"app_version": "latest"}, "bad_request"),
     ({"client_fight_id": "x"}, "bad_request"),
@@ -279,6 +279,31 @@ def test_the_worker_analyses_an_owl_log_with_his_moves(client, seeded_session):
     (summary,) = client.get("/api/fights/summary").json()
     assert summary["boss_id"] == "owl-father" and summary["fights"] == 1
 
+
+ISSHIN_LOG = Path(__file__).parent / "data" / "isshin_phases_lightning.csv.gz"
+TOMOE_LOG = Path(__file__).parent / "data" / "tomoe_mortal_blade.csv.gz"
+
+
+def test_the_worker_analyses_isshin_and_tomoe_logs_with_their_own_moves(client, seeded_session):
+    """Both joined the site once they passed their measurement (plan_sword_saint_isshin.md step 7, owner 2026-12-09)."""
+    c = app_client(new_token(client))
+    isshin_id = upload(c, body=ISSHIN_LOG.read_bytes(), boss="isshin-sword-saint", app_version="0.4.0",
+                       client_fight_id="fight-isshin").json()["id"]
+    tomoe_id = upload(c, body=TOMOE_LOG.read_bytes(), boss="genichiro-way-of-tomoe", app_version="0.4.0",
+                      client_fight_id="fight-tomoe").json()["id"]
+    for _ in range(2):
+        row = jobs.process_next_fight(seeded_session, GameLogAnalyzer())
+        assert row is not None and row.status == "done", row.error
+
+    isshin = client.get(f"/api/fights/{isshin_id}").json()
+    assert isshin["fight"]["boss_id"] == "isshin-sword-saint"
+    assert (isshin["fight"]["phase_reached"], isshin["fight"]["won"]) == (3, False)
+    assert [f["move_id"] for f in isshin["failures"]][:2] == ["counter-slash-sword-spear", "counter-slash-sword-spear"]
+    tomoe = client.get(f"/api/fights/{tomoe_id}").json()
+    assert tomoe["fight"]["boss_id"] == "genichiro-way-of-tomoe"
+    assert [(f["type"], f["move_id"]) for f in tomoe["failures"]] == [("damage", "mortal-blade")]
+    assert {s["boss_id"] for s in client.get("/api/fights/summary").json()} == {"isshin-sword-saint",
+                                                                                 "genichiro-way-of-tomoe"}
 
 def test_a_log_without_castle_genichiro_is_rejected(client, seeded_session):
     text = gzip.decompress(LOG.read_bytes()).decode("utf-8")

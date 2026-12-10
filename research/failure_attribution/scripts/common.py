@@ -39,13 +39,10 @@ def boss_of(rec: dict) -> str:
 
 
 def analysis_boss(slug: str):
-    """The boss as the game-state analysis knows it: one the site takes (bosses.BOSSES), or one defined for its
-    measurement before it joins them (Sword Saint Isshin and the Way of Tomoe Genichiro, plan_sword_saint_isshin.md
-    step 7)."""
+    """The boss as the game-state analysis knows it."""
     from sekiro_analysis.gamelog import bosses
 
-    measured = {b.slug: b for b in (bosses.ISSHIN, bosses.TOMOE)}
-    return bosses.BOSSES[slug] if slug in bosses.BOSSES else measured[slug]
+    return bosses.get(slug)
 
 
 def recordings() -> dict:

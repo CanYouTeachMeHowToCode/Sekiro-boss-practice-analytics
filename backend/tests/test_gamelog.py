@@ -62,7 +62,7 @@ def test_the_package_has_no_other_tables():
 def test_every_boss_names_tables_the_package_has():
     from sekiro_analysis.gamelog import bosses
 
-    for boss in (*bosses.BOSSES.values(), *bosses.OWL_FATHER.companions, bosses.ISSHIN, bosses.TOMOE):
+    for boss in (*bosses.BOSSES.values(), *bosses.OWL_FATHER.companions):
         named = {boss.windows, boss.moveset, boss.catalog, boss.v2_actions, boss.actions, *boss.classes} - {""}
         assert named <= set(TABLES), boss.slug
         assert boss.attempt == boss.phases[0][0] and boss.winner == boss.phases[-1][0]
@@ -135,8 +135,8 @@ def test_isshin_and_tomoe_are_found_by_the_owner_confirmed_entities():
 
     assert bosses.ISSHIN.characters == {1120860: models("isshin")[1120860]} == {1120860: "c5400"}
     assert bosses.TOMOE.characters == {1120830: models("genichiro")[1120830]} == {1120830: "c7110"}
-    # measured first (plan_sword_saint_isshin.md, step 7): the site does not take their fights yet
-    assert "isshin-sword-saint" not in bosses.BOSSES and "genichiro-way-of-tomoe" not in bosses.BOSSES
+    # open to uploads since they passed their measurement (plan_sword_saint_isshin.md step 7, owner 2026-12-09)
+    assert bosses.get("isshin-sword-saint") is bosses.ISSHIN and bosses.get("genichiro-way-of-tomoe") is bosses.TOMOE
 
 
 def test_every_approved_isshin_and_tomoe_action_has_a_move_of_the_site():
@@ -189,6 +189,27 @@ def test_a_tomoe_fight_counts_the_mortal_blade_by_the_action_that_hit():
     assert [(f.type, f.phase, f.sure, f.move) for f in fight.failures] == [("damage", 1, True, "mortal-blade")]
     assert fight.chain_mismatches == 0
 
+
+def test_tomoe_is_beaten_once_his_deathblow_marker_is_gone_even_at_1_hp():
+    """The final fight keeps him immortal: his last deathblow leaves 1 HP, then Isshin takes over (owner, 2026-12-09)."""
+    from types import SimpleNamespace
+
+    from sekiro_analysis.gamelog import bosses
+
+    def won(boss, tomoe_hp, wolf_hp):
+        model = boss.winner
+        frames = [(k / 60, (w, 100, 100, []), {model: ("0x1", h, [])}) for k, (h, w) in enumerate(zip(tomoe_hp, wolf_hp))]
+        return fights.is_won(frames, SimpleNamespace(boss=boss, phase=[boss.phases[-1][2]] * len(frames)))
+
+    assert won(bosses.TOMOE, [9000, 4000, 1, 1, 1], [800, 800, 800, 800, 800])          # marker gone, Wolf alive
+    assert won(bosses.TOMOE, [9000, 4000, 0, 0, 0], [800, 800, 800, 800, 800])          # his Reflection: 0 HP
+    assert not won(bosses.TOMOE, [9000, 4000, 1, 1, 1], [800, 800, 800, 300, 0])       # Wolf died before the deathblow
+    assert not won(bosses.TOMOE, [9000, 1, 5000, 4000, 4000], [800, 800, 800, 800, 800])   # 1 HP, then back up
+    assert not won(bosses.TOMOE, [9000, 4000, 3000, 2000, 2000], [800, 800, 800, 800, 800])
+    # every other boss still needs 0 HP
+    assert not won(bosses.GENICHIRO, [9000, 4000, 1, 1, 1], [800, 800, 800, 800, 800])
+    assert not won(bosses.ISSHIN, [9000, 4000, 1, 1, 1], [800, 800, 800, 800, 800])
+    assert [b.slug for b in bosses.BOSSES.values() if b.win_at_one] == ["genichiro-way-of-tomoe"]
 
 def test_tomoes_rules_by_context():
     from sekiro_analysis.gamelog import bosses
@@ -252,7 +273,7 @@ def test_the_site_takes_fights_of_the_bosses_the_analysis_knows():
 
 def test_a_boss_the_analysis_does_not_know_is_an_error():
     with pytest.raises(KeyError):
-        fights.analyze(LOG, "isshin-sword-saint")
+        fights.analyze(LOG, "guardian-ape")
 
 
 @pytest.fixture(scope="module")

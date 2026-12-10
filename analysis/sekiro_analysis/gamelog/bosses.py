@@ -4,10 +4,9 @@ the few rules of its own. Everything else in gamelog is the same for every boss:
 chain check.
 
 A boss is found in a log by entity ID (research/ground_truth/characters/<boss>.json, owner-confirmed), never by its HP,
-which changes with the save. The site takes the fights of every boss in BOSSES: castle Genichiro, and Owl (Father)
-since he passed his measurement (plan step 7, owner 2026-12-03). Sword Saint Isshin and the Way of Tomoe Genichiro of the
-same fight (his own boss since 2026-12-07) are defined here for their measurement (plan_sword_saint_isshin.md, steps 6-7)
-and join BOSSES once they passed it.
+which changes with the save. The site takes the fights of every boss in BOSSES: castle Genichiro; Owl (Father) since he
+passed his measurement (plan step 7, owner 2026-12-03); Sword Saint Isshin and the Way of Tomoe Genichiro of the same fight
+(his own boss since 2026-12-07) since theirs (plan_sword_saint_isshin.md step 7, owner 2026-12-09).
 """
 from dataclasses import dataclass, field
 
@@ -44,6 +43,9 @@ class Boss:
     # moves that stay a failure of their own right after a posture break, instead of joining it (attribution.merge)
     own_after_break: frozenset = frozenset()
     reversal: str = ""                          # the character struck by Wolf's reversed lightning ("" for none)
+    # the winner's last deathblow may leave his HP at 1 instead of 0 (an immortal boss): the fight is also won when his HP
+    # falls to 1 in his last phase, never rises above 1 again, and Wolf is alive when the log ends (fights.is_won)
+    win_at_one: bool = False
 
 
 GENICHIRO = Boss(
@@ -174,9 +176,13 @@ TOMOE = Boss(
     reactions=frozenset({"8604", "8704"}),
     # he has SpEffect 3711500 throughout the fight
     chain_phases={"Boss有特效3711500": {"1"}, "计时器4已到 且 非 Boss有特效3711500": set()},
+    # the final fight keeps him immortal (event 11125840 of m11_02) and hands over to Isshin once his deathblow marker
+    # is used up (11125830): his HP stops at 1 there, at 0 in his Reflection of Strength. Won when the red marker is gone
+    # (owner, 2026-12-09)
+    win_at_one=True,
 )
 
-BOSSES = {b.slug: b for b in (GENICHIRO, OWL_FATHER)}
+BOSSES = {b.slug: b for b in (GENICHIRO, OWL_FATHER, TOMOE, ISSHIN)}
 
 
 def get(slug):
