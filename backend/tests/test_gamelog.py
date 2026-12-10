@@ -145,7 +145,7 @@ def test_every_approved_isshin_and_tomoe_action_has_a_move_of_the_site():
     from sekiro_analysis.gamelog import bosses
 
     seed = {b["id"]: b for b in json.loads((REPO / "backend/seed/bosses.json").read_text(encoding="utf-8"))}
-    for boss, actions in ((bosses.ISSHIN, 64), (bosses.TOMOE, 42)):
+    for boss, actions in ((bosses.ISSHIN, 65), (bosses.TOMOE, 42)):
         table = attribution.tables(boss)
         assert len(table.action) == actions
         assert {m["slug"] for m in table.moves} == {m["id"] for p in seed[boss.slug]["phases"] for m in p["moves"]}

@@ -28,11 +28,11 @@ For every boss in the product, each row lines up a product move with the Fextral
 | genichiro-way-of-tomoe | 16 | 18 | 1 | 1 | 1 | 1 | 0 | 0 | 9 | 5 | 1/16 |
 | great-shinobi-owl | 9 | 12 | 7 | 1 | 1 | 0 | 0 | 0 | 3 | 0 | 6/9 |
 | guardian-ape | 11 | 14 | 9 | 0 | 2 | 0 | 1 | 0 | 2 | 0 | 8/11 |
-| isshin-sword-saint | 44 | 39 | 6 | 3 | 7 | 0 | 0 | 1 | 5 | 17 | 6/44 |
+| isshin-sword-saint | 46 | 41 | 6 | 3 | 7 | 0 | 0 | 1 | 5 | 19 | 6/46 |
 | lady-butterfly | 8 | 10 | 4 | 3 | 2 | 0 | 0 | 0 | 1 | 0 | 4/8 |
 | owl-father | 20 | 18 | 6 | 3 | 5 | 0 | 1 | 0 | 1 | 2 | 6/20 |
 | true-corrupted-monk | 10 | 12 | 3 | 2 | 2 | 0 | 1 | 1 | 3 | 0 | 3/10 |
-| **Total** | **152** | **159** | **47** | **17** | **23** | **1** | **4** | **2** | **35** | **30** | **45/152** |
+| **Total** | **154** | **161** | **47** | **17** | **23** | **1** | **4** | **2** | **35** | **32** | **45/154** |
 
 ## corrupted-monk
 
@@ -205,8 +205,10 @@ For every boss in the product, each row lines up a product move with the Fextral
 | `clash-perilous-thrust` | — | — | `engine_only` | `owner_confirmed` |  |
 | `dashing-strike` | — | — | `engine_only` | `owner_confirmed` |  |
 | `dashing-strike-cross` | — | — | `engine_only` | `owner_confirmed` |  |
-| `counter-slash` | — | — | `engine_only` | `owner_confirmed` |  |
+| `counter-slash` | — | — | `engine_only` | `owner_confirmed` | 第 2、3 阶段的 a100 3011 分出去,成为 counter-slash-sword(你定,2026-12-10) |
+| `counter-slash-sword` | — | — | `engine_only` | `owner_confirmed` | 原来和第 1 阶段的 3060 同一招 counter-slash,你改定为两招(2026-12-10) |
 | `light-deflect-slash` | — | — | `engine_only` | `owner_confirmed` |  |
+| `light-deflect-vertical-slash` | — | — | `engine_only` | `owner_confirmed` | 3075 原来不算招式(2026-12-07),你改定为一招(2026-12-10) |
 | `hard-deflect-slash` | — | — | `engine_only` | `owner_confirmed` |  |
 | `rear-turning-slash` | — | — | `engine_only` | `owner_confirmed` |  |
 | `slash-combo-phases-2-3` | — | — | `engine_only` | `owner_confirmed` |  |

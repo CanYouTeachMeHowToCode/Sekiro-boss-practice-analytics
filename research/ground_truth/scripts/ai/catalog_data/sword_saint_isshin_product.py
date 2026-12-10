@@ -21,7 +21,7 @@ TYPES = {
     "leaping-slam-follow-up": "combo", "spear-smash": "overhead", "spear-retrieval-spin": "combo",
     "side-on-slash": "combo", "turning-slash": "combo", "left-side-slash": "combo", "clash-perilous-thrust": "thrust",
     "dashing-strike": "combo", "dashing-strike-cross": "combo", "counter-slash": "counter",
-    "light-deflect-slash": "counter", "hard-deflect-slash": "counter", "rear-turning-slash": "combo",
+    "light-deflect-slash": "counter", "light-deflect-vertical-slash": "counter", "counter-slash-sword": "counter", "hard-deflect-slash": "counter", "rear-turning-slash": "combo",
     "cross-cut-short-perilous-sweep": "sweep", "slash-combo-phases-2-3": "combo", "powerful-shot": "ranged",
     "perilous-thrust-phases-2-3": "thrust", "perilous-sweep-phases-2-3": "sweep", "close-leaping-stab": "thrust",
     "counter-slash-sword-spear": "counter", "counter-slash-spear": "counter", "thrust-spear-pull": "combo",

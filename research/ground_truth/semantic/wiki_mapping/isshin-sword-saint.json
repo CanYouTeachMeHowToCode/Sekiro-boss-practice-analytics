@@ -565,11 +565,26 @@
       "fextralife": [],
       "fandom": [],
       "relation": "engine_only",
-      "notes": "",
+      "notes": "第 2、3 阶段的 a100 3011 分出去,成为 counter-slash-sword(你定,2026-12-10)",
       "v4_status": "owner_confirmed",
       "engine_evidence": {
         "actions": [
-          "c5400 3060",
+          "c5400 3060"
+        ],
+        "moveset": "research/ground_truth/semantic/sword_saint_isshin_actions.md"
+      }
+    },
+    {
+      "product_moves": [
+        "counter-slash-sword"
+      ],
+      "fextralife": [],
+      "fandom": [],
+      "relation": "engine_only",
+      "notes": "原来和第 1 阶段的 3060 同一招 counter-slash,你改定为两招(2026-12-10)",
+      "v4_status": "owner_confirmed",
+      "engine_evidence": {
+        "actions": [
           "c5400 a100 3011"
         ],
         "moveset": "research/ground_truth/semantic/sword_saint_isshin_actions.md"
@@ -587,6 +602,22 @@
       "engine_evidence": {
         "actions": [
           "c5400 3070"
+        ],
+        "moveset": "research/ground_truth/semantic/sword_saint_isshin_actions.md"
+      }
+    },
+    {
+      "product_moves": [
+        "light-deflect-vertical-slash"
+      ],
+      "fextralife": [],
+      "fandom": [],
+      "relation": "engine_only",
+      "notes": "3075 原来不算招式(2026-12-07),你改定为一招(2026-12-10)",
+      "v4_status": "owner_confirmed",
+      "engine_evidence": {
+        "actions": [
+          "c5400 3075"
         ],
         "moveset": "research/ground_truth/semantic/sword_saint_isshin_actions.md"
       }
