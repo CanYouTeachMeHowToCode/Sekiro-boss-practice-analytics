@@ -455,9 +455,18 @@ class Fight:
 
 def is_won(frames, ov):
     """Whether the fight was won: Boss.winner's HP reached 0 in the last phase, when no deathblow is left (owner,
-    2026-12-03)."""
-    return any(b.get(ov.boss.winner, (None, 1))[1] == 0 and ph == ov.boss.phases[-1][2]
-               for (_, _, b), ph in zip(frames, ov.phase))
+    2026-12-03). For a boss whose last deathblow may leave him at 1 HP (Boss.win_at_one: the Way of Tomoe in the final
+    fight), also when his HP fell to 1 in the last phase and never rose above 1 again, with Wolf alive when the log ends
+    (owner, 2026-12-09: won once the red deathblow marker is gone)."""
+    last = ov.boss.phases[-1][2]
+    hp = [(b[ov.boss.winner][1], ph) for (_, _, b), ph in zip(frames, ov.phase) if ov.boss.winner in b]
+    if any(h == 0 and ph == last for h, ph in hp):
+        return True
+    if not ov.boss.win_at_one:
+        return False
+    k = next((i for i, (h, ph) in enumerate(hp) if h <= 1 and ph == last), None)
+    wolf = [w[0] for _, w, _ in frames if w is not None]
+    return k is not None and all(h <= 1 for h, _ in hp[k:]) and bool(wolf) and wolf[-1] > 0
 
 
 def analyze(path, boss="genichiro-ashina"):

@@ -190,6 +190,27 @@ def test_a_tomoe_fight_counts_the_mortal_blade_by_the_action_that_hit():
     assert fight.chain_mismatches == 0
 
 
+def test_tomoe_is_beaten_once_his_deathblow_marker_is_gone_even_at_1_hp():
+    """The final fight keeps him immortal: his last deathblow leaves 1 HP, then Isshin takes over (owner, 2026-12-09)."""
+    from types import SimpleNamespace
+
+    from sekiro_analysis.gamelog import bosses
+
+    def won(boss, tomoe_hp, wolf_hp):
+        model = boss.winner
+        frames = [(k / 60, (w, 100, 100, []), {model: ("0x1", h, [])}) for k, (h, w) in enumerate(zip(tomoe_hp, wolf_hp))]
+        return fights.is_won(frames, SimpleNamespace(boss=boss, phase=[boss.phases[-1][2]] * len(frames)))
+
+    assert won(bosses.TOMOE, [9000, 4000, 1, 1, 1], [800, 800, 800, 800, 800])          # marker gone, Wolf alive
+    assert won(bosses.TOMOE, [9000, 4000, 0, 0, 0], [800, 800, 800, 800, 800])          # his Reflection: 0 HP
+    assert not won(bosses.TOMOE, [9000, 4000, 1, 1, 1], [800, 800, 800, 300, 0])       # Wolf died before the deathblow
+    assert not won(bosses.TOMOE, [9000, 1, 5000, 4000, 4000], [800, 800, 800, 800, 800])   # 1 HP, then back up
+    assert not won(bosses.TOMOE, [9000, 4000, 3000, 2000, 2000], [800, 800, 800, 800, 800])
+    # every other boss still needs 0 HP
+    assert not won(bosses.GENICHIRO, [9000, 4000, 1, 1, 1], [800, 800, 800, 800, 800])
+    assert not won(bosses.ISSHIN, [9000, 4000, 1, 1, 1], [800, 800, 800, 800, 800])
+    assert [b.slug for b in bosses.BOSSES.values() if b.win_at_one] == ["genichiro-way-of-tomoe"]
+
 def test_tomoes_rules_by_context():
     from sekiro_analysis.gamelog import bosses
 
