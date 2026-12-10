@@ -1,5 +1,5 @@
 {
-  "_note": "Recordings used by the failure attribution work. Videos stay local, in local.config's recordings_dir; only these entries are committed. overlay: true means the dev-menu overlay is on screen (its animation lines are masked for the pipeline). set: development for the recordings V4 M1 was built and tuned on, test for the M2 recordings held out until the pipeline is frozen (reliability.py). bell_demon and charmless: the Bell Demon and the surrendered Kuro's Charm (an imperfect deflect then costs HP too); every recording so far uses both (owner, 2026-10-22). Every HP loss counts as a failure, whether from a hit or from a guard that was not a perfect deflect. After M2 passed (2026-10-25) its nine test recordings became development recordings; version 2 is tested on new ones. The version-2 test recordings are 测试录像13–21 (2026-11-11-castle-1 to -9), registered after version 2 was frozen at 6c590d1 (2026-11-12). set scenario: the owner's clips for one condition each (game UI language, resolution, HP-bar length), not used for tuning or as references; ui gives the game's interface language where it is not Simplified Chinese.",
+  "_note": "Recordings used by the failure attribution work. Videos stay local, in local.config's recordings_dir; only these entries are committed. overlay: true means the dev-menu overlay is on screen (its animation lines are masked for the pipeline). set: development for the recordings V4 M1 was built and tuned on, test for the M2 recordings held out until the pipeline is frozen (reliability.py). bell_demon and charmless: the Bell Demon and the surrendered Kuro's Charm (an imperfect deflect then costs HP too); every recording so far uses both (owner, 2026-10-22). Every HP loss counts as a failure, whether from a hit or from a guard that was not a perfect deflect. After M2 passed (2026-10-25) its nine test recordings became development recordings; version 2 is tested on new ones. The version-2 test recordings are 测试录像13–21 (2026-11-11-castle-1 to -9), registered after version 2 was frozen at 6c590d1 (2026-11-12). set scenario: the owner's clips for one condition each (game UI language, resolution, HP-bar length), not used for tuning or as references; ui gives the game's interface language where it is not Simplified Chinese. Removed 2026-12-08 (owner): the recordings whose videos were deleted after their measurement had passed, the 30 fps set (2026-11-20-castle-1, 2026-11-23-castle-1 to -5), the companion plan step 3 test (2026-11-29-castle-1) and the Owl (Father) step 7 test (2026-12-03-owl-1); their answers stay under research/ground_truth/annotations/ and their entries in git history.",
   "recordings": [
     {
       "id": "2026-10-09-castle",
@@ -374,78 +374,6 @@
       "charmless": true
     },
     {
-      "id": "2026-11-20-castle-1",
-      "file_name": "测试录像30帧/录像1.mp4",
-      "sha256": "10605dab0022a1cd59f2407849f7b701dd9006000b9521ce2b08ca1724b959c8",
-      "ruleset": "vanilla",
-      "game_version": "1.06",
-      "bell_demon": true,
-      "charmless": true,
-      "overlay": false,
-      "use": "version-4 30 fps test, development since version 5: fight recorded at 30 fps without the overlay, labelled blind by the owner",
-      "set": "development"
-    },
-    {
-      "id": "2026-11-23-castle-1",
-      "file_name": "测试录像30帧/录像2.mp4",
-      "sha256": "63cb2ea2a733bdddd0b8af161126a62a98f5fb5925567af7bcf53d2eac4fd9e2",
-      "ruleset": "vanilla",
-      "game_version": "1.06",
-      "bell_demon": true,
-      "charmless": true,
-      "overlay": false,
-      "use": "version-4 30 fps test, development since version 5: fight recorded at 30 fps without the overlay, labelled blind by the owner",
-      "set": "development"
-    },
-    {
-      "id": "2026-11-23-castle-2",
-      "file_name": "测试录像30帧/录像3.mp4",
-      "sha256": "d00230afac1571ec826b475201e71cb45409fd7c08cad199e8aa38030070a77d",
-      "ruleset": "vanilla",
-      "game_version": "1.06",
-      "bell_demon": true,
-      "charmless": true,
-      "overlay": false,
-      "use": "version-4 30 fps test, development since version 5: fight recorded at 30 fps without the overlay, labelled blind by the owner",
-      "set": "development"
-    },
-    {
-      "id": "2026-11-23-castle-3",
-      "file_name": "测试录像30帧/录像4.mp4",
-      "sha256": "2c69e0a3056ee87c5100269f94f8565922fbb8846dfc09d7f12e15d1d98174fc",
-      "ruleset": "vanilla",
-      "game_version": "1.06",
-      "bell_demon": true,
-      "charmless": true,
-      "overlay": false,
-      "use": "version-4 30 fps test, development since version 5: fight recorded at 30 fps without the overlay, labelled blind by the owner",
-      "set": "development"
-    },
-    {
-      "id": "2026-11-23-castle-4",
-      "file_name": "测试录像30帧/录像5.mp4",
-      "sha256": "3ef25c338509e6d1eb1e57b8fd563821d25cfafb8495b4bbc8ba880336563a3a",
-      "ruleset": "vanilla",
-      "game_version": "1.06",
-      "bell_demon": true,
-      "charmless": true,
-      "overlay": false,
-      "use": "version-4 30 fps test, development since version 5: fight recorded at 30 fps without the overlay, labelled blind by the owner",
-      "set": "development"
-    },
-    {
-      "id": "2026-11-23-castle-5",
-      "file_name": "测试录像30帧/录像6.mp4",
-      "sha256": "cb22f0fe0e374169c61158246b8dee460ded1da0568ba3019d5c90da706a7a28",
-      "ruleset": "vanilla",
-      "game_version": "1.06",
-      "bell_demon": true,
-      "charmless": true,
-      "overlay": false,
-      "use": "version-4 30 fps test, development since version 5: fight recorded at 30 fps without the overlay, labelled blind by the owner",
-      "set": "development"
-    },
-    {
       "id": "2026-11-24-castle-1",
       "file_name": "测试者录像/测试者A-录像2.mkv",
       "sha256": "b167cac5a57d8bdd3878acd3ceb95ee8ffe30ec002def964fa42fc9a4bb44b24",
@@ -476,24 +404,25 @@
       "set": "development"
     },
     {
-      "id": "2026-11-29-castle-1",
-      "file_name": "辅助程序测试/辅助程序测试1.mp4",
-      "sha256": "fb7c07d81fd8b23b15ad7a33f4eb57eb12bb5cbb5d63b11d818d0db741c30ad2",
+      "id": "2026-12-09-isshin-1",
+      "boss": "isshin-sword-saint",
+      "file_name": "一心巴流弦一郎测试录像/一心巴流弦一郎测试录像全.mp4",
+      "sha256": "b0c9fd639061ef3b87b9bd0cbdf5d598c72e326f17d1d30c6163614e733c4a00",
       "ruleset": "vanilla",
       "game_version": "1.06",
       "overlay": false,
-      "use": "companion plan step 3 test: normal fights without the dev menu, logged by sekiro_state.py fights (game_state/work/step3-test-1.csv), Steam background recording; failures labelled blind by the owner",
+      "use": "Sword Saint Isshin plan step 7 measurement: four new Isshin fights and four new Way of Tomoe fights in one recording without the dev menu, logged by sekiro_state.py fights (work/isshin/step7/fights_2026-12-09_002725.csv), Steam background recording exported at 60 fps; registered once per boss (same file), failures labelled blind by the owner; this entry: the Isshin fights",
       "set": "test"
     },
     {
-      "id": "2026-12-03-owl-1",
-      "boss": "owl-father",
-      "file_name": "义父测试录像/义父测试录像全20261203.mp4",
-      "sha256": "8fccd4dc9013c3c60036ce74932a91e0641531698b5e64a3ff5648aab25081c1",
+      "id": "2026-12-09-tomoe-1",
+      "boss": "genichiro-way-of-tomoe",
+      "file_name": "一心巴流弦一郎测试录像/一心巴流弦一郎测试录像全.mp4",
+      "sha256": "b0c9fd639061ef3b87b9bd0cbdf5d598c72e326f17d1d30c6163614e733c4a00",
       "ruleset": "vanilla",
       "game_version": "1.06",
       "overlay": false,
-      "use": "Owl (Father) plan step 7 measurement: three new fights without the dev menu, logged by sekiro_state.py fights (work/owl/fights_2026-12-03_184822.csv), Steam background recording exported at 60 fps; failures labelled blind by the owner",
+      "use": "Sword Saint Isshin plan step 7 measurement: four new Isshin fights and four new Way of Tomoe fights in one recording without the dev menu, logged by sekiro_state.py fights (work/isshin/step7/fights_2026-12-09_002725.csv), Steam background recording exported at 60 fps; registered once per boss (same file), failures labelled blind by the owner; this entry: the Way of Tomoe fights",
       "set": "test"
     }
   ]
