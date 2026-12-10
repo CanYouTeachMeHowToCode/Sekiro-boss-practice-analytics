@@ -1,13 +1,15 @@
 # 剑圣 苇名一心(芦苇地):网站招式表(第 5 步,待你审核)
 
+2026-12-10 补丁(你定的):3075 成为“弱弹竖砍”;第 2、3 阶段的 a100 3011 从“拼刀反斩”分出去,成为“拼刀反斩（剑）”,“拼刀反斩”只留第 1 阶段。这三行是手工改的:第 5 步的表记的是从旧招式表改过来的那一次,种子写好后 `review` 不再重新生成。
+
 由 `scripts/ai/boss_moveset.py` 生成。招式、名字和阶段来自你批准的动作表 `sword_saint_isshin_actions.md`;文字规则是你定的(2026-12-07, 沿用义父的规则):保留的招只改和新定义冲突的地方,你定过的应对写进去,标“建议”的不写。
 
 审核:`python -I research/ground_truth/scripts/ai/catalog_review.py 8765 sword_saint_isshin_moveset`。全部通过后,`boss_moveset.py sword_saint_isshin seed` 才会写进 `backend/seed/bosses.json`。
 
 | | 合计 | |
 |---|---|---|
-| 行数 | 53 | 0 |
-| 审核 ✅ 通过 | 53 | 0 |
+| 行数 | 55 | 0 |
+| 审核 ✅ 通过 | 55 | 0 |
 | 审核 ❌ 不通过 | 0 | 0 |
 | 审核 ☐ 待审核 | 0 | 0 |
 
@@ -34,8 +36,9 @@
 | dashing-strike | ✅ | 你在对话里定的(2026-12-08) | 冲刺斩 | Dashing Strike | 新增 combo | 1 | **状态** 新增 | — |
 | dashing-strike-cross | ✅ | 你在对话里定的(2026-12-08) | 冲刺斩后续十字斩 | Cross Slash After the Dashing Strike | 新增 combo | 1 | **状态** 新增 | — |
 | dragon-flash | ✅ | 你在对话里定的(2026-12-08) | 秘传·龙闪 | Dragon Flash | 保留 ranged | 1 | **描述(不变)** 向下斩击放出一道剑气，短暂延迟后再放出第二道。 / Strikes downward launching a force wave, followed by a second wave after a short delay.<br>**前摇(不变)** 收刀入鞘摆出架势，刀柄上闪过一道光。 / Sheathes his sword and readies a stance; a glint shows on the hilt.<br>**应对(不变)** 弹开第一道剑气，然后闪避第二道。 / Deflect the first wave, then dodge the second.<br>**常见失误(不变)** 防御剑气而不是弹开——防御仍然会受到伤害。 / Blocking the waves instead of deflecting them - blocked waves still leak damage. | — |
-| counter-slash | ✅ | 你在对话里定的(2026-12-08) | 拼刀反斩 | Counter Slash | 新增 counter | 1、2、3 | **状态** 新增 | — |
+| counter-slash | ✅ | 你在对话里定的(2026-12-10) | 拼刀反斩 | Counter Slash | 新增 counter | 1 | **状态** 新增 | 第 2、3 阶段的 a100 3011 分出去,成为“拼刀反斩（剑）”(你定,2026-12-10) |
 | light-deflect-slash | ✅ | 你在对话里定的(2026-12-08) | 弱弹横砍 | Horizontal Slash (After a Light Deflect) | 新增 counter | 1 | **状态** 新增 | — |
+| light-deflect-vertical-slash | ✅ | 你在对话里定的(2026-12-10) | 弱弹竖砍 | Vertical Slash (After a Light Deflect) | 新增 counter | 1 | **状态** 新增 | 3075:原来“不算招式”(2026-12-07),你改定为一招(2026-12-10) |
 | hard-deflect-slash | ✅ | 你在对话里定的(2026-12-08) | 强弹横砍 | Horizontal Slash (After a Hard Deflect) | 新增 counter | 1 | **状态** 新增 | — |
 | ashina-cross | ✅ | 你在对话里定的(2026-12-08) | 十字斩 | Ashina Cross | 保留 combo | 1 | **原名** 绝技·苇名十字斩 / Ashina Cross<br>**描述(不变)** 向前踏步，快速斩击两次。 / Steps forward with two rapid slashes.<br>**前摇(不变)** 收刀入鞘；短暂延迟后，他向前踏步时手上会闪过一道光。 / Sheathes his sword; after a short delay there is a flash of light at his hand as he steps forward.<br>**应对(不变)** 连续按两次弹刀，中间不要停顿；或者跑远完全躲开。 / Press deflect twice without pausing, or run far away to avoid it entirely. | — |
 | rear-turning-slash | ✅ | 你在对话里定的(2026-12-08) | 后侧转身横砍 | Rear Turning Horizontal Slash | 新增 combo | 1 | **状态** 新增 | — |
@@ -49,6 +52,7 @@
 | perilous-thrust-phases-2-3 | ✅ | 你在对话里定的(2026-12-08) | 危·突刺（二/三阶段） | Perilous Thrust (Phases 2-3) | 新增 thrust | 2、3 | **状态** 新增 | — |
 | perilous-sweep-phases-2-3 | ✅ | 你在对话里定的(2026-12-08) | 危·下段（二/三阶段） | Perilous Sweep (Phases 2-3) | 新增 sweep | 2、3 | **状态** 新增 | — |
 | close-leaping-stab | ✅ | 你在对话里定的(2026-12-08) | 近距离跳跃戳击 | Close-Range Leaping Stab | 新增 thrust | 2、3 | **状态** 新增 | — |
+| counter-slash-sword | ✅ | 你在对话里定的(2026-12-10) | 拼刀反斩（剑） | Counter Slash (Sword) | 新增 counter | 2、3 | **状态** 新增 | a100 3011:原来和第 1 阶段的 3060 算同一招“拼刀反斩”,你改定为两招(2026-12-10) |
 | counter-slash-sword-spear | ✅ | 你在对话里定的(2026-12-08) | 拼刀反斩（剑+矛） | Counter Slash (Sword + Spear) | 新增 counter | 2、3 | **状态** 新增 | — |
 | counter-slash-spear | ✅ | 你在对话里定的(2026-12-08) | 拼刀反斩（矛） | Counter Slash (Spear) | 新增 counter | 2、3 | **状态** 新增 | — |
 | thrust-spear-pull | ✅ | 你在对话里定的(2026-12-08) | 突刺后拉矛 | Spear Pull After the Thrust | 新增 combo | 2、3 | **状态** 新增 | — |

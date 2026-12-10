@@ -221,11 +221,14 @@ else:
     old_phases = {p["phase_number"]: p for p in boss["phases"]}
     new_slug = {v: k for k, v in RENAMED.items()}
     names = getattr(P, "PHASES", {n: (p["name"], p["name_zh"]) for n, p in old_phases.items()})
+    # the old phase each new one was, until the seed has the new phases (a later change keeps each phase's own order)
+    renumbered = all(old_phases.get(n, {}).get("name") == en for n, (en, _) in names.items())
+    old_phase = {} if renumbered else getattr(P, "OLD_PHASE", {})
     phases = []
     for n, (en, zh) in names.items():
         p = {"phase_number": n, "name": en, "name_zh": zh, "moves": []}
         wanted = [s for s, (_, phs, *_) in moves.items() if n in phs]
-        before = old_phases.get(getattr(P, "OLD_PHASE", {}).get(n, n), {"moves": []})["moves"]
+        before = old_phases.get(old_phase.get(n, n), {"moves": []})["moves"]
         order = [m["id"] if m["id"] in moves else new_slug.get(m["id"], m["id"]) for m in before]   # an old slug a new move
         order = [s for s in dict.fromkeys(order) if s in wanted]                                  # has kept stays
         order += [s for s in wanted if s not in order]

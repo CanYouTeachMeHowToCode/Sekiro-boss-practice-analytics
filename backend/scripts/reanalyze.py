@@ -1,12 +1,17 @@
-"""Analyse a recording again, keeping its video: after a new pipeline version, or a fix to the checks.
+"""Analyse a recording, or a fight the companion app sent, again: after a new pipeline or analysis version, or a fix to
+the checks.
 
-Its failures and clips are removed and it goes back to "uploaded", so the worker checks it again (format and content)
-and analyses it with the version it runs now. The owner sees it waiting and then the new report.
+A recording keeps its video; its failures and clips are removed and it goes back to "uploaded", so the worker checks it
+again (format and content) and analyses it with the version it runs now. A fight keeps its log; its failures, move
+occurrences and results are removed and it goes back to "queued" (a change of the action table, such as Sword Saint
+Isshin's of 2026-12-10). The owner sees it waiting and then the new report.
 
     python -m scripts.reanalyze <recording id>
-    docker compose exec backend python -m scripts.reanalyze <recording id>   # with Docker Compose
+    python -m scripts.reanalyze --fight <fight id>
+    docker compose exec backend python -m scripts.reanalyze ...   # with Docker Compose
 
-A recording the worker is checking or analysing right now is left alone: wait until it is done.
+What the worker is on right now is left alone: wait until it is done. A fight with a recording attached is left alone
+too: its clips belong to its failures and its video is gone once attached, so they could not be cut again.
 """
 
 import argparse
@@ -20,6 +25,7 @@ from app.db.session import get_sessionmaker
 from app.services.recording_service import clips_dir, recordings_dir
 
 BUSY = ("checking", "processing")
+FIGHT_BUSY = ("processing",)
 
 
 class ReanalyzeError(Exception):
@@ -41,18 +47,42 @@ def reanalyze(session: Session, recording_id: int) -> db.Recording:
     return row
 
 
+def reanalyze_fight(session: Session, fight_id: int) -> db.Fight:
+    """Puts a fight back to "queued" without its failures, move occurrences or results; the log stays."""
+    row = session.get(db.Fight, fight_id)
+    if row is None:
+        raise ReanalyzeError(f"No fight {fight_id}.")
+    if row.status in FIGHT_BUSY:
+        raise ReanalyzeError(f"Fight {fight_id} is {row.status} right now: try again when it is done.")
+    if row.video_status is not None:
+        raise ReanalyzeError(f"Fight {fight_id} has a recording attached ({row.video_status}): its clips would be lost.")
+    row.failures.clear()
+    row.occurrences.clear()
+    row.status, row.reject_code, row.error = "queued", None, None
+    row.duration_s = row.won = row.phase_reached = None
+    row.from_log_start = row.cut_plays = row.reversals = row.chain_mismatches = None
+    row.analysis_version = row.processed_at = None
+    session.commit()
+    return row
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("recording_id", type=int, help="the recording's id (the admin list and the URLs show it)")
+    parser.add_argument("id", type=int, help="the recording's id, or with --fight the fight's (the admin lists and the URLs show it)")
+    parser.add_argument("--fight", action="store_true", help="a fight the companion app sent, not a recording")
     args = parser.parse_args(argv)
 
     with get_sessionmaker()() as session:
         try:
-            row = reanalyze(session, args.recording_id)
+            if args.fight:
+                fight = reanalyze_fight(session, args.id)
+                print(f"Fight {fight.id} ({fight.boss.slug}) is waiting to be analysed again.")
+            else:
+                row = reanalyze(session, args.id)
+                print(f"Recording {row.id} ({row.original_filename}) is waiting to be checked and analysed again.")
         except ReanalyzeError as exc:
             print(exc, file=sys.stderr)
             return 1
-        print(f"Recording {row.id} ({row.original_filename}) is waiting to be checked and analysed again.")
     return 0
 
 

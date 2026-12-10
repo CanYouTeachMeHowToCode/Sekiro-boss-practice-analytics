@@ -158,13 +158,16 @@ def test_isshin_has_his_own_three_phases_with_the_sword_then_the_spear(client):
     assert not any(m.startswith("tomoe-") for m in isshin_1 | isshin_2 | isshin_3)
     # Phase 1 is AI 540000 with the sword; phases 2-3 are AI 540010 with the spear and the gun, which share only the moves
     # both AIs have (research/ground_truth/semantic/sword_saint_isshin_actions.md).
-    assert isshin_1 & isshin_2 == {"double-slash", "counter-slash"}
+    # (the counter slash of phase 1 and the sword one of phases 2-3 are two moves since 2026-12-10, owner)
+    assert isshin_1 & isshin_2 == {"double-slash"}
+    assert "counter-slash" in isshin_1 and "counter-slash-sword" in isshin_2 & isshin_3
+    assert "light-deflect-vertical-slash" in isshin_1      # 3075, a move since 2026-12-10 (owner)
     assert {"dragon-flash", "ashina-cross", "mangetsu"} <= isshin_1
     assert {"quad-shot", "leaping-slam", "floating-passage-spear"} <= isshin_2 & isshin_3
     assert isshin_2 - isshin_3 == {"spear-retrieval-spin"}  # he opens phase 2 by picking up the spear
     # His two lightning moves and the two-shockwave Dragon Flash are phase 3 only.
     assert isshin_3 - isshin_2 == {"lightning-sweep", "lightning-cleave", "dragon-flash-two-shockwaves"}
-    assert len(isshin_1 | isshin_2 | isshin_3) == 44
+    assert len(isshin_1 | isshin_2 | isshin_3) == 46
 
 
 def test_way_of_tomoe_genichiro_is_his_own_boss_with_the_mortal_blade_and_no_lightning(client):
