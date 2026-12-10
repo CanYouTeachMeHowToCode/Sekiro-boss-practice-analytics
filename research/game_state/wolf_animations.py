@@ -1,0 +1,277 @@
+"""Every animation Wolf starts in the game-state logs, with what was going on around it: the draft of Wolf's animation
+table for V4 M8 step 1 (research/failure_attribution/plan_m8.md). Read-only.
+
+Usage: python -I wolf_animations.py <states.csv> <out.csv> <out.md> [<log> ...]
+
+    states.csv   Wolf's behavior states (state, anim_id, ...), read from c0000's behavior graph
+                 (research/ground_truth/scripts/engine/beh_states.py); the graph stays local, the names and IDs are
+                 metadata like the state names fights.py already uses
+    log          game-state logs (sekiro_state.py fights or the companion app's); by default every local one
+
+For each start of a Wolf animation (a new animation in the newest entry of his animation record) it looks at:
+- the boss: whether one of the bosses' characters (castle Genichiro, Owl and his bird, the Way of Tomoe, Isshin) is in
+  an attack or throw window of its animation then (bosses' attack windows, +-0.1 s), and in the boss's 危 animations;
+- Wolf's HP and posture: drops between LEAD before the start and WINDOW after it (the game resolves a hit a frame or
+  two before Wolf's reaction animation starts);
+- the boss's posture: a drop over the same span (a deflect of his attack costs him posture);
+- the boss's reaction: whether his next animation within WINDOW is a clash reaction (84xx-87xx) or a parry (3100-3103);
+- a deathblow: whether a boss's HP falls to 1 or less within DEATHBLOW after the start;
+- the animations before and after it.
+Each animation then gets a proposed class: by its state name, or for the animations without one by the evidence. The
+owner reviews the classes (plan step 1); nothing here is decided.
+"""
+import csv
+import glob
+import statistics
+import sys
+from collections import Counter, defaultdict
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+sys.path.insert(0, str(REPO / "analysis"))
+from sekiro_analysis.gamelog import bosses, fights  # noqa: E402
+
+TABLES = REPO / "analysis/sekiro_analysis/gamelog/tables"
+WINDOW = 0.4                   # seconds after a start in which HP, posture and reactions count
+LEAD = 0.25                    # ... and before it: the hit is resolved a frame or two before the reaction animation starts
+DEATHBLOW = 1.5                # a deathblow animation takes longer than WINDOW to bring the boss's HP down
+SLACK = 0.1                    # an attack window counts this much before and after
+R = Path("C:/Users/wuyil/.sekiro-research")
+
+CLASSES = {  # class -> (Chinese label, what it means for M8)
+    "deflect": ("弹开", "你弹开了对方的攻击"),
+    "guard": ("格挡", "你防住了，但没弹准"),
+    "guard_input": ("举刀/收刀", "按下或放开防御键的动作，本身不是结果"),
+    "mikiri": ("识破", "识破反击"),
+    "jump": ("跳", "起跳、落地"),
+    "jump_kick": ("跳踢/踩头", "空中踢、蹬对方起跳"),
+    "step": ("垫步", "垫步闪身"),
+    "own_attack": ("你的攻击", "你的刀、义手、战技"),
+    "own_attack_deflected": ("你的刀被弹开", "你的攻击被对方弹开或挡住"),
+    "deathblow": ("忍杀", "你忍杀对方"),
+    "hit": ("受击", "被打中的反应"),
+    "posture_break": ("被打崩", "架势被打满"),
+    "grabbed": ("被投", "被对方抓住"),
+    "death": ("死亡", "死亡和倒地"),
+    "revival": ("复活", "回生"),
+    "lightning": ("雷", "接雷、雷反、被雷击"),
+    "item": ("道具", "喝葫芦"),
+    "recovery": ("起身", "受击、倒地后起身的垫步"),
+    "movement": ("移动", "走、跑、冲刺、转身、落地"),
+    "non_combat": ("非战斗", "叠加层、待机、过图、鬼佛等"),
+    "unknown": ("不清楚", "需要再查"),
+}
+
+RULES = [  # (substring of the state name, class), first match wins
+    ("DeflectGuardBreak", "posture_break"), ("DamageBreak", "posture_break"), ("Stagger", "own_attack_deflected"),
+    ("Deflected", "own_attack_deflected"), ("DeflectAtk", "own_attack_deflected"), ("HardDeflectDmg", "own_attack_deflected"),
+    ("StandDeflectHardRepartition", "deflect"), ("StandDeflectHardMinimum", "deflect"), ("StandDeflectHard", "deflect"), ("StandDeflectEasy", "guard"), ("FreeFallDeflect", "guard_input"),
+    ("AirDeflectGuard", "guard_input"), ("LandAirDeflectGuard", "guard_input"),
+    ("ToDeflectGuard", "guard_input"), ("DeflectGuardTo", "guard_input"), ("DeflectGuardMove", "guard_input"),
+    ("Electro", "lightning"), ("Electric", "lightning"),
+    ("Death", "death"), ("Revival", "revival"),
+    ("StepFromDamage", "recovery"), ("StepFromDown", "recovery"), ("WakeUp", "recovery"),
+    ("Damage", "hit"),
+    ("AirKick", "jump_kick"), ("SpecialAttackJump", "own_attack"),
+    ("Attack", "own_attack"), ("ItemGourd", "item"),
+    ("StepAttack", "own_attack"), ("GroundStep_", "step"), ("SprintStartFromStep", "movement"),
+    ("Jump", "jump"), ("FreeFall", "movement"),
+    ("Walk", "movement"), ("Run", "movement"), ("Sprint", "movement"), ("QuickTurn", "movement"), ("MoveStart", "movement"),
+    ("Add", "non_combat"), ("AnimeTest", "non_combat"), ("Statue", "non_combat"), ("MapEnter", "non_combat"),
+    ("NonCombatArea", "non_combat"), ("Event", "non_combat"),
+]
+
+
+# Animations without a state name of their own: Wolf's enemy-specific sets, a2xx_5xxxxx / a2xx_6xxxxx. The prefix
+# (ID // 1,000,000) follows the enemy: 242 with Isshin's phase 1, 243 with his phases 2-3, 228 with the Way of Tomoe
+# (2026-12-07 and 12-09 logs); 221 and 227 are in the castle and Owl logs. By the last six digits:
+BY_ID = {
+    511800: ("mikiri", "识破后的反击:前面是 GroundStep_N,Boss 正在出危字突刺(一心 3003、3021,巴流 3080),Boss 掉架势"),
+    511100: ("mikiri", "和 511800 同一段编号,前面是 GroundStep_N(要看录像)"),
+    510000: ("deathblow", "忍杀:同时 Boss 播被忍杀的动画(一心 12000)"),
+    510100: ("deathblow", "忍杀:同时 Boss 播被忍杀的动画(一心 12100)"),
+    510110: ("deathblow", "忍杀的后续:同时 Boss 播 12110"),
+    511110: ("deathblow", "和忍杀同一段编号,之后 Boss 的血掉到 1 或 0(要看录像)"),
+    511500: ("deathblow", "和忍杀同一段编号,前面是踩头 213115(要看录像)"),
+}
+
+
+def by_name(name, anim=None):
+    if anim is not None and anim % 1_000_000 in BY_ID and anim >= 200_000_000:
+        return BY_ID[anim % 1_000_000]
+    if name.startswith("a000_6001") or name.startswith("a000_6006"):
+        return "grabbed", "没有状态名;编号和名字里的 DeathStart、Revival 像被抓住处决(要看录像)"
+    for key, cls in RULES:
+        if key in name:
+            return cls, f"名字含 {key}"
+    return None, ""
+
+
+def windows():
+    out = defaultdict(list)          # (model, anim) -> [(kind, start, end)]
+    for f in TABLES.glob("*_attack_windows.csv"):
+        for r in csv.DictReader(open(f, encoding="utf-8")):
+            out[(r["character"], int(r["anim"]))].append((r["kind"], float(r["start_s"]), float(r["end_s"])))
+    return out
+
+
+def default_logs():
+    return (sorted(glob.glob(str(R / "worktrees/game-state/research/game_state/work/*.csv")))
+            + sorted(glob.glob(str(R / "local-site/recordings/fights/*/*.csv.gz")))
+            + sorted(glob.glob(str(R / "work/owl/fights_*.csv"))) + sorted(glob.glob(str(R / "work/isshin/fights_*.csv")))
+            + [str(R / "work/isshin/step7/fights_2026-12-09_002725.csv")])
+
+
+MODEL = {e: m for b in (bosses.GENICHIRO, bosses.OWL_FATHER, bosses.TOMOE, bosses.ISSHIN) for e, m in b.characters.items()}
+for b in bosses.OWL_FATHER.companions:
+    MODEL.update(b.characters)
+
+
+def frames_of(path):
+    """[(t, wolf (hp, post, anim, time) | None, {entity: (model, hp, post, anim, time)})]"""
+    out, key, cur = [], None, None
+    with fights.open_log(path) as fh:
+        for r in csv.DictReader(fh):
+            if r["t_perf"] != key:
+                key = r["t_perf"]
+                cur = [float(r["t_perf"]), None, {}]
+                out.append(cur)
+            if r["who"] == "wolf":
+                if r["hp"] and r["raw"]:
+                    e = fights.entries(r["raw"])
+                    cur[1] = (int(r["hp"]), int(r["post"]), e[0][0], e[0][2]) if e else None
+            elif r["entity"] and int(r["entity"]) in MODEL and r["raw"]:
+                e = fights.entries(r["raw"])
+                if e:
+                    cur[2][int(r["entity"])] = (MODEL[int(r["entity"])], int(r["hp"]), int(r["post"]) if r["post"] else None,
+                                                e[0][0], e[0][2])
+    return out
+
+
+def is_reaction(a):
+    return 8400 <= a % 1_000_000 < 8800 or a % 1_000_000 in (3100, 3101, 3102, 3103)
+
+
+def main():
+    states, out_csv, out_md = sys.argv[1:4]
+    logs = sys.argv[4:] or default_logs()
+    names = {}
+    for r in csv.DictReader(open(states, encoding="utf-8")):
+        names.setdefault(int(r["anim_id"]), r["state"])
+    win = windows()
+    stats = defaultdict(lambda: defaultdict(list))
+    prev_of, next_of, boss_of = defaultdict(Counter), defaultdict(Counter), defaultdict(Counter)
+    used, skipped = 0, []
+    for path in logs:
+        with fights.open_log(path) as fh:
+            head = fh.readline()
+        if "t_perf" not in head or ",who," not in head:          # not a log, or the feasibility test's older format
+            skipped.append(Path(path).name)
+            continue
+        used += 1
+        fr = frames_of(path)
+        starts = []
+        last = None
+        for k, (t, wolf, _) in enumerate(fr):
+            a = wolf[2] if wolf else None
+            if a is not None and (a != last or (k and fr[k - 1][1] and wolf[3] < fr[k - 1][1][3] - 0.05)):
+                starts.append(k)
+            last = a
+        for i, k in enumerate(starts):
+            t, wolf, present = fr[k]
+            a = wolf[2]
+            j = k
+            while j > 0 and t - fr[j - 1][0] <= LEAD:
+                j -= 1
+            before = fr[j - 1] if j else fr[j]
+            span = [f for f in fr[j:k + 200] if f[0] - t <= WINDOW]
+            long_span = [f for f in fr[j:k + 400] if f[0] - t <= DEATHBLOW]
+            s = stats[a]
+            s["n"].append(1)
+            if i:
+                prev_of[a][fr[starts[i - 1]][1][2]] += 1
+            if i + 1 < len(starts) and fr[starts[i + 1]][0] - t <= 2.0:
+                next_of[a][fr[starts[i + 1]][1][2]] += 1
+            in_attack = peril = False
+            for ent, (model, hp, post, ba, bt) in present.items():
+                for kind, ws, we in win.get((model, ba), []):
+                    if kind in ("attack", "throw") and ws - SLACK <= bt <= we + SLACK:
+                        in_attack = True
+                    if kind == "peril" and ws <= bt:
+                        peril = True
+                if in_attack:
+                    boss_of[a][f"{model} {ba % 100_000_000}"] += 1
+            s["in_attack"].append(in_attack)
+            s["peril"].append(peril)
+            w0 = before[1] or wolf
+            hps = [f[1][0] for f in span if f[1]]
+            posts = [f[1][1] for f in span if f[1]]
+            s["wolf_hp_drop"].append(bool(hps) and min(hps) < w0[0])
+            drop = w0[1] - min(posts) if posts else 0
+            s["wolf_post_drop"].append(drop > 0)
+            if drop > 0:
+                s["wolf_post_amount"].append(drop)
+            boss_post = deathblow = reaction = False
+            for ent, (model, hp, post, ba, bt) in before[2].items():
+                later = [f[2][ent] for f in span if ent in f[2]]
+                if post is not None and any(x[2] is not None and x[2] < post for x in later):
+                    boss_post = True
+                if hp > 1 and any(f[2][ent][1] <= 1 for f in long_span if ent in f[2]):
+                    deathblow = True
+                if any(is_reaction(x[3]) and x[3] != ba for x in later):
+                    reaction = True
+            s["boss_post_drop"].append(boss_post)
+            s["boss_deathblow"].append(deathblow)
+            s["boss_reaction"].append(reaction)
+    rows = []
+    for a, s in stats.items():
+        name = names.get(a, "")
+        cls, basis = by_name(name or f"a000_{a % 1_000_000:06d}", a)
+        n = len(s["n"])
+        share = {k: sum(s[k]) / n for k in ("in_attack", "peril", "wolf_hp_drop", "wolf_post_drop", "boss_post_drop",
+                                            "boss_deathblow", "boss_reaction")}
+        if cls is None:
+            if share["boss_deathblow"] >= 0.5:
+                cls, basis = "deathblow", f"没有状态名;{share['boss_deathblow']:.0%} 的时候 Boss 的血掉到 1 或 0"
+            else:
+                cls, basis = "unknown", "没有状态名"
+        rows.append({
+            "anim": a, "state": name or f"a000_{a % 1_000_000:06d}", "proposed": cls, "proposed_zh": CLASSES[cls][0],
+            "basis": basis, "starts": n,
+            **{k: f"{v:.0%}" for k, v in share.items()},
+            "wolf_post_median": int(statistics.median(s["wolf_post_amount"])) if s["wolf_post_amount"] else "",
+            "before": " ".join(f"{x}×{c}" for x, c in prev_of[a].most_common(3)),
+            "after": " ".join(f"{x}×{c}" for x, c in next_of[a].most_common(3)),
+            "boss_attacks": " ".join(f"{x}×{c}" for x, c in boss_of[a].most_common(3)),
+        })
+    order = list(CLASSES)
+    rows.sort(key=lambda r: (order.index(r["proposed"]), -r["starts"]))
+    with open(out_csv, "w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows[0]), lineterminator="\n")
+        w.writeheader()
+        w.writerows(rows)
+    md = [f"# 狼的动画(M8 第 1 步草稿,{used} 份日志,{len(rows)} 种动画)", "",
+          f"跳过的(不是读内存的日志,或者可行性测试时的旧格式):{', '.join(skipped) or '无'}。", "",
+          "由 `research/game_state/wolf_animations.py` 生成。类别是提议,等你审。列的意思:开始次数;开始时 Boss 在攻击判定里的比例;"
+          "Boss 这一招有危字的比例;开始前 0.25 秒到开始后 0.4 秒内狼掉血、狼掉架势、Boss 掉架势、Boss 出拼刀反应的比例,1.5 秒内 Boss 的血掉到 1 或 0 的比例;"
+          "狼掉架势的中位数;前后的狼动画;当时 Boss 在出的招。", ""]
+    for cls in order:
+        group = [r for r in rows if r["proposed"] == cls]
+        if not group:
+            continue
+        md += [f"## {CLASSES[cls][0]}({cls},{len(group)} 种,{sum(r['starts'] for r in group)} 次):{CLASSES[cls][1]}", "",
+               "| 动画 | 状态名 | 次数 | 在判定里 | 危 | 狼掉血 | 狼掉架势(中位) | Boss掉架势 | Boss拼刀反应 | Boss忍杀 | 之前 | 之后 | Boss的招 | 依据 |",
+               "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+        for r in group:
+            md.append(f"| {r['anim']} | {r['state']} | {r['starts']} | {r['in_attack']} | {r['peril']} | {r['wolf_hp_drop']} | "
+                      f"{r['wolf_post_drop']}({r['wolf_post_median']}) | {r['boss_post_drop']} | {r['boss_reaction']} | "
+                      f"{r['boss_deathblow']} | {r['before']} | {r['after']} | {r['boss_attacks']} | {r['basis']} |")
+        md.append("")
+    Path(out_md).write_text("\n".join(md), encoding="utf-8")
+    print(used, "logs,", len(rows), "animations:", dict(Counter(r["proposed"] for r in rows)))
+    print("skipped:", skipped)
+
+
+if __name__ == "__main__":
+    main()
