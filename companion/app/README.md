@@ -1,7 +1,8 @@
 # The companion app
 
-A small Windows app the player keeps open while fighting castle Genichiro or, since 0.3.0, Owl (Father) (V4 M5,
-[`companion/plan.md`](../plan.md); Owl: `research/ground_truth/plan_owl_father.md` step 8).
+A small Windows app the player keeps open while fighting castle Genichiro, Owl (Father) (since 0.3.0), or the Way of Tomoe
+Genichiro and Sword Saint Isshin (since 0.4.0) (V4 M5, [`companion/plan.md`](../plan.md); Owl:
+`research/ground_truth/plan_owl_father.md` step 8; Isshin: `research/ground_truth/plan_sword_saint_isshin.md` step 8).
 It reads the boss's animations, HP and posture from the running game's memory, 60 times a second, and uploads each
 fight's log to the site, where the worker turns it into the report (`analysis/sekiro_analysis/gamelog`).
 
@@ -21,10 +22,15 @@ analysis stays on the server.
 - **Only Sekiro 1.06 without mods.** `sekiro.exe` is checked by SHA-256; a `dinput8.dll` in the game folder must be
   the debug menu (`GameChecks.KnownDinput8`), so Mod Engine (Resurrection) and unknown mods are turned away
   (decision 6).
-- **Only the bosses the site analyses** are recorded: castle Genichiro, and Owl (Father) with his bird since 0.3.0
-  (`Bosses` in `GameState.cs`: each boss fight the app records, by entity ID, with its slug, which the upload sends).
-  Inner Genichiro, the Sword Saint fight's Genichiro, Inner Father and the Great Shinobi Owl are recognised and shown
-  as not supported. The window's "Moveset" opens the moves of the boss last recorded (castle Genichiro before any).
+- **Only the bosses the site analyses** are recorded: castle Genichiro; Owl (Father) with his bird since 0.3.0; the
+  Way of Tomoe Genichiro and Sword Saint Isshin since 0.4.0 (`Bosses` in `GameState.cs`: each boss fight the app
+  records, by entity ID, with its slug, which the upload sends). Inner Genichiro, the prologue Genichiro, Inner Father,
+  the Great Shinobi Owl, Inner Isshin and the Shura ending's Isshin are recognised and shown as not supported. The
+  window's "Moveset" opens the moves of the boss last recorded (castle Genichiro before any).
+- **The final fight is two fights** (0.4.0): the game loads Isshin only once the Way of Tomoe's deathblows are used up
+  (event 11125830 of `m11_02`), so when Isshin appears during Tomoe's fight, Tomoe's log ends and Isshin's starts
+  (`BossFight.Follows`), and the two are uploaded apart. Tomoe stays loaded through Isshin's fight; the app never starts
+  another fight for him until he is gone (a reload).
 - **The connection.** On the first run the player types the site's address from the invitation (no server address is
   built in: the private test's holds the server's IP). Logging in on the site inside the window connects the app: with
   that login's cookie it asks the site for a token (`POST /api/companion/tokens`, as the Companion App page does) that

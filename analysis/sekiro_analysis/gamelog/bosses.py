@@ -4,10 +4,9 @@ the few rules of its own. Everything else in gamelog is the same for every boss:
 chain check.
 
 A boss is found in a log by entity ID (research/ground_truth/characters/<boss>.json, owner-confirmed), never by its HP,
-which changes with the save. The site takes the fights of every boss in BOSSES: castle Genichiro, and Owl (Father)
-since he passed his measurement (plan step 7, owner 2026-12-03). Sword Saint Isshin and the Way of Tomoe Genichiro of the
-same fight (his own boss since 2026-12-07) are defined here for their measurement (plan_sword_saint_isshin.md, steps 6-7)
-and join BOSSES once they passed it.
+which changes with the save. The site takes the fights of every boss in BOSSES: castle Genichiro; Owl (Father) since he
+passed his measurement (plan step 7, owner 2026-12-03); Sword Saint Isshin and the Way of Tomoe Genichiro of the same fight
+(his own boss since 2026-12-07) since theirs (plan_sword_saint_isshin.md step 7, owner 2026-12-09).
 """
 from dataclasses import dataclass, field
 
@@ -176,7 +175,7 @@ TOMOE = Boss(
     chain_phases={"Boss有特效3711500": {"1"}, "计时器4已到 且 非 Boss有特效3711500": set()},
 )
 
-BOSSES = {b.slug: b for b in (GENICHIRO, OWL_FATHER)}
+BOSSES = {b.slug: b for b in (GENICHIRO, OWL_FATHER, TOMOE, ISSHIN)}
 
 
 def get(slug):

@@ -4,8 +4,10 @@ namespace SekiroCompanion.Core;
 
 /// <summary>
 /// The app's recording loop, on its own thread: finds the game, checks it is a supported one (GameChecks), and while
-/// a boss the app records (Bosses: castle Genichiro, Owl (Father)) is there writes each frame to the fight's log, 60 times a second,
-/// as research/game_state/sekiro_state.py `fights` does. A finished fight's log goes to the pending folder for the UploadQueue.
+/// a boss the app records (Bosses: castle Genichiro, Owl (Father), the Way of Tomoe Genichiro, Sword Saint Isshin) is there
+/// writes each frame to the fight's log, 60 times a second, as research/game_state/sekiro_state.py `fights` does. A finished
+/// fight's log goes to the pending folder for the UploadQueue. When a boss that follows the one being recorded appears
+/// (BossFight.Follows: Isshin after Tomoe in the final fight), that fight ends and the follower's starts.
 /// </summary>
 public sealed class Recorder : IDisposable
 {
@@ -117,6 +119,8 @@ public sealed class Recorder : IDisposable
         var reader = new StateReader(game);
         var segmenter = new FightSegmenter();
         var leadIn = new Queue<string>();
+        var recentWolf = new Queue<string>();               // Wolf's last LeadInFrames rows, written or not
+        var handedOver = new HashSet<ulong>();              // characters whose fight a following boss took over
         FightLogWriter? writer = null;
         List<Tracked> tracked = [];
         BossFight? fightBoss = null;
@@ -133,6 +137,7 @@ public sealed class Recorder : IDisposable
                 if (now - lastList > 1.0)                    // the character list changes rarely: once a second
                 {
                     tracked = reader.Watched();
+                    handedOver.IntersectWith(tracked.Select(t => t.Chr));      // gone (a reload): may fight again
                     var unsupported = tracked.Select(t => Bosses.UnsupportedOf(t.Entity)).FirstOrDefault(b => b is not null);
                     if (unsupported is not null && unsupportedBoss is null)
                         AppLog.Write($"a placement of a boss the app does not record is here ({unsupported.Slug}): not recorded");
@@ -146,12 +151,27 @@ public sealed class Recorder : IDisposable
                 var bossRows = new List<string>();
                 bool present = false;
                 ulong? attempt = null;
+                // a boss that follows the one being recorded is here: that fight ends, the follower's starts
+                if (segmenter.InFight && fightBoss is { } current)
+                {
+                    var follower = Bosses.TakingOver(current, tracked.Where(t => Bosses.Of(t.Entity)?.Follows == current.Slug
+                                                                             && reader.Raw(t.Chr) is not null)
+                                                                 .Select(t => t.Entity));
+                    if (follower is not null)
+                    {
+                        AppLog.Write($"{follower.Slug} appeared: the {current.Slug} fight ends here");
+                        handedOver.UnionWith(tracked.Where(t => current.Entities.Contains(t.Entity)).Select(t => t.Chr));
+                        segmenter.Stop();
+                        Finish(ref writer);
+                        leadIn = new Queue<string>(recentWolf);    // the follower's log starts before he is there
+                        fightBoss = follower;
+                    }
+                }
                 // the boss of the fight in progress, or the first one whose character is loaded
-                fightBoss = segmenter.InFight && fightBoss is not null ? fightBoss
-                    : tracked.Select(t => Bosses.Of(t.Entity)).FirstOrDefault(b => b is not null);
+                fightBoss = segmenter.InFight && fightBoss is not null ? fightBoss : Bosses.Starting(tracked, handedOver);
                 foreach (var t in tracked)
                 {
-                    if (fightBoss is null || !fightBoss.Entities.Contains(t.Entity)) continue;
+                    if (fightBoss is null || !fightBoss.Entities.Contains(t.Entity) || handedOver.Contains(t.Chr)) continue;
                     var c = reader.Character(t.Chr);
                     if (c is null) continue;
                     byte[]? raw = reader.Raw(t.Chr);
@@ -181,6 +201,8 @@ public sealed class Recorder : IDisposable
                     leadIn.Enqueue(wolfRow);
                     while (leadIn.Count > LeadInFrames) leadIn.Dequeue();
                 }
+                recentWolf.Enqueue(wolfRow);
+                while (recentWolf.Count > LeadInFrames) recentWolf.Dequeue();
                 Publish(new Status(GameState.Supported, segmenter.InFight ? fightBoss?.Slug : null,
                                    segmenter.InFight ? null : unsupportedBoss?.Slug));
                 next += FrameSeconds;
