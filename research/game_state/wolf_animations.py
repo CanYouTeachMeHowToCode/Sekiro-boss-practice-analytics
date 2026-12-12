@@ -102,7 +102,23 @@ BY_ID = {
 }
 
 
+# The owner's decisions: animation -> (class, reason). They come before every rule below.
+REPARTITION = ("你定(2026-12-12):弹开,结果多记\"双方震开\"。完美弹开某些收尾刀时播的专用拼刀演出:弦一郎判定 292 的刀"
+               "(飞渡浮舟各套的收尾、跳劈后续的上挑)被完美弹开 80 次里 80 次是它;同一帧 Boss 播拼刀反应 8604,两边一起硬直,"
+               "重新开始一个回合(原版没有破绽);巴流之后 1.05 秒固定出 3080 危·突刺(9/9),第 1、2 阶段之后出什么不固定。"
+               "原始编号照存:复兴 mod 里这一下是可以立刻接伤害的重弹,到时按那个规则集另行解释")
+OWNER = {
+    50139910: ("deflect", REPARTITION + "。对弦一郎(Rival)"),
+    50139930: ("deflect", REPARTITION + "。对义父(Osa)"),
+    50139900: ("deflect", REPARTITION + "。对一心"),
+    50129910: ("guard", "你定(2026-12-12):格挡(没弹准)的 Repartition 版,对弦一郎;结果多记\"双方震开\""),
+    50129930: ("guard", "你定(2026-12-12):格挡(没弹准)的 Repartition 版,对义父;结果多记\"双方震开\""),
+}
+
+
 def by_name(name, anim=None):
+    if anim in OWNER:
+        return OWNER[anim]
     if anim is not None and anim % 1_000_000 in BY_ID and anim >= 200_000_000:
         return BY_ID[anim % 1_000_000]
     if name.startswith("a000_6001") or name.startswith("a000_6006"):
@@ -240,6 +256,7 @@ def main():
                 cls, basis = "unknown", "没有状态名"
         rows.append({
             "anim": a, "state": name or f"a000_{a % 1_000_000:06d}", "proposed": cls, "proposed_zh": CLASSES[cls][0],
+            "decided": "你定" if a in OWNER else "",
             "basis": basis, "starts": n,
             **{k: f"{v:.0%}" for k, v in share.items()},
             "wolf_post_median": int(statistics.median(s["wolf_post_amount"])) if s["wolf_post_amount"] else "",
@@ -263,10 +280,10 @@ def main():
         if not group:
             continue
         md += [f"## {CLASSES[cls][0]}({cls},{len(group)} 种,{sum(r['starts'] for r in group)} 次):{CLASSES[cls][1]}", "",
-               "| 动画 | 状态名 | 次数 | 在判定里 | 危 | 狼掉血 | 狼掉架势(中位) | Boss掉架势 | Boss拼刀反应 | Boss忍杀 | 之前 | 之后 | Boss的招 | 依据 |",
-               "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+               "| 动画 | 状态名 | 你定 | 次数 | 在判定里 | 危 | 狼掉血 | 狼掉架势(中位) | Boss掉架势 | Boss拼刀反应 | Boss忍杀 | 之前 | 之后 | Boss的招 | 依据 |",
+               "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
         for r in group:
-            md.append(f"| {r['anim']} | {r['state']} | {r['starts']} | {r['in_attack']} | {r['peril']} | {r['wolf_hp_drop']} | "
+            md.append(f"| {r['anim']} | {r['state']} | {r['decided'] or '—'} | {r['starts']} | {r['in_attack']} | {r['peril']} | {r['wolf_hp_drop']} | "
                       f"{r['wolf_post_drop']}({r['wolf_post_median']}) | {r['boss_post_drop']} | {r['boss_reaction']} | "
                       f"{r['boss_deathblow']} | {r['before']} | {r['after']} | {r['boss_attacks']} | {r['basis']} |")
         md.append("")
