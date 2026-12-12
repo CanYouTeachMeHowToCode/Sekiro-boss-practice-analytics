@@ -21,7 +21,7 @@ def main():
     log, offset, n = sys.argv[1], float(sys.argv[2]), int(sys.argv[3])
     wanted = {int(a) for a in sys.argv[4:]}
     found = {a: [] for a in wanted}
-    last, key, boss = None, None, {}
+    last, key, boss = set(), None, {}
     with fights.open_log(log) as fh:
         for r in csv.DictReader(fh):
             if r["who"] == "boss" and r["entity"] and int(r["entity"]) in MODEL and r["raw"]:
@@ -30,11 +30,11 @@ def main():
                     boss[MODEL[int(r["entity"])]] = (e[0][0] % 100_000_000, e[0][2])
             if r["who"] != "wolf" or not r["raw"]:
                 continue
-            e = fights.entries(r["raw"])
-            a = e[0][0] if e else None
-            if a in wanted and a != last:
-                found[a].append((float(r["t_unix"]) - offset, dict(boss)))
-            last = a
+            cur = set(fights.entries(r["raw"]))          # a start: an entry created in this frame (fights.wolf_starts)
+            for a, tb, ta in cur - last:
+                if a in wanted and tb == 0.0 and ta > 0:
+                    found[a].append((float(r["t_unix"]) - offset, dict(boss)))
+            last = cur
     for a in sorted(found):
         l = found[a]
         pick = [l[round(i * (len(l) - 1) / max(n - 1, 1))] for i in range(min(n, len(l)))] if l else []

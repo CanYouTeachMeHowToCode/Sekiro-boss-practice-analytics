@@ -8,7 +8,11 @@ Usage: python -I wolf_animations.py <states.csv> <out.csv> <out.md> [<log> ...]
                  metadata like the state names fights.py already uses
     log          game-state logs (sekiro_state.py fights or the companion app's); by default every local one
 
-For each start of a Wolf animation (a new animation in the newest entry of his animation record) it looks at:
+For each start of a Wolf animation it looks at the following. A start is an entry of his animation record created in
+that frame (time before it 0, and not in the previous frame: the record is a ring of the last ten updates, so the
+entry stays a few frames), as fights.wolf_starts finds them: looking only at the newest entry would count a play
+twice when an additive layer (AddBlendFace_*, ...) briefly becomes the newest entry and the play shows again after it
+(review of 2026-12-12: 243511800 at 45.249 s and 46.267 s of the Isshin test excerpt, one play started at 45.23 s).
 - the boss: whether one of the bosses' characters (castle Genichiro, Owl and his bird, the Way of Tomoe, Isshin) is in
   an attack or throw window of its animation then (bosses' attack windows, +-0.1 s), and in the boss's 危 animations;
 - Wolf's HP and posture: drops between LEAD before the start and WINDOW after it (the game resolves a hit a frame or
@@ -129,7 +133,7 @@ for b in bosses.OWL_FATHER.companions:
 
 
 def frames_of(path):
-    """[(t, wolf (hp, post, anim, time) | None, {entity: (model, hp, post, anim, time)})]"""
+    """[(t, wolf (hp, post, entries) | None, {entity: (model, hp, post, anim, time)})]"""
     out, key, cur = [], None, None
     with fights.open_log(path) as fh:
         for r in csv.DictReader(fh):
@@ -140,7 +144,7 @@ def frames_of(path):
             if r["who"] == "wolf":
                 if r["hp"] and r["raw"]:
                     e = fights.entries(r["raw"])
-                    cur[1] = (int(r["hp"]), int(r["post"]), e[0][0], e[0][2]) if e else None
+                    cur[1] = (int(r["hp"]), int(r["post"]), e) if e else None
             elif r["entity"] and int(r["entity"]) in MODEL and r["raw"]:
                 e = fights.entries(r["raw"])
                 if e:
@@ -171,16 +175,13 @@ def main():
             continue
         used += 1
         fr = frames_of(path)
-        starts = []
-        last = None
+        starts, prev = [], set()        # (frame index, animation): an entry created in this frame, as fights.wolf_starts
         for k, (t, wolf, _) in enumerate(fr):
-            a = wolf[2] if wolf else None
-            if a is not None and (a != last or (k and fr[k - 1][1] and wolf[3] < fr[k - 1][1][3] - 0.05)):
-                starts.append(k)
-            last = a
-        for i, k in enumerate(starts):
+            cur = set(wolf[2]) if wolf else set()
+            starts += [(k, a) for a, tb, ta in cur - prev if tb == 0.0 and ta > 0]
+            prev = cur
+        for i, (k, a) in enumerate(starts):
             t, wolf, present = fr[k]
-            a = wolf[2]
             j = k
             while j > 0 and t - fr[j - 1][0] <= LEAD:
                 j -= 1
@@ -190,9 +191,9 @@ def main():
             s = stats[a]
             s["n"].append(1)
             if i:
-                prev_of[a][fr[starts[i - 1]][1][2]] += 1
-            if i + 1 < len(starts) and fr[starts[i + 1]][0] - t <= 2.0:
-                next_of[a][fr[starts[i + 1]][1][2]] += 1
+                prev_of[a][starts[i - 1][1]] += 1
+            if i + 1 < len(starts) and fr[starts[i + 1][0]][0] - t <= 2.0:
+                next_of[a][starts[i + 1][1]] += 1
             in_attack = peril = False
             for ent, (model, hp, post, ba, bt) in present.items():
                 for kind, ws, we in win.get((model, ba), []):
