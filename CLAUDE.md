@@ -172,25 +172,30 @@ Practice recommendations are part of V4.
 
 # 4. Current Architecture
 
-The production application follows:
+The product (updated 2026-12-12):
 
 ```text
-Browser
-   ↓
-React + TypeScript
-   ↓
-HTTP / JSON
-   ↓
-FastAPI
-   ↓
-Service Layer
-   ↓
-SQLAlchemy
-   ↓
-PostgreSQL
+Browser ──────────────┐
+Companion app ────────┤   Windows; reads the game's memory, read-only; the site in a WebView2 window
+                      ↓
+React + TypeScript    (same-origin)
+                      ↓   HTTP / JSON
+FastAPI routers → services → SQLAlchemy → PostgreSQL
+                      ↓   files under RECORDINGS_DIR: uploaded videos, fight logs, clips, app logs
+Analysis worker       (Docker Compose service, polls PostgreSQL)
+                      ↓
+analysis/sekiro_analysis   gamelog/: the companion app's logs · the video pipeline: uploaded recordings
 ```
 
-Docker Compose provides the local application stack.
+- **Frontend** (`frontend/`): React + TypeScript; it knows the API, never the database.
+- **Backend** (`backend/app/`): routers `auth`, `bosses`, `attempts`, `sekiro` (dashboard), `recordings`, `fights`, `companion`, `admin`; each delegates to a service.
+- **Worker** (`backend/app/worker/`): claims queued recordings (format and content checks, then the video pipeline), queued fight logs (the game-state analysis) and recordings attached to fights (clips); writes failures, move occurrences and results with the analysis version; `scripts.reanalyze` puts a recording or a fight back in the queue.
+- **Analysis package** (`analysis/sekiro_analysis`): shared by the worker and the research scripts. `gamelog/` analyses the companion logs from per-boss data (`bosses.py`, `tables/`); the video pipeline reads a data folder mounted read-only, never baked into the image, with OpenCV pinned (section 38).
+- **Companion app** (`companion/app`, C# on .NET 10, Windows Forms with WebView2): writes one gzip CSV log per fight and uploads it with a revocable token; it never writes to the game (section 38).
+- **Files** stay on disk under `RECORDINGS_DIR` (a Docker volume), never in database columns (section 39).
+- **Private test** (`deploy/`): one Google Cloud VM, Docker Compose, Caddy with HTTPS and a shared password, database backups (section 33).
+
+Docker Compose provides the local stack: `postgres`, `backend`, `worker`, `frontend`.
 
 The frontend must not depend directly on PostgreSQL or raw persistence details.
 
@@ -203,17 +208,17 @@ database access
 domain / API models
 ```
 
-Do not place substantial database or analytics logic directly inside route handlers.
+Do not place substantial database or analytics logic directly inside route handlers. Analysis logic belongs in `analysis/sekiro_analysis`, which the worker calls; the API does not run analyses.
 
 ---
 
 # 5. Current Core Domain Model
 
-The current product model is conceptually:
+Boss content (global, from `backend/seed/bosses.json`):
 
 ```text
 Game
- └── Boss
+ └── Boss            position (list order), crest
       ├── BossPhase
       └── Move
 
@@ -224,26 +229,23 @@ PhaseMove
 Move
 ```
 
-Player data:
+Player data (every row owned by its user):
 
 ```text
-User
- └── Attempt
-      ├── Boss
-      ├── Result
-      ├── Phase Reached
-      ├── Failure Move
-      ├── Failure Category
-      ├── Notes
-      └── Timestamp
+User                  preferred_language, is_admin
+ ├── UserSession      server-side session, only a hash of the token stored
+ ├── Attempt          manual: result, phase reached, failure move / Other / Not Sure, notes
+ ├── Recording        an uploaded video (castle Genichiro)
+ │    └── RecordingFailure    a failure: type, phase, move or candidates, how sure, clip
+ ├── CompanionToken   the app's upload token: hash only, revocable
+ ├── Fight            one fight from the companion app: boss, log file, analysis version, phase reached, won,
+ │    │               cut plays, lightning reversals, chain mismatches; optionally a recording attached for clips
+ │    ├── FightOccurrence     one play of a product move (M5): time, phase, move or candidates, animations, hit
+ │    └── FightFailure        a failure merged by the M1 rules: type, phase, move or candidates, events, clip
+ └── CompanionLog     the app's own log, sent for the administrator
 ```
 
-Authentication:
-
-```text
-User
- └── UserSession
-```
+Every query on player data is scoped to the authenticated user (section 7.3); only the read-only admin view crosses users. Boss content stays global. M8 adds per-hit data (the hits of an occurrence, the player's response and the outcome, linked to the merged failures; `research/failure_attribution/plan_m8.md`), defined in the analysis layer before any table.
 
 ---
 
