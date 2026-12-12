@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-A web app for tracking *Sekiro: Shadows Die Twice* boss attempts, mistakes, and player improvement over time.
+A web app, with a Windows companion app, for practising *Sekiro: Shadows Die Twice* bosses: record your attempts by hand, or let the companion app read each fight from the game and report every boss move, which ones hit you and how often.
 
 ## Why This Tool
 
@@ -15,9 +15,7 @@ Sekiro players often struggle with bosses such as Genichiro, Isshin, Owl (Father
 
 Sekiro Boss Practice Analytics turns individual boss attempts into structured practice data.
 
-Instead of requiring players to remember detailed combat statistics, the app focuses on information players can realistically recall after each attempt, such as the phase reached and the move that caused the final failure.
-
-The application then uses this history to identify recurring weaknesses and progression patterns.
+It started with what players can realistically recall after each attempt, such as the phase reached and the move that caused the final failure, and uses this history to identify recurring weaknesses and progression patterns. Since V4 a companion app records each fight from the game itself, so the report no longer depends on memory: every move the boss made, every failure and the move behind it.
 
 ---
 
@@ -221,13 +219,33 @@ V3.1 checked castle Genichiro's moves against the game itself, then rebuilt the 
 
 ### In progress: a private test on a cloud server
 
-Upload a recording of a castle Genichiro fight and get a failure report: every HP loss, posture break and death, the move that caused it, and a short clip of each. When the system is not sure of the move, the report says so and lists the candidates.
+The site runs as an invitation-only test on a Google Cloud VM until February 2027; the public launch comes later. A fight can be analysed in two ways:
 
-* ✅ **Failure attribution:** the HUD gives the failure events and the fight's phase; image features of the boss before each hit, compared with labelled references, give the move. Each version is frozen and measured on new fights labelled blind; the latest passed with failure precision and recall of 100%.
-* ✅ **Upload and report:** upload page, background worker, report with clips, and a read-only admin view; running for a small group of testers on a Google Cloud VM.
+* **Companion app (Windows, recommended):** keep it open while you play. It reads the game's state 60 times a second, read-only, and uploads each fight's log. A few seconds later the report shows every move the boss made, which ones hit you, and for each move how often it came, how often it hit and the hit rate. "My Fights" lists every fight and the summary adds them all up. The whole site opens inside the app's window. Bosses: castle Genichiro, Owl (Father), Genichiro, Way of Tomoe and Isshin, the Sword Saint ([companion/app/README.md](companion/app/README.md)).
+* **Video upload (castle Genichiro only):** upload a recording and get a failure report: every HP loss, posture break and death, the move that caused it, and a short clip of each. When the system is not sure of the move, the report says so and lists the candidates.
+
+Milestones:
+
+* ✅ **Failure attribution from video (M1–M2):** the HUD gives the failure events and the fight's phase; image features of the boss before each hit, compared with labelled references, give the move.
+* ✅ **Upload and report (M3):** upload page, background worker, report with clips, and a read-only admin view.
+* ✅ **Private test (M4):** HTTPS on a Google Cloud VM, invitations, database backups and the site's own visual style. The public launch is deferred until the analysis covers more.
+* ✅ **Every boss move (M5):** read from the game's memory instead of the video; the boss's animation agreed with the developer-menu overlay in 94.7% of the frames. Detecting every move from video alone is paused at 90% recall and 88% precision.
+* ✅ **Per-move counts (M6):** how often each move came, how often it hit and the hit rate, per fight and over all fights.
+* ✅ **More bosses:** Owl (Father), Genichiro, Way of Tomoe and Isshin, the Sword Saint, each through the same ground-truth pipeline as Genichiro (catalog from the battle AI, completeness review of every animation entry, moveset rebuilt and approved) and measured before the site takes their fights.
+* 🚧 **Player responses (M8, current):** the same log holds Wolf's own animations, so deflects, guards, Mikiri Counters, jumps, dodges and hits can be read rather than guessed ([plan](research/failure_attribution/plan_m8.md)).
+* ⬜ **Practice recommendations (M7):** explainable suggestions from the observed counts, once the responses are known.
 * ✅ **Moves rendered from the game files:** every catalog move as a clip, from the game's model and animation data, for reviewing and naming moves without recording them.
 
-How the pipeline got here, version by version, and the problems each version solved: [docs/genichiro-analysis.md](docs/genichiro-analysis.md).
+Every analysis version is frozen, then measured once on new fights the player labels blind; mistakes in a test fight are never fixed in that version. The companion app's measurements:
+
+| Boss | Moves | Test fights | Failures found (blind → after recheck) | Sure move answers right (blind → after recheck) | Move occurrences right |
+| --- | --- | --- | --- | --- | --- |
+| Genichiro Ashina (castle) | 27 | 4 | 28 of 28, none false | 26 of 28 → 28 of 28 | 40 of 40 |
+| Owl (Father) | 20 | 3 | 24 of 24, none false | 22 of 23 → 23 of 23 | 40 of 40 |
+| Genichiro, Way of Tomoe | 16 | 4 | 23 of 23, none false | 20 of 23 → 23 of 23 | 40 of 40 |
+| Isshin, the Sword Saint | 46 | 4 | 43 of 44 → 43 of 43, none false | 38 of 42 → 43 of 43 | 40 of 40 |
+
+The video pipeline's latest version found every failure on 9 new fights (precision and recall 100%), with 93% of its sure move answers right. How it got there, version by version: [docs/genichiro-analysis.md](docs/genichiro-analysis.md).
 
 ---
 
@@ -240,12 +258,12 @@ V1    What killed me?                      → manual attempt analytics
 V2    Where am I improving or struggling?  → structured relational analytics
 V3    Can different players use it?        → multi-user product foundation
 V3.1  What moves actually exist?           → combat ground truth
-V4    What happened in the fight?          → gameplay video analysis + public deployment
+V4    What happened in the fight?          → automated gameplay analysis + practice recommendations
 V5    Can this work across games?          → multi-game platform
 ```
 
 * **V3.1** builds verified boss data from the game itself, through runtime instrumentation and targeted reverse engineering, starting with Genichiro.
-* **V4** analyzes uploaded gameplay, starting with the failures in a recording and the moves that caused them; the app is deployed publicly once that works. It then detects every boss move and the player's responses. Knowing how often each move actually occurred makes true per-move success rates and practice recommendations possible.
+* **V4** analyzes each fight: the failures and the moves behind them, every boss move and how often each one hit. Next come the player's responses (M8) and practice recommendations (M7), then more bosses and the public launch. Knowing how often each move actually occurred, and how it was handled, makes true per-move success rates and explainable recommendations possible.
 * **V5** extends the platform beyond Sekiro, starting with Black Myth: Wukong.
 
 The long-term goal is to turn gameplay footage into trustworthy, explainable boss-practice analytics with as little manual input as possible.
@@ -280,6 +298,16 @@ Everything in V2, plus:
 * **Authentication:** argon2 password hashing, server-side sessions in an httpOnly cookie
 * **Interface languages:** English and Chinese, with a small in-house translation dictionary
 
+### V4
+
+Everything in V3, plus:
+
+* **Analysis:** a Python package, `analysis/sekiro_analysis`: the analysis of the game-state logs, and a video pipeline on OpenCV (its version pinned so videos decode identically everywhere)
+* **Background worker:** a Docker Compose service that checks and analyses uploaded videos and fight logs
+* **Companion app:** C# on .NET 10, Windows Forms with Microsoft Edge WebView2; it reads the game's memory and never writes to it
+* **Deployment:** a Google Cloud VM with Docker Compose, Caddy for HTTPS, and database backups
+* **CI:** GitHub Actions jobs for the backend, the frontend, the integration tests, Docker and the companion app; a release workflow builds the app's exe
+
 ---
 
 ## Running Locally
@@ -303,6 +331,8 @@ Requires [Docker](https://www.docker.com/) (Docker Desktop on Windows or macOS).
    On every start the backend applies database migrations and loads the bosses from `backend/seed/bosses.json`.
 
 3. Open http://localhost:8080 and create an account. Boss movesets can be browsed without one; recording attempts and viewing analytics need a login. Switch between English and 中文 in the top-right corner. The API documentation is at http://localhost:8000/docs.
+
+The stack also starts the analysis worker. It analyses the companion app's fight logs as it is. Analysing uploaded videos also needs the pipeline's data folder (move references and model weights, taken from the owner's recordings and the game's images), which is not in the repository: point `ANALYSIS_DATA` in `.env` at it. Without it, uploads are checked but not analysed. The companion app is built from `companion/app` ([companion/app/README.md](companion/app/README.md)).
 
 To open the app on a phone on the same network, use `http://<your computer's LAN IP>:8080`. On Windows, find the IP with `ipconfig` under the Ethernet or Wi-Fi adapter, not the `vEthernet (WSL)` one.
 
