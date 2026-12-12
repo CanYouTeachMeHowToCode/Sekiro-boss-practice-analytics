@@ -770,7 +770,9 @@ Do not introduce them until actual research demonstrates the required cardinalit
 
 # Boss Expansion
 
-Not part of V3.1 (owner decision, 2026-10-13). It was to start after the V4 end-to-end flow works for Genichiro. It starts now, with Owl (Father), ahead of Milestones 8 and 7 (owner decision, 2026-12-01): through the companion app, Milestones 5 and 6 work for castle Genichiro, and a new boss needs only its ground truth and its action-to-move table, no video references.
+Not part of V3.1 (owner decision, 2026-10-13). It was to start after the V4 end-to-end flow works for Genichiro. It started with Owl (Father), ahead of Milestones 8 and 7 (owner decision, 2026-12-01): through the companion app, Milestones 5 and 6 work for castle Genichiro, and a new boss needs only its ground truth and its action-to-move table, no video references.
+
+Done so far: Owl (Father) (deployed 2026-12-04, companion app 0.3.0), and Sword Saint Isshin with the Way of Tomoe Genichiro as a boss of his own (deployed 2026-12-10, companion app 0.4.0). Each was measured on new fights labelled blind before the site took its fights. The owner put Milestones 8 and 7 before the next boss (2026-12-10).
 
 Each new boss then goes through the whole pipeline once: the ground truth and the data that V4's recognition needs. Expanding earlier would mean redoing those bosses once V4 shows what it needs.
 
@@ -1074,6 +1076,8 @@ This is fundamentally different from V1–V3 failure-count analytics.
 
 ## V4 Milestone 7 — Practice Recommendations
 
+Comes after Milestone 8 (owner decisions, 2026-11-30 and 2026-12-10): recommendations need how each move was handled, not only how often it hit.
+
 Practice recommendations move here from the old V3 roadmap.
 
 Recommendations should use actual observed gameplay evidence where possible.
@@ -1097,7 +1101,7 @@ Do not introduce LLM-generated or opaque skill scores unless a real product need
 
 ---
 
-## V4 Milestone 8 — Player Response Detection
+## V4 Milestone 8 — Player Response Detection (current)
 
 Detect or infer responses such as:
 
@@ -1110,7 +1114,7 @@ Detect or infer responses such as:
 - hit taken
 - death
 
-The overlay shows only the boss's animations, so this is the hardest step; it comes last (owner decision, 2026-11-28). It refines the per-move counts:
+The overlay shows only the boss's animations, so this was planned as the hardest step and placed last (owner decision, 2026-11-28). The companion app's log changes that: it holds Wolf's own animations on every frame, and the game plays a different one for a deflect, a guard, a Mikiri Counter or a hit, so the responses are read rather than guessed. It is now the current milestone, before Milestone 7 (owner decisions, 2026-11-30 and 2026-12-10; plan: `research/failure_attribution/plan_m8.md`). It covers the companion app's fights; uploaded videos keep failure counts. It refines the per-move counts:
 
 ```text
 Floating Passage
