@@ -37,7 +37,7 @@ def main():
             last = cur
     for a in sorted(found):
         l = found[a]
-        pick = [l[round(i * (len(l) - 1) / max(n - 1, 1))] for i in range(min(n, len(l)))] if l else []
+        pick = [l[i] for i in sorted({round(i * (len(l) - 1) / max(n - 1, 1)) for i in range(min(n, len(l)))})] if l else []
         print(a, f"{len(l)} starts:", "; ".join(
             f"{int(v // 60)}:{v % 60:04.1f}" + "".join(f" {m} {b}@{bt:.2f}" for m, (b, bt) in sorted(bs.items())) for v, bs in pick))
 
