@@ -51,7 +51,8 @@ CLASSES = {  # class -> (Chinese label, what it means for M8)
     "jump": ("跳", "起跳、落地"),
     "jump_kick": ("跳踢/踩头", "空中踢、蹬对方起跳"),
     "step": ("垫步", "垫步闪身"),
-    "own_attack": ("你的攻击", "你的刀、义手、战技"),
+    "own_attack": ("你的攻击", "刀、垫步攻击、冲刺攻击、空中攻击,以及少数其他攻击"),
+    "prosthetic": ("义手忍具", "义手忍具,按动画编号段分出是哪一种;算一种应对(你定,2026-12-12)"),
     "own_attack_deflected": ("你的刀被弹开", "你的攻击被对方弹开或挡住"),
     "deathblow": ("忍杀", "你忍杀对方"),
     "hit": ("受击", "被打中的反应"),
@@ -120,9 +121,23 @@ OWNER = {
 }
 
 
+# Prosthetic tools: Wolf's behavior graph has ten sets of SubAttack states, one per tool, by ID range: 704, 714, ...,
+# 794 (ID // 100,000). Only 704 is in the logs so far: the shuriken (the owner saw it in the 12-09 test video at 0:04.8
+# and 1:36.7, 2026-12-12). The others are named once the owner has seen them used.
+TOOLS = {704: "手里剑(你确认,2026-12-12)"}
+
+
+def tool_of(anim):
+    k = anim // 100_000
+    return k if 704 <= k <= 794 and k % 10 == 4 else None
+
+
 def by_name(name, anim=None):
     if anim in OWNER:
         return OWNER[anim]
+    if anim is not None and tool_of(anim) and "SubAttack" in name and "Break" not in name and not name.startswith("Add"):
+        k = tool_of(anim)
+        return "prosthetic", f"义手忍具,编号段 {k}:" + TOOLS.get(k, "哪一种待定")
     if anim is not None and anim % 1_000_000 in BY_ID and anim >= 200_000_000:
         return BY_ID[anim % 1_000_000]
     if name.startswith("a000_6001") or name.startswith("a000_6006"):
