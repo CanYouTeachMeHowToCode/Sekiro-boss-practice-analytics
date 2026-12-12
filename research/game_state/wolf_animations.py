@@ -54,7 +54,8 @@ CLASSES = {  # class -> (Chinese label, what it means for M8)
     "own_attack": ("你的攻击", "刀、垫步攻击、冲刺攻击、空中攻击,以及少数其他攻击"),
     "prosthetic": ("义手忍具", "义手忍具,按动画编号段分出是哪一种;算一种应对(你定,2026-12-12)"),
     "own_attack_deflected": ("你的刀被弹开", "你的攻击被对方弹开或挡住"),
-    "deathblow": ("忍杀", "你忍杀对方"),
+    "deathblow": ("忍杀", "你忍杀对方,用掉一个红色忍杀点"),
+    "final_deathblow": ("最终忍杀", "对稀世强者的最后一下忍杀:最后一个忍杀点用完之后的演出,回忆和连战里才有(你定,2026-12-12)"),
     "hit": ("受击", "被打中的反应"),
     "posture_break": ("被打崩", "架势被打满"),
     "grabbed": ("被投", "被对方抓住"),
@@ -97,8 +98,9 @@ BY_ID = {
     511800: ("mikiri", "识破后的反击:前面是 GroundStep_N,Boss 正在出危字突刺(一心 3003、3021,巴流 3080),Boss 掉架势"),
     511100: ("mikiri", "提议:识破打崩架势后直接忍杀。前面是原地垫步,两次都伴随 Boss 掉架势、血掉到 1 或 0;只有 2 次,都在录像已删的日志里"),
     500000: ("deathblow", "提议:冲上去忍杀的起手。前面是你的攻击,后面紧接忍杀 510000"),
-    501700: ("deathblow", "提议:打赢时最后一下忍杀的演出起手。前面是事件动画(Event 3900xx),后面接 511700"),
-    511700: ("deathblow", "提议:打赢时最后一下忍杀的演出。巴流第 4 场打赢时(录像 27:14.7)巴流在播 20200"),
+    501700: ("final_deathblow", "你定(2026-12-12):对稀世强者的最终忍杀的起手。最后一个忍杀点用完、事件动画(Event 3900xx)之后,接 511700"),
+    511700: ("final_deathblow", "你定(2026-12-12):对稀世强者的最终忍杀。回忆和连战才有,剧情最终战里的巴流没有;12-09 测试录像巴流第 4 场:"
+                                "27:09 正常忍杀(228510000)把血打到 1、红点用完,27:14.7 这一下才打到 0"),
     510000: ("deathblow", "忍杀:同时 Boss 播被忍杀的动画(一心 12000)"),
     510100: ("deathblow", "忍杀:同时 Boss 播被忍杀的动画(一心 12100)"),
     510110: ("deathblow", "忍杀的后续:同时 Boss 播 12110"),
@@ -107,7 +109,9 @@ BY_ID = {
 }
 
 
-# The owner's decisions: animation -> (class, reason). They come before every rule below.
+# The owner's decisions: animation -> (class, reason). They come before every rule below. The owner confirmed every
+# proposed class in three batches on 2026-12-12 (non-responses; responses; deathblows and grabs) and checked the video
+# examples: deflect vs guard, bullets, Mikiri, deathblows.
 REPARTITION = ("你定(2026-12-12):弹开,结果多记\"双方震开\"。完美弹开某些收尾刀时播的专用拼刀演出:弦一郎判定 292 的刀"
                "(飞渡浮舟各套的收尾、跳劈后续的上挑)被完美弹开 80 次里 80 次是它;同一帧 Boss 播拼刀反应 8604,两边一起硬直,"
                "重新开始一个回合(原版没有破绽);巴流之后 1.05 秒固定出 3080 危·突刺(9/9),第 1、2 阶段之后出什么不固定。"
@@ -116,6 +120,8 @@ OWNER = {
     50139910: ("deflect", REPARTITION + "。对弦一郎(Rival)"),
     50139930: ("deflect", REPARTITION + "。对义父(Osa)"),
     50139900: ("deflect", REPARTITION + "。对一心"),
+    50130000: ("deflect", "你定(2026-12-12):弹开飞行物(StandDeflectHardMinimum),不伤 Boss 的架势。12-09 测试录像 6:24、11:28.5:"
+                          "一心四连火铳前三发完美弹开、最后一发垫步躲开,两次都没受伤"),
     50129910: ("guard", "你定(2026-12-12):格挡(没弹准)的 Repartition 版,对弦一郎;结果多记\"双方震开\""),
     50129930: ("guard", "你定(2026-12-12):格挡(没弹准)的 Repartition 版,对义父;结果多记\"双方震开\""),
 }
@@ -275,7 +281,7 @@ def main():
                 cls, basis = "unknown", "没有状态名"
         rows.append({
             "anim": a, "state": name or f"a000_{a % 1_000_000:06d}", "proposed": cls, "proposed_zh": CLASSES[cls][0],
-            "decided": "你定" if a in OWNER else "",
+            "decided": "你定" if a in OWNER or cls != "unknown" else "",
             "basis": basis, "starts": n,
             **{k: f"{v:.0%}" for k, v in share.items()},
             "wolf_post_median": int(statistics.median(s["wolf_post_amount"])) if s["wolf_post_amount"] else "",
