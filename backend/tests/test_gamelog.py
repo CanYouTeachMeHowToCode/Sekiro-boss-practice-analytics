@@ -190,6 +190,31 @@ def test_a_tomoe_fight_counts_the_mortal_blade_by_the_action_that_hit():
     assert fight.chain_mismatches == 0
 
 
+def test_a_wolf_animation_start_counts_each_play_once():
+    """fights.started, shared with research/game_state/wolf_animations.py (V4 M8; review of 2026-12-12). In the Isshin
+    excerpt an additive layer (AddBlendFace_4) covers the Mikiri follow-up 243511800 started at 45.249 s, which shows
+    again at 46.267 s, 1.03 s into the same play: four plays, not five."""
+    from sekiro_analysis.gamelog import bosses
+
+    frames = fights.read_frames(ISSHIN_LOG, bosses.ISSHIN)
+    starts = fights.wolf_starts(frames, 0, len(frames), {243511800})
+    assert [round(frames[k][0], 3) for k, _ in starts] == [31.583, 45.249, 90.784, 102.617]
+
+
+def test_started_reads_the_ring_of_updates():
+    a, b = 243511800, 790040
+    # an entry stays in the ring for a few frames: no new start
+    assert fights.started([(a, 0.0, 0.017)], [(b, 0.0, 0.017), (a, 0.0, 0.017)]) == [b]
+    # a restart that repeats an entry still in the ring counts (multisets, not sets)
+    assert fights.started([(a, 0.0, 0.017)], [(a, 0.0, 0.017), (a, 0.0, 0.017)]) == [a]
+    # the same animation twice in a row, the second while the first is still in the ring
+    assert fights.started([(a, 0.3, 0.317)], [(a, 0.0, 0.017), (a, 0.3, 0.317)]) == [a]
+    # only starts count (time before 0), not an entry that is new because its times moved on
+    assert fights.started([(a, 0.0, 0.017)], [(a, 0.017, 0.033), (a, 0.0, 0.017)]) == []
+    # several starts in one frame come out in one order, whatever the record's order
+    jump = [(299020, 0.0, 0.017), (213100, 0.0, 0.017)]
+    assert fights.started([], jump) == fights.started([], jump[::-1]) == [213100, 299020]
+
 def test_tomoe_is_beaten_once_his_deathblow_marker_is_gone_even_at_1_hp():
     """The final fight keeps him immortal: his last deathblow leaves 1 HP, then Isshin takes over (owner, 2026-12-09)."""
     from types import SimpleNamespace

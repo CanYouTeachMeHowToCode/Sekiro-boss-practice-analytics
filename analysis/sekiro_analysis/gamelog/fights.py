@@ -49,7 +49,7 @@ with no false ones, the move right on every one after the owner's recheck, and 4
 import csv
 import gzip
 import struct
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 
 from . import attribution as fa
@@ -239,14 +239,25 @@ class LogOverlay(fa.Animations):
         yield from self.active[k].items()
 
 
+def started(prev, cur):
+    """The animations a character started between two frames, from their animation records (entries(), each entry
+    (animation, time before, time after)): the entries of `cur` with time before 0 that `prev` did not hold. Module 2 is
+    a ring of the last ten updates, so an entry stays a few frames; the newest entry alone would miss a start that an
+    additive layer (Wolf's AddBlendFace_*) covers, and count a play twice when the layer moves away. Compared as
+    multisets, so a restart that repeats an entry still in the ring counts too. Sorted: several animations can start in
+    one frame (an input layer with the jump kick it triggers), and their order is not in the record. Shared by the
+    analysis and the research tools (research/game_state/wolf_animations.py)."""
+    new = Counter(cur) - Counter(prev)
+    return sorted(a for (a, tb, ta), n in new.items() if tb == 0.0 and ta > 0 for _ in range(n))
+
+
 def wolf_starts(frames, start, end, anims):
-    """[(frame index, animation)] for each start of one of `anims` by Wolf: an entry with time before 0 that the
-    previous frame did not have (an entry stays in module 2 for a few frames)."""
-    out, prev = [], set()
+    """[(frame index, animation)] for each start of one of `anims` by Wolf (started())."""
+    out, prev = [], []
     for k in range(start, end):
         wolf = frames[k][1]
-        cur = set(wolf[3]) if wolf else set()
-        out += [(k, a) for a, tb, ta in cur - prev if a in anims and tb == 0.0 and ta > 0]
+        cur = wolf[3] if wolf else []
+        out += [(k, a) for a in started(prev, cur) if a in anims]
         prev = cur
     return sorted(out)
 

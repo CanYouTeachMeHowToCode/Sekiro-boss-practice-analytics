@@ -21,7 +21,7 @@ def main():
     log, offset, n = sys.argv[1], float(sys.argv[2]), int(sys.argv[3])
     wanted = {int(a) for a in sys.argv[4:]}
     found = {a: [] for a in wanted}
-    last, key, boss = set(), None, {}
+    last, key, boss = [], None, {}
     with fights.open_log(log) as fh:
         for r in csv.DictReader(fh):
             if r["who"] == "boss" and r["entity"] and int(r["entity"]) in MODEL and r["raw"]:
@@ -30,9 +30,9 @@ def main():
                     boss[MODEL[int(r["entity"])]] = (e[0][0] % 100_000_000, e[0][2])
             if r["who"] != "wolf" or not r["raw"]:
                 continue
-            cur = set(fights.entries(r["raw"]))          # a start: an entry created in this frame (fights.wolf_starts)
-            for a, tb, ta in cur - last:
-                if a in wanted and tb == 0.0 and ta > 0:
+            cur = fights.entries(r["raw"])
+            for a in fights.started(last, cur):           # the analysis's own rule
+                if a in wanted:
                     found[a].append((float(r["t_unix"]) - offset, dict(boss)))
             last = cur
     for a in sorted(found):

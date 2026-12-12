@@ -8,9 +8,9 @@ Usage: python -I wolf_animations.py <states.csv> <out.csv> <out.md> [<log> ...]
                  metadata like the state names fights.py already uses
     log          game-state logs (sekiro_state.py fights or the companion app's); by default every local one
 
-For each start of a Wolf animation it looks at the following. A start is an entry of his animation record created in
-that frame (time before it 0, and not in the previous frame: the record is a ring of the last ten updates, so the
-entry stays a few frames), as fights.wolf_starts finds them: looking only at the newest entry would count a play
+For each start of a Wolf animation it looks at the following. A start is what fights.started() finds, the same rule
+as the analysis: an entry of his animation record created in that frame (time before 0, not held the frame before; the
+record is a ring of the last ten updates, so an entry stays a few frames): looking only at the newest entry would count a play
 twice when an additive layer (AddBlendFace_*, ...) briefly becomes the newest entry and the play shows again after it
 (review of 2026-12-12: 243511800 at 45.249 s and 46.267 s of the Isshin test excerpt, one play started at 45.23 s).
 - the boss: whether one of the bosses' characters (castle Genichiro, Owl and his bird, the Way of Tomoe, Isshin) is in
@@ -68,6 +68,7 @@ CLASSES = {  # class -> (Chinese label, what it means for M8)
 }
 
 RULES = [  # (substring of the state name, class), first match wins
+    ("AddActionInput", "non_combat"),            # the input layers (AddActionInputJump is a button, not the jump)
     ("DeflectGuardBreak", "posture_break"), ("DamageBreak", "posture_break"), ("Stagger", "own_attack_deflected"),
     ("Deflected", "own_attack_deflected"), ("DeflectAtk", "own_attack_deflected"), ("HardDeflectDmg", "own_attack_deflected"),
     ("StandDeflectHardRepartition", "deflect"), ("StandDeflectHardMinimum", "deflect"), ("StandDeflectHard", "deflect"), ("StandDeflectEasy", "guard"), ("FreeFallDeflect", "guard_input"),
@@ -92,7 +93,7 @@ RULES = [  # (substring of the state name, class), first match wins
 # (2026-12-07 and 12-09 logs); 221 and 227 are in the castle and Owl logs. By the last six digits:
 BY_ID = {
     511800: ("mikiri", "识破后的反击:前面是 GroundStep_N,Boss 正在出危字突刺(一心 3003、3021,巴流 3080),Boss 掉架势"),
-    511100: ("mikiri", "和 511800 同一段编号,前面是 GroundStep_N(要看录像)"),
+    511100: ("unknown", "待定:和识破 511800 同一段编号,两次都伴随 Boss 掉架势、血掉到 1 或 0;假设是识破后直接忍杀,要看录像"),
     510000: ("deathblow", "忍杀:同时 Boss 播被忍杀的动画(一心 12000)"),
     510100: ("deathblow", "忍杀:同时 Boss 播被忍杀的动画(一心 12100)"),
     510110: ("deathblow", "忍杀的后续:同时 Boss 播 12110"),
@@ -175,10 +176,10 @@ def main():
             continue
         used += 1
         fr = frames_of(path)
-        starts, prev = [], set()        # (frame index, animation): an entry created in this frame, as fights.wolf_starts
+        starts, prev = [], []           # (frame index, animation): fights.started, the analysis's own rule
         for k, (t, wolf, _) in enumerate(fr):
-            cur = set(wolf[2]) if wolf else set()
-            starts += [(k, a) for a, tb, ta in cur - prev if tb == 0.0 and ta > 0]
+            cur = wolf[2] if wolf else []
+            starts += [(k, a) for a in fights.started(prev, cur)]
             prev = cur
         for i, (k, a) in enumerate(starts):
             t, wolf, present = fr[k]
