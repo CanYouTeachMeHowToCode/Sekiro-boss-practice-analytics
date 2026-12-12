@@ -236,16 +236,18 @@ Milestones:
 * ⬜ **Practice recommendations (M7):** explainable suggestions from the observed counts, once the responses are known.
 * ✅ **Moves rendered from the game files:** every catalog move as a clip, from the game's model and animation data, for reviewing and naming moves without recording them.
 
-Every analysis version is frozen, then measured once on new fights the player labels blind; mistakes in a test fight are never fixed in that version. The companion app's measurements:
+Each analysis version is frozen before it is measured, and mistakes found in a test fight are never fixed in that version. Most versions are measured once on new fights the player labels blind; the exceptions are named below. The companion app's measurements, per boss:
 
-| Boss | Moves | Test fights | Failures found (blind → after recheck) | Sure move answers right (blind → after recheck) | Move occurrences right |
+| Boss | Moves | Test fights | Failures found (blind → after recheck) | Sure move answers right (blind → after recheck) | Sampled move occurrences right |
 | --- | --- | --- | --- | --- | --- |
 | Genichiro Ashina (castle) | 27 | 4 | 28 of 28, none false | 26 of 28 → 28 of 28 | 40 of 40 |
 | Owl (Father) | 20 | 3 | 24 of 24, none false | 22 of 23 → 23 of 23 | 40 of 40 |
 | Genichiro, Way of Tomoe | 16 | 4 | 23 of 23, none false | 20 of 23 → 23 of 23 | 40 of 40 |
 | Isshin, the Sword Saint | 46 | 4 | 43 of 44 → 43 of 43, none false | 38 of 42 → 43 of 43 | 40 of 40 |
 
-The video pipeline's latest version found every failure on 9 new fights (precision and recall 100%), with 93% of its sure move answers right. How it got there, version by version: [docs/genichiro-analysis.md](docs/genichiro-analysis.md).
+The Way of Tomoe passed on the rechecked numbers: blind, 20 of 23 (87%) is below the 90% bar, and the owner found the three disagreements to be labelling slips, which the log's animation IDs confirm. The sampled occurrences check that the occurrences found are right (40 drawn each time); they do not measure how many were missed. The patch to Isshin's moves of 2026-12-10 was checked on the owner's own fight rather than measured again.
+
+The video pipeline: version 2 found every failure on 9 new fights labelled blind, with no false ones; 86% of its move answers were sure, and 93% of those matched the blind labels. Version 4 was measured at 30 fps on 6 new fights: failure precision 41 of 43 and recall 100%, every sure move answer right. Version 5, the one deployed, was checked on 6 scenario recordings that were already labelled rather than on new fights: all 46 failures found with no false ones, a sure move for 32 of them (69.6%, which the owner accepted against the 70% bar), all right; these recordings contain no grab. How it got there, version by version: [docs/genichiro-analysis.md](docs/genichiro-analysis.md).
 
 ---
 
