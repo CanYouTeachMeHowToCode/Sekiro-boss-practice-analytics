@@ -69,6 +69,7 @@ CLASSES = {  # class -> (Chinese label, what it means for M8)
 
 RULES = [  # (substring of the state name, class), first match wins
     ("AddActionInput", "non_combat"),            # the input layers (AddActionInputJump is a button, not the jump)
+    ("Init", "non_combat"),                      # loading a save
     ("DeflectGuardBreak", "posture_break"), ("DamageBreak", "posture_break"), ("Stagger", "own_attack_deflected"),
     ("Deflected", "own_attack_deflected"), ("DeflectAtk", "own_attack_deflected"), ("HardDeflectDmg", "own_attack_deflected"),
     ("StandDeflectHardRepartition", "deflect"), ("StandDeflectHardMinimum", "deflect"), ("StandDeflectHard", "deflect"), ("StandDeflectEasy", "guard"), ("FreeFallDeflect", "guard_input"),
@@ -93,7 +94,10 @@ RULES = [  # (substring of the state name, class), first match wins
 # (2026-12-07 and 12-09 logs); 221 and 227 are in the castle and Owl logs. By the last six digits:
 BY_ID = {
     511800: ("mikiri", "识破后的反击:前面是 GroundStep_N,Boss 正在出危字突刺(一心 3003、3021,巴流 3080),Boss 掉架势"),
-    511100: ("unknown", "待定:和识破 511800 同一段编号,两次都伴随 Boss 掉架势、血掉到 1 或 0;假设是识破后直接忍杀,要看录像"),
+    511100: ("mikiri", "提议:识破打崩架势后直接忍杀。前面是原地垫步,两次都伴随 Boss 掉架势、血掉到 1 或 0;只有 2 次,都在录像已删的日志里"),
+    500000: ("deathblow", "提议:冲上去忍杀的起手。前面是你的攻击,后面紧接忍杀 510000"),
+    501700: ("deathblow", "提议:打赢时最后一下忍杀的演出起手。前面是事件动画(Event 3900xx),后面接 511700"),
+    511700: ("deathblow", "提议:打赢时最后一下忍杀的演出。巴流第 4 场打赢时(录像 27:14.7)巴流在播 20200"),
     510000: ("deathblow", "忍杀:同时 Boss 播被忍杀的动画(一心 12000)"),
     510100: ("deathblow", "忍杀:同时 Boss 播被忍杀的动画(一心 12100)"),
     510110: ("deathblow", "忍杀的后续:同时 Boss 播 12110"),
