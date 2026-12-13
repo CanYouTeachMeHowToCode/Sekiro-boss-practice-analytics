@@ -1,6 +1,6 @@
 # M8：狼的应对怎么认
 
-由 `research/game_state/m8_wolf_responses.py` 从分析代码（`analysis/sekiro_analysis/gamelog/responses.py`）和第 1 步的狼动画分类表生成。"日志里开始次数"是本机 15 份辅助程序日志里这个动画开始的次数（一次动作常常是几个动画接着播，比如出刀和收刀）。
+由 `research/game_state/m8_wolf_responses.py` 从分析代码（`analysis/sekiro_analysis/gamelog/responses.py`）和第 1 步的狼动画分类表生成。"日志里开始次数"是本机 15 份辅助程序日志里这个动画开始的次数（一次动作常常是几个动画接着播，比如出刀和收刀）。这 15 份里有 6 份是同一场天守阁战斗（2026-12-13 发现），所以天守阁常见的动画偏多；分类不受影响。
 
 ## 顺序
 

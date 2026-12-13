@@ -308,7 +308,7 @@ def main():
                     for r in decided)
     md = [f"# 狼的动画(M8 第 1 步草稿,{used} 份日志,{len(rows)} 种动画)", "",
           f"跳过的(不是读内存的日志,或者可行性测试时的旧格式):{', '.join(skipped) or '无'}。", "",
-          "由 `research/game_state/wolf_animations.py` 生成。类别是提议,等你审。列的意思:开始次数;开始时 Boss 在攻击判定里的比例;"
+          "由 `research/game_state/wolf_animations.py` 生成。类别是提议,等你审。次数没去重:本机 15 份日志里有 6 份是同一场天守阁战斗(2026-12-13 发现),天守阁常见的动画偏多,分类不受影响。列的意思:开始次数;开始时 Boss 在攻击判定里的比例;"
           "Boss 这一招有危字的比例;开始前 0.25 秒到开始后 0.4 秒内狼掉血、狼掉架势、Boss 掉架势、Boss 出拼刀反应的比例,1.5 秒内 Boss 的血掉到 1 或 0 的比例;"
           "狼掉架势的中位数;前后的狼动画;当时 Boss 在出的招。", ""]
     for cls in order:
