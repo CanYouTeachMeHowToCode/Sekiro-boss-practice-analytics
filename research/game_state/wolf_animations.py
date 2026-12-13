@@ -2,6 +2,7 @@
 table for V4 M8 step 1 (research/failure_attribution/plan_m8.md). Read-only.
 
 Usage: python -I wolf_animations.py <states.csv> <out.csv> <out.md> [<log> ...]
+Also writes wolf_classes.csv next to out.csv: the classes the owner decided, which the analysis reads (M8 step 2).
 
     states.csv   Wolf's behavior states (state, anim_id, ...), read from c0000's behavior graph
                  (research/ground_truth/scripts/engine/beh_states.py); the graph stays local, the names and IDs are
@@ -295,6 +296,14 @@ def main():
         w = csv.DictWriter(fh, fieldnames=list(rows[0]), lineterminator="\n")
         w.writeheader()
         w.writerows(rows)
+    # the classes the owner decided, for the analysis (copied to analysis/sekiro_analysis/gamelog/tables): what M8 step 2
+    # reads, without this table's evidence columns, which change with every log added
+    decided = sorted((r for r in rows if r["decided"]), key=lambda r: r["anim"])
+    with open(Path(out_csv).with_name("wolf_classes.csv"), "w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh, lineterminator="\n")
+        w.writerow(["anim", "state", "class", "tool"])
+        w.writerows([r["anim"], r["state"], r["proposed"], tool_of(r["anim"]) if r["proposed"] == "prosthetic" else ""]
+                    for r in decided)
     md = [f"# 狼的动画(M8 第 1 步草稿,{used} 份日志,{len(rows)} 种动画)", "",
           f"跳过的(不是读内存的日志,或者可行性测试时的旧格式):{', '.join(skipped) or '无'}。", "",
           "由 `research/game_state/wolf_animations.py` 生成。类别是提议,等你审。列的意思:开始次数;开始时 Boss 在攻击判定里的比例;"

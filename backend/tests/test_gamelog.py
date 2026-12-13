@@ -31,6 +31,7 @@ TABLES = {
     "genichiro_tomoe_actions.csv": "semantic/genichiro_tomoe_actions.csv",
     "genichiro_tomoe_catalog.csv": "semantic/genichiro_tomoe_catalog.csv",
     "genichiro_tomoe_tae_classes.csv": "engine/genichiro_tomoe_tae_classes.csv",
+    "wolf_classes.csv": "engine/wolf_classes.csv",
 }
 LOG = Path(__file__).parent / "data" / "companion_phase3_lightning.csv.gz"
 # 76 s of the owner's second fight of 2026-12-02 (game numbers only): the first deathblow, the bird, a Mikiri Counter that
@@ -214,6 +215,121 @@ def test_started_reads_the_ring_of_updates():
     # several starts in one frame come out in one order, whatever the record's order
     jump = [(299020, 0.0, 0.017), (213100, 0.0, 0.017)]
     assert fights.started([], jump) == fights.started([], jump[::-1]) == [213100, 299020]
+
+EXCERPTS = [(LOG, "genichiro-ashina"), (OWL_LOG, "owl-father"), (ISSHIN_LOG, "isshin-sword-saint"),
+            (TOMOE_LOG, "genichiro-way-of-tomoe")]
+
+
+@pytest.mark.parametrize("log,boss", EXCERPTS, ids=lambda x: x if isinstance(x, str) else x.stem)
+def test_every_failure_is_traced_to_the_hits_of_its_events(log, boss):
+    """V4 M8 step 2: every hit lies in its occurrence, every occurrence has one, and each failure is linked both ways to
+    the hits its events fall to; every deflect, guard, Mikiri and lightning catch of Wolf's falls to a hit."""
+    (fight,) = fights.analyze(log, boss)
+    assert not fight.unmatched_responses
+    assert {h.occurrence for h in fight.hits} == set(range(len(fight.occurrences)))
+    assert [h.time_s for h in fight.hits] == sorted(h.time_s for h in fight.hits)
+    for i, h in enumerate(fight.hits):
+        o = fight.occurrences[h.occurrence]
+        assert o.start_s - 0.02 <= h.time_s <= h.end_s <= o.end_s + 0.02     # a window left early ends with its play
+        assert h.failure is None or i in fight.failures[h.failure].hits
+    for n, f in enumerate(fight.failures):
+        assert f.hits and not f.unmatched
+        assert all(fight.hits[i].failure == n for i in f.hits)
+
+
+def test_each_shot_of_a_volley_has_its_own_response():
+    """Isshin's quad shot, twice in the excerpt: three shots deflected (the projectile deflect after the first), the
+    fourth guarded at a cost. The cost belongs to the fourth shot, not the first (the shots take the contacts in order)."""
+    from sekiro_analysis.gamelog import bosses
+
+    (fight,) = fights.analyze(ISSHIN_LOG, bosses.ISSHIN)
+    shots = [h for h in fight.hits if h.animation == 100003018]
+    assert [(h.kind, h.number, h.response, h.outcomes) for h in shots] == 2 * [
+        ("bullet", 1, "deflect", ("contact",)), ("bullet", 2, "deflect", ("contact",)),
+        ("bullet", 3, "deflect", ("contact",)), ("bullet", 4, "guard", ("damage",))]
+    assert [h.wolf[0][0] for h in shots[:3]] == [50130101, 50130000, 50130000]
+    assert all(fight.failures[h.failure].move == "quad-shot" for h in shots if h.failure is not None)
+    assert [h.failure is not None for h in shots] == 2 * [False, False, False, True]
+
+
+def test_a_shot_dodged_in_a_volley_takes_no_contact():
+    """The owner's 12-09 test video at 6:24 and 11:28.5: three shots deflected, the last dodged. A shot dodged in the
+    middle of a volley leaves its contact to the next one."""
+    from sekiro_analysis.gamelog import responses
+
+    def volley():
+        return [{"kind": "bullet", "t0": t, "t1": t + 0.03, "anim": 100003018, "occ": 0, "play_t": 0.0,
+                 "moves": {"quad-shot"}, "contacts": [], "number": n} for n, t in enumerate((10.0, 10.23, 10.43, 10.7), 1)]
+
+    shots = volley()
+    assert responses.assign(shots, [{"t": t + 0.1, "kind": "deflect", "anim": 50130000} for t in (10.0, 10.23, 10.43)]) == []
+    assert [len(h["contacts"]) for h in shots] == [1, 1, 1, 0]
+    shots = volley()
+    assert responses.assign(shots, [{"t": t + 0.1, "kind": "deflect", "anim": 50130000} for t in (10.0, 10.23, 10.7)]) == []
+    assert [len(h["contacts"]) for h in shots] == [1, 1, 0, 1]
+    # the step he started after the last shot was fired, before it arrived: GroundStep_R
+    timeline = [(10.33, 50130000), (10.77, 213304)]
+    assert responses.doing(timeline, [t for t, _ in timeline], 10.7, 10.8) == ("dodge", None, (213304, 10.77))
+    assert responses.doing(timeline, [t for t, _ in timeline], 10.7, 10.75) == (None, None, None)
+
+
+def test_a_hit_is_timed_by_the_frames_of_its_play():
+    """The Isshin log of 2026-12-04 was paused for 8 s with his 3045 at 0.9 s: its shot came 8 s later than its start
+    plus the window's offset."""
+    from types import SimpleNamespace
+
+    from sekiro_analysis.gamelog import responses
+
+    times, at = [], []
+    for k in range(60 * 12):
+        t = k / 60
+        times.append(t)
+        at.append(min(t, 0.9) if t < 9.0 else 0.9 + (t - 9.0))
+    src = SimpleNamespace(frames=[(t, None, {}) for t in times], active=[{3045: a} for a in at])
+    play = {"id": 3045, "sf": 0, "ef": len(times) - 1, "last": at[-1]}
+    assert responses.crossing(src, play, 0.5) == pytest.approx(0.5, abs=1 / 60)
+    assert responses.crossing(src, play, 2.0667) == pytest.approx(9.0 + 2.0667 - 0.9, abs=1 / 60)
+
+
+def test_lightning_caught_is_a_response_and_its_cost_no_failure(fight):
+    """The castle excerpt: three lightnings sent back (the owner's rule: their HP is no failure); the late jump into
+    the lightning smash, a hit and then the shock, is one failure."""
+    caught = [h for h in fight.hits if h.response == "lightning"]
+    assert [(h.animation, h.outcomes, h.failure) for h in caught] == [
+        (3039, ("damage",), None), (3039, ("damage",), None), (3042, ("damage",), None)]
+    smash = fight.hits[fight.failures[0].hits[0]]
+    assert (smash.animation, smash.response, smash.outcomes) == (3043, "jump", ("damage",))
+    assert [e for e, _ in smash.events] == ["damage", "damage"]
+    killed = fight.hits[fight.failures[1].hits[0]]
+    assert (killed.animation, killed.response, killed.outcomes) == (3000, "none", ("damage", "death"))
+
+
+def test_a_catch_takes_the_damage_of_its_throw():
+    """Owl's Mikiri Counter: the catch (3041) is the hit; the throw that follows it (4110) has no hit of its own, and
+    its damage and the death are the catch's."""
+    from sekiro_analysis.gamelog import bosses
+
+    (fight,) = fights.analyze(OWL_LOG, bosses.OWL_FATHER)
+    assert not [h for h in fight.hits if h.animation == 4110]
+    (catch,) = [fight.hits[i] for i in fight.failures[0].hits]
+    assert (catch.animation, catch.response, catch.outcomes) == (3041, "none", ("damage", "death"))
+    assert [e for e, _ in catch.events] == ["damage", "damage", "death"]
+    assert catch.wolf[0][0] == 221600120                     # grabbed
+
+
+def test_floating_passage_hit_by_hit_and_the_repartition():
+    """The Tomoe excerpt: Floating Passage 3068 -> 3092, 2 + 7 hits. The seventh, deflected perfectly, plays the
+    Repartition (owner, 2026-12-12: a deflect, and both sides recoil)."""
+    from sekiro_analysis.gamelog import bosses
+
+    (fight,) = fights.analyze(TOMOE_LOG, bosses.TOMOE)
+    passage = [h for h in fight.hits if h.animation in (3068, 3092)]
+    assert [(h.animation, h.number, h.response) for h in passage] == [
+        (3068, 1, "deflect"), (3068, 2, "deflect"), (3092, 1, "deflect"), (3092, 2, "deflect"), (3092, 3, "dodge"),
+        (3092, 4, "none"), (3092, 5, "deflect"), (3092, 6, "deflect"), (3092, 7, "deflect")]
+    assert passage[-1].outcomes == ("both_recoil",) and passage[-1].wolf[0][0] == 50139910
+    assert len({h.occurrence for h in passage}) == 1
+
 
 def test_tomoe_is_beaten_once_his_deathblow_marker_is_gone_even_at_1_hp():
     """The final fight keeps him immortal: his last deathblow leaves 1 HP, then Isshin takes over (owner, 2026-12-09)."""

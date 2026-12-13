@@ -1,0 +1,361 @@
+"""Every hit of a fight's move occurrences, with what Wolf did and what came of it (V4 M8 step 2,
+research/failure_attribution/plan_m8.md). Facts only: whether a response was good is M7's question (owner, 2026-12-12).
+
+A hit is one damage window of an occurrence's animation that its play reached (fights.own_occurrences: the play's time
+passed the window's start): an attack window, the windows of one hit number together (3080's judges 400 and 940,
+3007's five short pieces), or a shot, the projectiles fired in the same frame together (3047's spread). Its time is read
+off the play's frames, so a pause moves it as it moved the game (the Isshin log of 2026-12-04 was paused for 8 s inside
+his 3045). The throw after a catch (4100, 4110: the animations with a throw window) has no hits of its own: its damage
+is the catch's. A play stopped before a window does not reach it; no hit is added or dropped to make a count fit.
+
+Contacts are what Wolf's side of the log shows when a hit met him (his animation starts by fights.started(), classed by
+the owner's table, tables/wolf_classes.csv, 2026-12-12):
+  the game's verdict   one of his deflect (Repartition and the projectile deflect included), guard or Mikiri animations,
+                       or catching a lightning (fights.CHARGE_ANIMS)
+  being struck         a hit reaction, posture break, grab or death, or the lightning shock on the ground
+  his HP               a drop (fights.wolf_events, and the HP a lightning reversal costs)
+Contacts within MOMENT of each other are one moment (a guard and the HP it cost). The moments are given to the hits
+(assign()):
+  1. attack windows: a moment from PRE before a window to LAG after it (in the local logs 99% of Wolf's verdicts start
+     within 0.02 s of a window's end, 95% of the HP drops within 0.05 s); the nearest hit takes it, one verdict per hit;
+     an HP drop only goes to a hit of the animation the failure attribution named for it (attribution.answer())
+  2. shots: the shots of one play take the moments up to BULLET_FLIGHT after them, in order, choosing the shots that
+     leave the flight times most alike and then shortest (three shots of Isshin's volley deflected and the fourth
+     guarded at a cost: the cost is the fourth's, not the first's)
+  3. attack windows again, up to POST after them, as far as the failures look (attribution.answer())
+  4. a lightning he caught and did not send back shocks him when he lands (castle 2026-11-30, 0.95 s later): the shot's;
+     a throw's damage: the latest hit of the same move up to THROW_SPAN before it (the catch)
+Verdicts left over mean a hit the occurrences missed; read_hits() returns them.
+
+What Wolf did (response):
+  deflect, guard, mikiri, lightning   the game's verdict that fell to the hit
+  dodge, jump, prosthetic             otherwise what he was doing as it came: of his starts until the contact (or the
+                                      window's end, or the volley's usual flight after a shot, BULLET_REACH when no shot
+                                      of it met him), the latest step from STEP_LEAD before the window, jump or jump kick
+                                      from JUMP_LEAD before it with no landing before the window opened, or prosthetic
+                                      tool from TOOL_LEAD before it (the tool is its ID range: 704 = shuriken)
+  none                                no response observed
+  unclear                             verdicts of two kinds fell to one hit
+What came of it (outcomes):
+  damage, posture_break, death   Wolf's events that fall to the hit: an HP drop as above, a posture break to the hit
+                                 that broke it (as in the failures), a death to the hit that killed
+  both_recoil                    a Repartition (owner, 2026-12-12): both sides recoil and a new exchange begins
+  contact                        it met Wolf and cost him no HP
+  no_contact                     nothing met him
+A failure (attribution.merge) is traced to the hits of its events; an event that falls to no hit says why.
+"""
+import csv
+from bisect import bisect_right
+from collections import defaultdict
+from functools import lru_cache
+from itertools import combinations
+from pathlib import Path
+
+from . import attribution as fa
+from . import fights
+
+TABLES = Path(__file__).resolve().parent / "tables"
+PRE, POST = fa.HIT_LOOKBACK, fa.HIT_LOOKBACK + fa.WINDOW_SLACK
+LAG = 0.1       # Wolf's verdict, reaction or HP drop shows this long after an attack window at most (99% within 0.02 s)
+BULLET_FLIGHT = fa.BULLET_FLIGHT
+STEP_LEAD, JUMP_LEAD, TOOL_LEAD = 0.4, 1.2, 1.0
+THROW_SPAN = 4.0                # a catch's throw damages Wolf this long after the catch's window opened at most
+BULLET_REACH = 0.3              # when no shot of a volley met Wolf: how long after the shot it may have reached him
+VERDICTS = ("deflect", "guard", "mikiri")           # Wolf's classes that are the game's verdict on a hit
+RESPONDED = VERDICTS + ("lightning",)               # ... and catching a lightning
+MOMENT = 0.1                                        # contacts this close are one moment
+STRUCK = ("hit", "posture_break", "grabbed", "death")
+SHOCK = {192920, 193020}                            # the lightning shock on the ground: struck, not caught
+REPARTITION = {50139900, 50139910, 50139930, 50129910, 50129930}
+
+
+@lru_cache(maxsize=None)
+def wolf_classes():
+    """animation -> (state name, class, tool) from the owner's table."""
+    return {int(r["anim"]): (r["state"], r["class"], int(r["tool"]) if r["tool"] else None)
+            for r in csv.DictReader(open(TABLES / "wolf_classes.csv", encoding="utf-8"))}
+
+
+def wolf_class(anim):
+    return wolf_classes().get(anim, ("", "unknown", None))[1]
+
+
+def is_layer(anim):
+    """An additive layer (AddBlendFace_*, AddActionInput*...): it plays over his animation, not instead of it."""
+    return wolf_classes().get(anim, ("",))[0].startswith("Add")
+
+
+def is_landing(anim):
+    name = wolf_classes().get(anim, ("",))[0]
+    return name.startswith("Land") or "LandReady" in name
+
+
+def hit_windows(windows):
+    """The hits of one animation's windows: [(kind, start, end)], in order. The windows of one hit number are one hit,
+    and so are the projectiles shot at the same time."""
+    groups = {}
+    for kind, hit, s, e in windows:
+        if kind not in fights.DAMAGE:
+            continue
+        key = (kind, s) if kind == "bullet" else (kind, hit)
+        g = groups.setdefault(key, [kind, s, e])
+        g[1], g[2] = min(g[1], s), max(g[2], e)
+    return sorted((tuple(g) for g in groups.values()), key=lambda g: (g[1], g[0]))
+
+
+def crossing(src, p, x):
+    """When the play p of src (fights.LogOverlay) reached time x into its animation, in seconds from the start of the
+    log, read off its frames: a pause delays it as it did in the game (the play's start plus x would not). The play's
+    last frame when it stopped before x (a window it left early)."""
+    prev = None
+    for k in range(p["sf"], p["ef"] + 1):
+        at = src.active[k].get(p["id"])
+        if at is None:
+            continue
+        t = src.frames[k][0]
+        if at >= x:
+            back = t - (at - x)
+            return max(back, prev) if prev is not None else back
+        prev = t
+    return src.frames[p["ef"]][0]
+
+
+def enumerate_hits(occs):
+    """Every hit the occurrences' plays reached: dicts with the occurrence index, the animation, its kind, number, the
+    window in seconds from the start of the log, the phase and the move. A throw window is no hit of its own: it is
+    the damage of the catch before it (assign())."""
+    out = []
+    for i, o in enumerate(occs):
+        for p in o["plays"]:
+            wins = hit_windows(fa.tables(o["source"].boss).windows.get((p["char"], p["id"]), ()))
+            if any(kind == "throw" for kind, _, _ in wins):
+                continue            # the throw after a catch (4100, 4110): its damage is the catch's
+            for n, (kind, s, e) in enumerate(wins, 1):
+                if p["last"] + 1 / 60 >= s:
+                    out.append({"occ": i, "anim": p["id"], "char": p["char"], "kind": kind, "number": n,
+                                "t0": crossing(o["source"], p, s), "t1": crossing(o["source"], p, e), "play_t": p["st"],
+                                "phase": p["phase"], "moves": set(o["moves"]), "contacts": [], "events": []})
+    out.sort(key=lambda h: (h["t0"], h["occ"]))
+    return out
+
+
+def cost(h, t, after=LAG):
+    """How far a contact at t is from hit h, or None when it cannot be h's: up to `after` past an attack window."""
+    if h["kind"] == "bullet":
+        return t - h["t0"] if h["t0"] <= t <= h["t0"] + BULLET_FLIGHT else None
+    if h["t0"] - PRE <= t <= h["t1"] + after:
+        return max(0.0, h["t0"] - t) + max(0.0, t - h["t1"])
+    return None
+
+
+def moments(contacts):
+    """Contacts within MOMENT of the first of them are one moment: a guard and the HP it cost, a hit reaction and the
+    drop. [{t, contacts, verdict, anims}] in time order."""
+    out = []
+    for c in sorted(contacts, key=lambda c: c["t"]):
+        if out and c["t"] - out[-1]["t"] <= MOMENT:
+            out[-1]["contacts"].append(c)
+        else:
+            out.append({"t": c["t"], "contacts": [c]})
+    for m in out:
+        m["verdict"] = any(c["kind"] in RESPONDED for c in m["contacts"])
+        m["anims"] = set().union(*(c.get("anims", set()) for c in m["contacts"]))
+        m["moves"] = set().union(*(c.get("moves", set()) for c in m["contacts"]))
+        m["throw"] = any(c.get("throw") for c in m["contacts"])
+    return out
+
+
+def assign(hits, contacts):
+    """Give each moment of contact to one hit, in the module docstring's four passes. Returns the contacts no hit
+    took."""
+    ms = moments(contacts)
+
+    def allowed(m, hi, after=LAG):
+        return cost(hits[hi], m["t"], after) is not None and (not m["anims"] or hits[hi]["anim"] in m["anims"])
+    taken, verdict = {}, set()
+
+    def melee(after):
+        pairs = [(cost(h, m["t"], after), mi, hi) for mi, m in enumerate(ms) for hi, h in enumerate(hits)
+                 if mi not in taken and h["kind"] != "bullet" and allowed(m, hi, after)]
+        for _, mi, hi in sorted(pairs):
+            if mi in taken or (ms[mi]["verdict"] and hi in verdict):
+                continue
+            taken[mi] = hi
+            if ms[mi]["verdict"]:
+                verdict.add(hi)
+    melee(LAG)
+    volleys = defaultdict(list)                 # the shots of one play of an animation
+    for hi, h in enumerate(hits):
+        if h["kind"] == "bullet":
+            volleys[(h["occ"], h["anim"], h["play_t"])].append(hi)
+    for shots in volleys.values():
+        free = [mi for mi, m in enumerate(ms) if mi not in taken and any(allowed(m, hi) for hi in shots)]
+        best = None
+        for k in range(min(len(free), len(shots)), 0, -1):       # as many moments as can be matched
+            for mine in combinations(free, k):
+                for chosen in combinations(shots, k):
+                    if all(allowed(ms[mi], hi) for mi, hi in zip(mine, chosen)):
+                        flights = [ms[mi]["t"] - hits[hi]["t0"] for mi, hi in zip(mine, chosen)]
+                        key = (max(flights) - min(flights), sum(flights))
+                        if best is None or key < best[0]:
+                            best = (key, list(zip(mine, chosen)))
+            if best:
+                break
+        for mi, hi in best[1] if best else ():
+            taken[mi] = hi
+    melee(POST)
+    met = set(taken.values())
+    for mi, m in enumerate(ms):
+        if mi in taken or m["verdict"] or not m["anims"]:
+            continue
+        shots = [hi for hi in met if hits[hi]["kind"] == "bullet" and hits[hi]["anim"] in m["anims"]
+                 and hits[hi]["t0"] <= m["t"] <= hits[hi]["t0"] + BULLET_FLIGHT]
+        catch = [hi for hi, h in enumerate(hits) if h["t0"] <= m["t"] <= h["t0"] + THROW_SPAN and h["moves"] & m["moves"]
+                 and h["kind"] != "bullet"] if m["throw"] else []
+        if shots or catch:
+            taken[mi] = max(shots or catch, key=lambda hi: hits[hi]["t0"])
+    for mi, hi in taken.items():
+        hits[hi]["contacts"] += ms[mi]["contacts"]
+    return [c for mi, m in enumerate(ms) if mi not in taken for c in m["contacts"]]
+
+
+def wolf_timeline(frames, start, end):
+    """[(t, animation)] of every start of Wolf's in the fight but the additive layers."""
+    out, prev = [], []
+    for k in range(start, end):
+        wolf = frames[k][1]
+        cur = wolf[3] if wolf else []
+        out += [(frames[k][0], a) for a in fights.started(prev, cur) if not is_layer(a)]
+        prev = cur
+    return out
+
+
+def doing(timeline, times, start, end):
+    """What Wolf was doing as a hit came: of his starts up to `end` (the contact, the window's end, or a projectile's
+    arrival), the latest that is a step from STEP_LEAD before `start` (dodge), a jump or jump kick from JUMP_LEAD before
+    it with no landing between it and `start` (jump), or a prosthetic tool from TOOL_LEAD before it (prosthetic).
+    (response, tool, (animation, its start)) or (None, None, None)."""
+    lo = start - max(STEP_LEAD, JUMP_LEAD, TOOL_LEAD)
+    near = timeline[bisect_right(times, lo):bisect_right(times, end)]
+    for j in range(len(near) - 1, -1, -1):
+        ts, a = near[j]
+        cls = wolf_class(a)
+        if cls == "step" and ts >= start - STEP_LEAD:
+            return "dodge", None, (a, ts)
+        if cls in ("jump", "jump_kick") and not is_landing(a) and ts >= start - JUMP_LEAD and \
+                not any(is_landing(b) and tb <= start for tb, b in near[j + 1:]):
+            return "jump", None, (a, ts)
+        if cls == "prosthetic" and ts >= start - TOOL_LEAD:
+            return "prosthetic", wolf_classes()[a][2], (a, ts)
+    return None, None, None
+
+
+def read_hits(frames, ov, start, end, occs, events, rows):
+    """The fight's hits with their response and outcomes, the failures' links to them, and the verdicts that fell to
+    no hit. frames: the whole log's (the fight is start..end); occs: fights.move_occurrences(); events:
+    fights.wolf_events(); rows: attribution.merge() of the events.
+    Returns (hits, links, stray): hits are dicts in time order; links[failure row] = (hit indexes, [(event type, t,
+    why it has no hit)]); stray = [(t, animation, kind)]."""
+    hits = enumerate_hits(occs)
+    contacts = []
+    timeline = wolf_timeline(frames, start, end)
+    for t, a in timeline:
+        cls = wolf_class(a)
+        if a in fights.CHARGE_ANIMS:
+            contacts.append({"t": t, "kind": "lightning", "anim": a})
+        elif a in SHOCK:
+            contacts.append({"t": t, "kind": "hit", "anim": a})
+        elif cls in VERDICTS or cls in STRUCK:
+            contacts.append({"t": t, "kind": cls, "anim": a})
+    by_key = {e["key"]: e for e in events}
+    throws = {a for src in (ov, *ov.partners) for (_, a), wins in fa.tables(src.boss).windows.items()
+              if any(w[0] == "throw" for w in wins)}
+    for e in events:
+        if e["type"] == "damage":
+            contacts.append({"t": e["t"], "kind": "damage", "event": e, "anims": {int(a) for a in e["ans"]["anims"]},
+                             "moves": set(e["ans"]["moves"]), "throw": bool(throws & {int(a) for a in e["ans"]["anims"]})})
+    for t, before, after in ov.reversals:
+        contacts.append({"t": t, "kind": "damage", "reversal": (before, after)})
+    contacts.sort(key=lambda c: c["t"])
+    stray = [(c["t"], c["anim"], c["kind"]) for c in assign(hits, contacts) if c["kind"] in RESPONDED]
+    hit_of = {}
+    for hi, h in enumerate(hits):
+        for c in h["contacts"]:
+            if "event" in c:
+                hit_of[c["event"]["key"]] = hi
+    for e in events:                     # posture breaks and deaths fall to the hit behind them
+        if e["type"] == "posture_break":
+            hi = None
+            anims = {int(a) for a in e["ans"]["anims"]}
+            near = [(cost(h, e["t"]), i) for i, h in enumerate(hits) if h["anim"] in anims and cost(h, e["t"]) is not None]
+            if near:
+                hi = min(near)[1]
+            else:
+                hit = next((d for d in events[::-1] if d["type"] == "damage" and 0 <= e["t"] - d["t"] <= fights.BREAK_AFTER_HIT
+                            and d["post_after"] <= fights.BREAK_FROM and d["key"] in hit_of), None)
+                hi = hit_of[hit["key"]] if hit else None
+            if hi is not None:
+                hit_of[e["key"]] = hi
+        elif e["type"] == "death" and e["linked"] in hit_of:
+            hit_of[e["key"]] = hit_of[e["linked"]]
+    for key, hi in hit_of.items():
+        hits[hi]["events"].append(by_key[key])
+    times = [t for t, _ in timeline]
+    flights = defaultdict(list)                 # a volley's flight times, to tell when its other shots arrived
+    for h in hits:
+        if h["kind"] == "bullet" and h["contacts"]:
+            flights[(h["occ"], h["anim"], h["play_t"])].append(min(c["t"] for c in h["contacts"]) - h["t0"])
+    for h in hits:
+        kinds = {c["kind"] for c in h["contacts"]}
+        verdicts = [c for c in h["contacts"] if c["kind"] in RESPONDED]
+        h["tool"], h["state"] = None, None
+        if len({c["kind"] for c in verdicts}) > 1:
+            h["response"] = "unclear"
+        elif verdicts:
+            h["response"] = verdicts[0]["kind"]
+        else:
+            if h["contacts"]:
+                until = min(c["t"] for c in h["contacts"])
+            elif h["kind"] == "bullet":
+                seen = sorted(flights[(h["occ"], h["anim"], h["play_t"])])
+                until = h["t0"] + (seen[len(seen) // 2] if seen else BULLET_REACH)
+            else:
+                until = h["t1"]
+            resp, tool, state = doing(timeline, times, h["t0"], until)
+            h["response"], h["tool"], h["state"] = resp or "none", tool, state
+        types = {e["type"] for e in h["events"]}
+        out = [x for x in ("damage", "posture_break", "death") if x in types]
+        if "damage" not in out and any("reversal" in c for c in h["contacts"]):
+            out.insert(0, "damage")
+        if any(c.get("anim") in REPARTITION for c in verdicts):
+            out.append("both_recoil")
+        if not out:
+            out.append("contact" if kinds else "no_contact")
+        h["outcomes"] = tuple(out)
+        h["contact_s"] = min((c["t"] for c in h["contacts"]), default=None)
+    links = {}
+    for ri, r in enumerate(rows):
+        idx, missing = set(), []
+        for key in r["events"].split():
+            if key in hit_of:
+                idx.add(hit_of[key])
+            else:
+                e = by_key[key]
+                missing.append((e["type"], e["t"], why_no_hit(e, hits, by_key)))
+        links[ri] = (sorted(idx), missing)
+        for hi in idx:
+            hits[hi].setdefault("failure", ri)
+    return hits, links, stray
+
+
+def why_no_hit(e, hits, by_key):
+    if e["type"] == "death":
+        e = by_key.get(e["linked"], e)
+        if e["type"] == "death":
+            return "没有致死的那一击"
+    anims = {int(a) for a in e.get("ans", {}).get("anims", ())}
+    if not anims:
+        return "没有候选动画"
+    if not any(h["anim"] in anims for h in hits):
+        return "命中的动画不在任何出招里"
+    return "时间对不上"

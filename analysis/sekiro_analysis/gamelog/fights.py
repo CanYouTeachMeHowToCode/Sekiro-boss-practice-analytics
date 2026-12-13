@@ -43,6 +43,9 @@ of a play with the same move are one occurrence. An animation counts only once i
 throw or projectile), to one frame: a play stopped before its first damage window is cut, not counted. An occurrence
 hit Wolf when one of the fight's failures falls inside it with the same move.
 
+Hits (V4 M8, responses.py): every damage window an occurrence reached, with what Wolf did (his response) and what came
+of it, and each failure traced to its hits.
+
 Measured (companion plan step 3, frozen at cbb688c, owner confirmed 2026-11-30): on 4 new fights all 28 failures found
 with no false ones, the move right on every one after the owner's recheck, and 40 of 40 sampled occurrences right.
 """
@@ -337,11 +340,12 @@ def own_occurrences(ov):
         if current and current["play"] == st["play"] and current["moves"] == slugs:
             current["end"] = p["et"]
             current["anims"].append(p["id"])
+            current["plays"].append(p)
             current["entries"] |= narrowed
             continue
         current = {"play": st["play"], "phase": p["phase"], "char": p["char"], "start": p["st"], "end": p["et"],
                    "first": first, "anims": [p["id"]], "entries": set(narrowed), "moves": slugs,
-                   "apart": bool(note) and "版本 2" in note, "failures": []}
+                   "apart": bool(note) and "版本 2" in note, "failures": [], "plays": [p], "source": ov}
         out.append(current)
     return out, cut
 
@@ -434,6 +438,9 @@ class Failure:
     move: str | None                                # the move's slug when sure
     candidates: tuple[tuple[str, float], ...]       # (slug, score): every move the failure names, score 1
     events: tuple[tuple[str, float], ...]           # (type, seconds into the fight) of the events merged into it
+    hits: tuple[int, ...] = ()                      # indexes into Fight.hits of the hits its events fall to (M8)
+    # the events that fall to no hit: (type, seconds into the fight, why)
+    unmatched: tuple[tuple[str, float, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -445,6 +452,25 @@ class Occurrence:
     moves: tuple[str, ...]                          # one slug when sure; several when the chain leaves a choice
     animations: tuple[int, ...]
     hit: bool                                       # one of the fight's failures fell inside it with the same move
+
+
+@dataclass(frozen=True)
+class Hit:
+    """One damage window an occurrence reached, with Wolf's response and its outcomes (M8, responses.py)."""
+    time_s: float                                   # when its window opened (a shot: when it was fired), into the fight
+    end_s: float                                    # when its window closed
+    phase: int
+    occurrence: int                                 # index into Fight.occurrences
+    animation: int
+    kind: str                                       # attack or bullet
+    number: int                                     # its place among the hits of its animation, from 1
+    response: str                                   # deflect, guard, mikiri, lightning, dodge, jump, prosthetic, none, unclear
+    tool: int | None                                # the prosthetic tool (its ID range, 704 = shuriken) when prosthetic
+    outcomes: tuple[str, ...]                       # damage, posture_break, death, both_recoil; or contact; or no_contact
+    contact_s: float | None                         # when it met Wolf, into the fight
+    wolf: tuple[tuple[int, float], ...]             # the Wolf animations it was read from: (animation, seconds after time_s)
+    events: tuple[tuple[str, float], ...]           # Wolf's events that fall to it: (type, seconds into the fight)
+    failure: int | None                             # index into Fight.failures
 
 
 @dataclass(frozen=True)
@@ -462,6 +488,10 @@ class Fight:
     # every time Wolf's HP went down, as the HP bar shows it (hits and the HP lightning reversals cost): (seconds into
     # the fight, HP before, HP after); align.py matches a recording of the fight against them
     hp_drops: tuple[tuple[float, int, int], ...] = ()
+    hits: tuple[Hit, ...] = ()                      # every hit of the occurrences, in time order (M8)
+    # Wolf's verdicts (deflect, guard, Mikiri, lightning catch) that fell to no hit: (seconds into the fight, animation,
+    # class); a sign of a hit the occurrences missed
+    unmatched_responses: tuple[tuple[float, int, str], ...] = ()
 
 
 def is_won(frames, ov):
@@ -482,6 +512,7 @@ def is_won(frames, ov):
 
 def analyze(path, boss="genichiro-ashina"):
     """The fights of a boss (its product slug, bosses.BOSSES, or a Boss) in a log, in order."""
+    from . import responses             # it builds on this module
     boss = bosses.get(boss) if isinstance(boss, str) else boss
     frames = read_frames(path, boss)
     out = []
@@ -494,14 +525,26 @@ def analyze(path, boss="genichiro-ashina"):
         events = wolf_events(frames, ov, f["start"], f["end"])
         rows = fa.merge(events, boss)
         occs, cut = move_occurrences(ov, rows)
+        found, links, stray = responses.read_hits(frames, ov, f["start"], f["end"], occs, events, rows)
         by_key = {e["key"]: e for e in events}
         failures = []
-        for r in rows:
+        for i, r in enumerate(rows):
             sure = fa.is_sure(r)
             failures.append(Failure(
                 time_s=round(float(r["time_s"]) - t0, 3), type=r["type"], phase=int(r["phase"]), sure=sure,
                 move=r["move"] if sure else None, candidates=tuple((m, 1.0) for m in r["move"].split()),
-                events=tuple((by_key[k]["type"], round(by_key[k]["t"] - t0, 3)) for k in r["events"].split())))
+                events=tuple((by_key[k]["type"], round(by_key[k]["t"] - t0, 3)) for k in r["events"].split()),
+                hits=tuple(links[i][0]), unmatched=tuple((ty, round(t - t0, 3), why) for ty, t, why in links[i][1])))
+        hits = tuple(Hit(
+            time_s=round(h["t0"] - t0, 3), end_s=round(h["t1"] - t0, 3), phase=h["phase"], occurrence=h["occ"],
+            animation=h["anim"], kind=h["kind"], number=h["number"], response=h["response"], tool=h["tool"],
+            outcomes=h["outcomes"],
+            contact_s=round(h["contact_s"] - t0, 3) if h["contact_s"] is not None else None,
+            wolf=tuple(sorted({(c["anim"], round(c["t"] - h["t0"], 3)) for c in h["contacts"] if c.get("anim")}
+                              | ({(h["state"][0], round(h["state"][1] - h["t0"], 3))} if h["state"] else set()),
+                              key=lambda x: (x[1], x[0]))),
+            events=tuple((e["type"], round(e["t"] - t0, 3)) for e in sorted(h["events"], key=lambda e: e["t"])),
+            failure=h.get("failure")) for h in found)
         occurrences = tuple(Occurrence(
             start_s=round(o["start"] - t0, 3), end_s=round(o["end"] - t0, 3), first_damage_s=round(o["first"] - t0, 3),
             phase=o["phase"], moves=tuple(o["moves"]), animations=tuple(o["anims"]), hit=bool(o["failures"]))
@@ -514,5 +557,6 @@ def analyze(path, boss="genichiro-ashina"):
             chain_mismatches=sum(r["verdict"] == "对不上" for r in ov.chain_rows), reversals=len(ov.reversals),
             hp_drops=tuple(sorted([(round(e["t"] - t0, 3), e["hp_before"], e["hp_after"])
                                    for e in events if e["type"] == "damage"]
-                                  + [(round(t - t0, 3), a, b) for t, a, b in ov.reversals]))))
+                                  + [(round(t - t0, 3), a, b) for t, a, b in ov.reversals])),
+            hits=hits, unmatched_responses=tuple((round(t - t0, 3), a, k) for t, a, k in stray)))
     return out
