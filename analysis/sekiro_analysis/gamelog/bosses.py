@@ -39,6 +39,9 @@ class Boss:
     parry: frozenset = frozenset()              # the boss's own deflect animations (a clash before a Kengeki option)
     reactions: frozenset = frozenset()          # reactions whose attack before and after the chain check reports
     chain_phases: dict = field(default_factory=dict)    # a condition in the chains -> the phases where it holds
+    # a phase that starts before the boss changes AI: phase -> (the earlier phase, the animations its AI can still play),
+    # looked up in the earlier phase's chains until the boss's first animation from another set (an ID of 100,000,000 + n)
+    carryover: dict = field(default_factory=dict)
     old_hpmax: dict = field(default_factory=dict)       # the feasibility test's older log: maximum HP -> character
     # moves that stay a failure of their own right after a posture break, instead of joining it (attribution.merge)
     own_after_break: frozenset = frozenset()
@@ -143,6 +146,11 @@ ISSHIN = Boss(
     parry=frozenset({"3100", "3101", "3102", "3103", "100003100", "100003101", "100003102", "100003103"}),
     # 540010 runs phases 2-3: two deathblows left in phase 2, one in phase 3
     chain_phases={"2 ≤ 剩余忍杀数": {"2"}},
+    # phase 2 starts with the phase-1 AI still running (engine/sword_saint_isshin_ai.md, section 1): with 剩余忍杀数 ≤ 2 it
+    # only chooses 3015 (I-14), which brings the spear, and an event switches to 540010 and the a100 set about 5 s later.
+    # Until then an attack of Wolf's still draws his a000 deflect 3100, which only phase 1's chains have (owner,
+    # 2026-12-13: as long as Wolf keeps attacking; the server's fight 13 has two before 3015, and 9.0 s to the first a100)
+    carryover={"2": ("1", frozenset({"3100"}))},
     # castle Genichiro's rule for a lightning Wolf catches and sends back: the HP it costs is no failure (owner, 2026-12-08)
     reversal="c5400",
 )

@@ -30,6 +30,9 @@ and gives each, with the previous one, a verdict:
                     logs 38 of 39 revivals were followed by it 0.01-0.05 s later (owner, 2026-12-13: Isshin's had no
                     explanation, the others' were taken for an Act or a Parry option)
     对不上          none of the above
+A phase in Boss.carryover starts while the boss still runs the previous phase's AI: until his first animation from
+another set, the animations listed there are looked up in the previous phase's chains (Isshin's a000 deflect 3100 at the
+start of phase 2, before 3015 brings the spear and the a100 set; owner, 2026-12-13).
 For a new option, the previous chain is "打完了" when the previous animation can end some chain, "被打断" when a
 reaction (hit_reaction class) played in between or the new option is a Parry, ShootReaction or Damaged one, and
 otherwise "中途停下" (an AI condition such as distance may have stopped it).
@@ -256,22 +259,28 @@ def transitions(name, occ, seen_steps=None, reactions=None, confirmed=None, boss
             before = [x for x in atk if x["sf"] < o["sf"]][-1:]
             after = [x for x in atk if x["sf"] > o["sf"]][:1]
             reactions.append((name, mmss(o["st"]), o["phase"], o["id"], before, after))
+    switch = {}                          # (character, phase) -> the frame of its first animation from another set
+    for o in occ:
+        if int(o["id"]) >= 1_000_000:
+            switch.setdefault((o["ch"], o["phase"]), o["sf"])
     prev = None
     for o in occ:
         ch, ph, b = o["ch"], o["phase"], o["id"]
         if b not in c.members.get(ch, ()):
             continue
+        carry = boss.carryover.get(ph)          # the phase whose chains it is looked up in
+        o["look"] = carry[0] if carry and b in carry[1] and o["sf"] < switch.get((ch, ph), float("inf")) else ph
         if prev is None or prev["phase"] != ph:
             rows.append({"recording": name, "time": mmss(o["st"]), "phase": ph, "character": ch, "prev": "",
                          "anim": b, "gap_s": "", "between": "", "verdict": "阶段开始", "chain": "",
                          "detail": f"第一次读到时已经播到 {o['t_first']} 秒" if float(o["t_first"]) > 0.3 else "",
-                         "entries": " ".join(sorted({e for e, _ in c.start.get((ch, ph, b), ())}))})
+                         "entries": " ".join(sorted({e for e, _ in c.start.get((ch, o["look"], b), ())}))})
             prev = o
             continue
         a = prev["id"]
         between = [x["id"] for x in occ if prev["sf"] < x["sf"] < o["sf"] and x["id"] not in c.members[ch]]
         reaction = [x for x in between if c.klass.get((ch, x)) == "hit_reaction"]
-        starts = c.start.get((ch, ph, b), set())
+        starts = c.start.get((ch, o["look"], b), set())
         kinds = {k for _, k in starts}
         verdict, detail, entries, chain = "", "", set(), ""
         if c.step.get((ch, ph, a, b)):
@@ -304,8 +313,10 @@ def transitions(name, occ, seen_steps=None, reactions=None, confirmed=None, boss
             else:
                 verdict, detail = "对不上", "不是任何链的起手,也不是上一个动画的后续"
             entries = {e for e, k in starts}
+            if verdict != "对不上" and o["look"] != ph:
+                detail = "; ".join(x for x in (f"换动画套之前,仍是第 {o['look']} 阶段的 AI", detail) if x)
             if verdict != "对不上":
-                if c.end.get((ch, ph, a)):
+                if c.end.get((ch, prev["look"], a)):
                     chain = "打完了"
                 elif reaction or kinds & {"Parry", "ShootReaction", "Damaged"} and verdict in ("弹刀", "被打中后"):
                     chain = "被打断"

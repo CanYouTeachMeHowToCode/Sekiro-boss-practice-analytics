@@ -168,6 +168,25 @@ def test_a_back_step_right_after_wolf_gets_up_is_explained():
     assert rows([12.5])[-1]["verdict"] == "对不上"          # 0.53 s: SpEffect 110015 is gone
 
 
+def test_isshins_a000_deflects_at_the_start_of_phase_2_are_the_phase_1_ais():
+    """Phase 2 starts with the phase-1 AI: until 3015 brings the spear and his first a100 animation, an attack of
+    Wolf's still draws the a000 deflect 3100 (owner, 2026-12-13; the server's fight 13 had two before 3015)."""
+    from sekiro_analysis.gamelog import bosses, chains
+
+    def rows(*plays):
+        occ = [{"anim": a, "phase": "2", "character": "c5400_0000", "start_frame": str(sf), "end_frame": str(sf + 10),
+                "start_time": f"{sf / 60:.3f}", "end_time": f"{(sf + 10) / 60:.3f}", "t_first": "0.00"}
+               for a, sf in plays]
+        return [(r["anim"], r["verdict"]) for r in chains.transitions("t", occ, boss=bosses.ISSHIN)]
+
+    # fight 13's opening: 3100, 8511, 3100, 8511, 41500, 3015 ... his first a100 animation
+    opening = [("a000_003100", 0), ("a000_008511", 11), ("a000_003100", 55), ("a000_008511", 66),
+               ("a000_041500", 70), ("a000_003015", 127), ("a100_009502", 500)]
+    assert rows(*opening) == [("3100", "阶段开始"), ("3100", "弹刀"), ("3015", "拼刀后选招")]
+    # after the switch an a000 3100 is no longer the phase-1 AI's
+    assert rows(*opening, ("a000_003100", 560))[-1] == ("3100", "对不上")
+
+
 def test_isshins_second_animation_set_keeps_its_own_ids_in_the_chain_check():
     from sekiro_analysis.gamelog import bosses, chains
 
