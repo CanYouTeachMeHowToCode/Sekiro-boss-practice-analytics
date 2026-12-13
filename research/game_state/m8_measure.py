@@ -182,7 +182,7 @@ def prepare(config_path, out):
 
 def compatible(mark, u):
     """Whether a mark (its video time and type) can be unit u, and how far it is from it (0 inside its window)."""
-    t, kind = mark["video_t"], mark["type"]
+    t, kind = mark["video_t"], mark["type"] or "unsure"
     costs = []
     if kind in ("melee", "both", "unsure"):
         for a, b in u["melee"]:
@@ -262,7 +262,7 @@ def score_once(out, segments, units, key, seg_rows, sample_rows, title):
         edge_n = sum(1 for i, mk in enumerate(marks) if i not in pm and edge(mk["video_t"])) + \
             sum(1 for j, u in enumerate(us) if j not in pu and edge(u["video_t0"]))
         good = [(i, j) for i, j in pairs if not marks[i]["uncertain"]]
-        judged = [(i, j) for i, j in good if marks[i]["response"] != "unsure"]
+        judged = [(i, j) for i, j in good if marks[i]["response"] not in ("unsure", "")]
         right = sum(1 for i, j in judged if marks[i]["response"] == us[j]["response"])
         for i, j in judged:
             confusion[(marks[i]["response"], us[j]["response"])] += 1

@@ -103,7 +103,7 @@ table{border-collapse:collapse;width:100%;font-size:13px;margin:6px 0}td,th{bord
 <div id="now">录像 <span id="tv">0:00.00</span>　<span id="rel"></span>　<span id="warn"></span></div>
 <div class="bar">速度 <button data-r="0.1">0.1×</button><button data-r="0.25">0.25×</button><button data-r="0.5">0.5×</button><button data-r="1" class="on">1×</button>
  　<button id="b1s">−1 秒</button><button id="bf">−1 帧</button><button id="pp">播放/暂停</button><button id="ff">+1 帧</button><button id="f1s">+1 秒</button></div>
-<div class="muted">键盘：空格 播放/暂停，← → 逐帧，Shift+← → 一秒，A 在当前时刻加一下（连续段）。录像里的时间。</div>
+<div class="muted">键盘：J 点按记一下，退格 撤销刚记的，空格 播放/暂停，← → 逐帧，Shift+← → 一秒，A 在当前时刻手动加一下。录像里的时间。</div>
 </div><div id="right">
 <div class="bar tabs"><button id="t1" class="on">① 连续段（先做）</button><button id="t2">② 样本（后做）</button></div>
 <div id="segs"></div><div id="samples" style="display:none"></div></div></div>
@@ -121,20 +121,20 @@ function checks(name,L,vals){return '<div class="opts">'+L.map(([c,z])=>`<label>
 function picked(sel){return [...document.querySelectorAll(sel)].filter(x=>x.checked).map(x=>x.value)}
 async function post(url,body){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json();if(!j.ok)alert(j.error);return j}
 function renderSegs(){
-  document.getElementById('segs').innerHTML = '<p class="muted">每一段把 Boss 的每一下都标出来：它挥到（或飞到、该够到）你的那一刻，用逐帧找准后按"在当前时刻加一下"。拿不准有没有这一下的，勾"不确定有没有"。这一页不显示程序的任何结果。</p>' +
+  document.getElementById('segs').innerHTML = '<p class="muted"><b>两遍</b>：① 点"点按"，录像从段开头 0.25 倍慢放，Boss 的攻击每碰到（或该碰到）你一次就按一下 <b>J</b>，时刻自动记下，不用停、不用逐帧（差个零点几秒没关系，按先后顺序配对）；按错了按<b>退格键</b>撤销最后一个。② 播完后逐个点"标"，它会从前 1.5 秒慢放重播，选应对和结果（类型默认是刀，飞行物才要改）。拿不准有没有这一下的，勾"不确定有没有"。这一页不显示程序的任何结果。</p>' +
   SEG.map(s=>{const ms=MARKS.filter(m=>m.segment==s.id).sort((a,b)=>a.video_t-b.video_t);
    return `<div class="card ${seg&&seg.id==s.id?'sel':''}" id="seg${s.id}"><h3>段 ${s.id}：${s.boss_zh}第 ${s.fight} 场，录像 ${fmt(s.video_start)}–${fmt(s.video_end)}</h3>
-   <div class="bar"><button data-go="${s.id}">跳到段开头</button><button data-add="${s.id}">在当前时刻加一下</button>
-   <button data-done="${s.id}" class="${DONE.has(s.id)?'on':''}">${DONE.has(s.id)?'这一段标完了 ✓':'这一段标完了'}</button> <span class="muted">已标 ${ms.length} 下</span></div>
+   <div class="bar"><button data-tap="${s.id}">▶ 点按（从段开头 0.25×）</button><button data-go="${s.id}">跳到段开头</button><button data-add="${s.id}">在当前时刻加一下</button>
+   <button data-done="${s.id}" class="${DONE.has(s.id)?'on':''}">${DONE.has(s.id)?'这一段标完了 ✓':'这一段标完了'}</button> <span class="muted">已记 ${ms.length} 下，待标 ${ms.filter(m=>!m.response).length} 下</span><span id="flash" style="color:#f0c75e;font-weight:bold"></span></div>
    ${editing&&editing.segment==s.id?formHTML():''}
    <table><tr><th>录像</th><th>类型</th><th>应对</th><th>结果</th><th>不确定</th><th>备注</th><th></th></tr>
-   ${ms.map(m=>`<tr><td><a href="#" data-jump="${m.video_t}">${fmt(+m.video_t)}</a></td><td>${zh(TYPES,m.type)}</td><td>${zh(RESP,m.response)}</td><td>${(m.outcomes||'').split(' ').filter(x=>x).map(x=>zh(OUTS,x)).join('、')}</td><td>${m.uncertain=='1'?'是':''}</td><td>${m.note||''}</td>
-   <td><button data-edit="${s.id}:${m.mark}">改</button><button data-del="${s.id}:${m.mark}">删</button></td></tr>`).join('')}</table></div>`}).join('');
+   ${ms.map(m=>`<tr><td><a href="#" data-jump="${m.video_t}">${fmt(+m.video_t)}</a></td><td>${zh(TYPES,m.type)}</td><td>${m.response?zh(RESP,m.response):'<span style="color:#ff8a7a">待标</span>'}</td><td>${(m.outcomes||'').split(' ').filter(x=>x).map(x=>zh(OUTS,x)).join('、')}</td><td>${m.uncertain=='1'?'是':''}</td><td>${m.note||''}</td>
+   <td><button data-edit="${s.id}:${m.mark}">${m.response?'改':'标'}</button><button data-del="${s.id}:${m.mark}">删</button></td></tr>`).join('')}</table></div>`}).join('');
 }
 function formHTML(){const e=editing;return `<div id="form"><b>${e.mark?'改第 '+e.mark+' 下':'新的一下'}</b>　时刻 <span id="ft">${fmt(e.video_t)}</span> <button id="fnow">改成当前时刻</button>
  <div>类型 ${radios('ftype',TYPES,e.type)}</div><div>应对 ${radios('fresp',RESP,e.response)}</div><div>结果（可多选）${checks('fout',OUTS,(e.outcomes||'').split(' '))}</div>
  <label><input type="checkbox" id="func" ${e.uncertain=='1'?'checked':''}> 不确定有没有这一下</label> <input type="text" id="fnote" placeholder="备注" value="${(e.note||'').replace(/"/g,'&quot;')}">
- <div class="bar"><button id="fsave">保存</button><button id="fcancel">取消</button></div></div>`}
+ <div class="bar"><button id="freplay">▶ 重播（前 1.5 秒，0.25×）</button><button id="fsave">保存</button><button id="fnext">保存并标下一下</button><button id="fcancel">取消</button></div></div>`}
 function renderSamples(){
   const el=document.getElementById('samples');
   if(SEG.some(s=>!DONE.has(s.id))){el.innerHTML='<p class="muted">先把所有连续段标完（每段点"这一段标完了"），再做样本。</p>';return}
@@ -147,23 +147,37 @@ function renderSamples(){
 }
 function rate(r){v.playbackRate=r;document.querySelectorAll('[data-r]').forEach(b=>b.classList.toggle('on',+b.dataset.r===r))}
 function selSeg(id){seg=SEG.find(s=>s.id==id);sam=null;useRec(seg.recording)}
+let tapping=null, tapStack=[];
+async function tap(){if(!seg)return;const t=v.currentTime;const j=await post('/api/mark',{segment:seg.id,mark:null,video_t:t,type:'melee',response:'',outcomes:[],uncertain:false,note:''});
+ MARKS.push({segment:String(seg.id),mark:String(j.mark),video_t:t,type:'melee',response:'',outcomes:'',uncertain:'0',note:''});tapStack.push([seg.id,j.mark]);renderSegs();
+ const f=document.getElementById('flash');if(f){f.textContent='　● 记下 '+fmt(t)}}
+async function untap(){const last=tapStack.pop();if(!last)return;await post('/api/mark',{segment:last[0],mark:last[1],delete:true});MARKS=MARKS.filter(x=>!(x.segment==String(last[0])&&x.mark==String(last[1])));renderSegs()}
+function openMark(s,m){selSeg(+s);editing=Object.assign({},MARKS.find(x=>x.segment==String(s)&&x.mark==String(m)));editing.video_t=+editing.video_t;renderSegs();replay()}
+function replay(){if(!editing)return;v.currentTime=Math.max(0,editing.video_t-1.5);rate(0.25);v.play();stopAt=editing.video_t+0.6}
+let stopAt=null;
+async function saveForm(){const e=editing;const type=picked('[name=ftype]')[0],resp=picked('[name=fresp]')[0],outs=picked('[name=fout]');
+   if(!type||!resp||!outs.length){alert('类型、应对、结果都要选（看不清也算一个选项）');return false}
+   const body={segment:e.segment,mark:e.mark,video_t:e.video_t,type,response:resp,outcomes:outs,uncertain:document.getElementById('func').checked,note:document.getElementById('fnote').value};
+   const j=await post('/api/mark',body);const row={segment:String(e.segment),mark:String(j.mark),video_t:e.video_t,type,response:resp,outcomes:outs.join(' '),uncertain:body.uncertain?'1':'0',note:body.note};
+   MARKS=MARKS.filter(x=>!(x.segment==row.segment&&x.mark==row.mark));MARKS.push(row);editing=null;renderSegs();return true}
 function addMark(id){selSeg(id);v.pause();editing={segment:id,mark:null,video_t:v.currentTime,type:'melee',response:'',outcomes:'',uncertain:'0',note:''};renderSegs();document.getElementById('form').scrollIntoView({block:'nearest'})}
 document.addEventListener('click',async ev=>{const b=ev.target.closest('button,a');if(!b)return;const d=b.dataset;
  if(b.id=='t1'||b.id=='t2'){document.getElementById('segs').style.display=b.id=='t1'?'':'none';document.getElementById('samples').style.display=b.id=='t2'?'':'none';document.getElementById('t1').classList.toggle('on',b.id=='t1');document.getElementById('t2').classList.toggle('on',b.id=='t2');if(b.id=='t2')renderSamples();return}
  if(d.r)rate(+d.r);
  if(d.go){selSeg(+d.go);v.currentTime=seg.video_start;renderSegs()}
+ if(d.tap){selSeg(+d.tap);editing=null;tapping=seg.id;tapStack=[];v.currentTime=seg.video_start;rate(0.25);stopAt=seg.video_end+0.5;v.play();renderSegs()}
  if(d.add)addMark(+d.add);
- if(d.done){const id=+d.done,on=!DONE.has(id);await post('/api/done',{segment:id,done:on});on?DONE.add(id):DONE.delete(id);renderSegs()}
+ if(d.done){const id=+d.done,on=!DONE.has(id);const todo=MARKS.filter(m=>m.segment==String(id)&&!m.response).length;
+   if(on&&todo&&!confirm('还有 '+todo+' 下没标应对，确定这一段标完了？'))return;
+   await post('/api/done',{segment:id,done:on});on?DONE.add(id):DONE.delete(id);renderSegs()}
  if(d.jump){ev.preventDefault();v.pause();v.currentTime=+d.jump-0.5}
- if(d.edit){const [s,m]=d.edit.split(':');selSeg(+s);editing=Object.assign({},MARKS.find(x=>x.segment==s&&x.mark==m));editing.video_t=+editing.video_t;renderSegs()}
+ if(d.edit){const [s,m]=d.edit.split(':');openMark(s,m)}
+ if(b.id=='freplay')replay();
+ if(b.id=='fnext'){const segId=editing.segment;if(await saveForm()){const next=MARKS.filter(x=>x.segment==String(segId)&&!x.response).sort((a,b)=>a.video_t-b.video_t)[0];if(next)openMark(segId,next.mark)}}
  if(d.del){const [s,m]=d.del.split(':');if(confirm('删掉这一下？')){await post('/api/mark',{segment:+s,mark:+m,delete:true});MARKS=MARKS.filter(x=>!(x.segment==s&&x.mark==m));renderSegs()}}
  if(b.id=='fnow'){editing.video_t=v.currentTime;document.getElementById('ft').textContent=fmt(editing.video_t)}
  if(b.id=='fcancel'){editing=null;renderSegs()}
- if(b.id=='fsave'){const e=editing;const type=picked('[name=ftype]')[0],resp=picked('[name=fresp]')[0],outs=picked('[name=fout]');
-   if(!type||!resp||!outs.length){alert('类型、应对、结果都要选（看不清也算一个选项）');return}
-   const body={segment:e.segment,mark:e.mark,video_t:e.video_t,type,response:resp,outcomes:outs,uncertain:document.getElementById('func').checked,note:document.getElementById('fnote').value};
-   const j=await post('/api/mark',body);const row={segment:String(e.segment),mark:String(j.mark),video_t:e.video_t,type,response:resp,outcomes:outs.join(' '),uncertain:body.uncertain?'1':'0',note:body.note};
-   MARKS=MARKS.filter(x=>!(x.segment==row.segment&&x.mark==row.mark));MARKS.push(row);editing=null;renderSegs()}
+ if(b.id=='fsave')await saveForm();
  if(d.play||d.slow){sam=SAM.find(s=>s.id==(d.play||d.slow));seg=null;useRec(sam.recording);v.currentTime=Math.max(0,sam.video_t0-2);rate(d.slow?0.25:1);v.play();document.querySelectorAll('#samples .card').forEach(c=>c.classList.toggle('sel',c.id=='sam'+sam.id))}
  if(d.save){const id=d.save,resp=picked(`[name=r${id}]`)[0],outs=picked(`[name=o${id}]`);if(!resp||!outs.length){alert('应对和结果都要选（看不清也算一个选项）');return}
    const note=document.getElementById('n'+id).value;await post('/api/sample',{sample:id,response:resp,outcomes:outs,note});LAB[id]={response:resp,outcomes:outs.join(' '),note,updated:new Date().toISOString()};renderSamples()}
@@ -174,8 +188,11 @@ document.addEventListener('keydown',ev=>{if(ev.target.tagName==='INPUT'&&ev.targ
  if(ev.key===' '){ev.preventDefault();v.paused?v.play():v.pause()}
  else if(ev.key==='ArrowLeft'){ev.preventDefault();v.pause();v.currentTime-=ev.shiftKey?1:1/60}
  else if(ev.key==='ArrowRight'){ev.preventDefault();v.pause();v.currentTime+=ev.shiftKey?1:1/60}
- else if((ev.key==='a'||ev.key==='A')&&seg)addMark(seg.id)});
+ else if((ev.key==='a'||ev.key==='A')&&seg)addMark(seg.id)
+ else if((ev.key==='j'||ev.key==='J')&&seg){ev.preventDefault();tap()}
+ else if(ev.key==='Backspace'&&seg&&tapStack.length){ev.preventDefault();untap()}});
 (function tick(){const t=v.currentTime;document.getElementById('tv').textContent=fmt(t);
+ if(stopAt!==null&&t>=stopAt&&!v.paused){v.pause();stopAt=null}
  if(seg){document.getElementById('rel').textContent='段 '+seg.id+' 内 '+(t-seg.video_start).toFixed(2)+' 秒';document.getElementById('warn').textContent=(t<seg.video_start||t>seg.video_end)?'不在这一段里':''}
  else if(sam){document.getElementById('rel').textContent='相对这一下的判定开始 '+(t-sam.video_t0>=0?'+':'')+(t-sam.video_t0).toFixed(2)+' 秒';document.getElementById('warn').textContent=''}
  requestAnimationFrame(tick)})();
