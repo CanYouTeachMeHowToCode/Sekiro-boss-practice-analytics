@@ -24,6 +24,11 @@ and gives each, with the previous one, a verdict:
                     84xx-87xx reaction played in between
     主动选招 / 弹刀 / 被打中后   this starts an Act, Parry / ShootReaction or Damaged option
     事件播放        an event script plays it (Owl's 3035), or the logic script on an event's command (his bird's 3030)
+    回生后后跳       a back step (5201 / 5211) that starts within REVIVAL_SPAN of Wolf getting up from a death (`revivals`,
+                    fights.REVIVALS): the common AI (common_func_NTC) steps back once while its target has SpEffect
+                    110015, which Wolf's revival animations add at 0-0.1 s for 0.25 s. Every boss does it; in the local
+                    logs 38 of 39 revivals were followed by it 0.01-0.05 s later (owner, 2026-12-13: Isshin's had no
+                    explanation, the others' were taken for an Act or a Parry option)
     对不上          none of the above
 For a new option, the previous chain is "打完了" when the previous animation can end some chain, "被打断" when a
 reaction (hit_reaction class) played in between or the new option is a Parry, ShootReaction or Damaged one, and
@@ -38,6 +43,8 @@ from pathlib import Path
 from . import bosses
 
 TABLES = Path(__file__).resolve().parent / "tables"
+REVIVAL_BACKSTEPS = {5201, 5211}        # the common AI's back steps (common_func_NTC), in any animation set
+REVIVAL_SPAN = 0.35                     # SpEffect 110015 lasts from 0-0.1 s into Wolf's revival, then 0.25 s
 FIELDS = ["recording", "time", "phase", "character", "prev", "anim", "gap_s", "between", "verdict", "chain", "detail",
           "entries"]
 
@@ -227,11 +234,12 @@ def mmss(t):
     return f"{int(t // 60)}:{t % 60:04.1f}"
 
 
-def transitions(name, occ, seen_steps=None, reactions=None, confirmed=None, boss=bosses.GENICHIRO):
+def transitions(name, occ, seen_steps=None, reactions=None, confirmed=None, boss=bosses.GENICHIRO, revivals=()):
     """The chain verdict of every animation of one recording or fight (`occ`: rows with the columns of the overlay
     readings' occurrences.csv), in order. Adds the chain steps seen to `seen_steps` and the reactions of
     Boss.reactions (Genichiro's 8604 / 8704) to `reactions`. `confirmed`: (name, m:ss) -> what the owner confirmed
-    happened, for off-screen interrupt triggers."""
+    happened, for off-screen interrupt triggers. `revivals`: when Wolf started getting up from a death, in the time of
+    the rows (a game-state log has them; the dev-menu overlay does not)."""
     c = chains_of(boss)
     seen_steps = set() if seen_steps is None else seen_steps
     reactions = [] if reactions is None else reactions
@@ -271,7 +279,12 @@ def transitions(name, occ, seen_steps=None, reactions=None, confirmed=None, boss
             seen_steps.add((ch, ph, a, b))
         else:
             rule = boss.interrupts.get((ch, b)) if "Interrupt" in kinds else None
-            if rule and (a in rule[0] or set(between) & rule[1]):
+            backstep = int(b) % 1_000_000 in REVIVAL_BACKSTEPS
+            revived = next((r for r in revivals if 0 <= o["st"] - r <= REVIVAL_SPAN), None) if backstep else None
+            if revived is not None:
+                verdict = "回生后后跳"
+                detail = f"狼回生后 {o['st'] - revived:.2f} 秒(通用 AI:目标身上有特效 110015 时后跳一次)"
+            elif rule and (a in rule[0] or set(between) & rule[1]):
                 verdict = "打断衔接"
                 detail = f"前面是 {a}" if a in rule[0] else "中间有 " + " ".join(sorted(set(between) & rule[1]))
             elif "Kengeki" in kinds and clash(a, between, boss):

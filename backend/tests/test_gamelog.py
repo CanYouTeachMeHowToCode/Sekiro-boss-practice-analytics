@@ -151,6 +151,23 @@ def test_every_approved_isshin_and_tomoe_action_has_a_move_of_the_site():
         assert {m["slug"] for m in table.moves} == {m["id"] for p in seed[boss.slug]["phases"] for m in p["moves"]}
 
 
+def test_a_back_step_right_after_wolf_gets_up_is_explained():
+    """The common AI steps back once (5201 / 5211) while its target has SpEffect 110015, which Wolf's revival adds
+    (owner, 2026-12-13). Isshin's catalog has 5201 only after a clash, so it was 对不上 on the server's fights."""
+    from sekiro_analysis.gamelog import bosses, chains
+
+    def rows(revivals):
+        occ = [{"anim": a, "phase": "1", "character": "c5400_0000", "start_frame": sf, "end_frame": ef,
+                "start_time": st, "end_time": et, "t_first": "0.00"}
+               for a, sf, ef, st, et in (("a000_003012", "0", "60", "10.000", "11.000"),
+                                         ("a000_005201", "180", "220", "13.030", "13.700"))]
+        return chains.transitions("t", occ, boss=bosses.ISSHIN, revivals=revivals)
+
+    assert rows([13.0])[-1]["verdict"] == "回生后后跳"
+    assert rows([])[-1]["verdict"] == "对不上"
+    assert rows([12.5])[-1]["verdict"] == "对不上"          # 0.53 s: SpEffect 110015 is gone
+
+
 def test_isshins_second_animation_set_keeps_its_own_ids_in_the_chain_check():
     from sekiro_analysis.gamelog import bosses, chains
 
