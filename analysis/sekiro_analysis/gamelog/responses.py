@@ -88,11 +88,13 @@ REPARTITION = {50139900, 50139910, 50139930, 50129910, 50129930}
 # 105010 in their TAE events (c0000 a050_2030xx, read 2026-12-12). Pressing again soon after plays the next one with a
 # shorter window, the game's penalty for mashing; the fourth has none. In the local logs every guard came outside the
 # window of the latest press.
-# A press in the first 0.3 s of a deflect or a guard plays AddHardDeflectGuard instead (299060, a layer over it; owner,
-# 2026-12-13): the deflect carries SpEffect 100285 (ref 228) that long, and c0000_transition.hks answers a guard press
-# under it with this layer, whose TAE opens a window of its own (105010 at 0-0.3 s) and keeps the press (100382, ref 411).
-# At 0.3 s the deflect can be left (100383, ref 412) and the script raises the guard from the press it kept, with no new
-# one: a guard-raise animation that follows the layer within REPRESS_KEPT is the same press, and opens its window too.
+# A press in a 0.3 s stretch of a deflect or a guard plays AddHardDeflectGuard instead (299060, a layer over it; owner,
+# 2026-12-13): the animation adds SpEffect 100285 (ref 228) then, at 0 s for a small or middle hit, 0.4 s for a large one,
+# 1.0 s for StandDeflectHardExLarge, never for a shot (Minimum) or a Repartition; c0000_transition.hks answers a guard
+# press under it with this layer, whose TAE opens a window of its own (105010 at 0-0.3 s) and keeps the press (100382,
+# ref 411). As the stretch ends the deflect can be left (100383, ref 412) and the script raises the guard from the press
+# it kept, with no new one: a guard-raise animation within REPRESS_KEPT of the layer is the same press, and opens its
+# window too.
 REPRESS = 299060
 REPRESS_KEPT = 0.3
 PRESSES = {50203000: 0.2, 50203002: 0.2, 50203005: 0.1, 50203006: 0.0667, 50203007: 0.0, 50203001: 0.4, 50203300: 0.2,
