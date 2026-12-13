@@ -1,64 +1,118 @@
-"""The M8 measurement (research/failure_attribution/plan_m8.md, step 3 "测量规则"): prepare the blind samples, then score
-the owner's labels against the frozen analysis.
+"""The M8 measurement (research/failure_attribution/plan_m8.md, step 3 "测量规则"): prepare the blind samples, seal the
+owner's labels, score them against the frozen analysis.
 
 Usage: python -I m8_measure.py prepare <config.json> <out dir>
+       python -I m8_measure.py seal <out dir>                   (the labelling page's button does the same)
        python -I m8_measure.py score <out dir>
 
 config.json:
-    {"seed": 20261213, "segments": 3, "random": 100, "rare": {"guard": 15, "mikiri": 15, "jump": 15, "dodge": 15,
-     "lightning": 15},
+    {"mode": "formal", "commit": "<the frozen commit>", "seed": 20261213, "segment_s": 20, "random": 100,
+     "hard_total": 50,
      "recordings": [{"name": "...", "log": "<fights_*.csv>", "video": "<mp4>", "offset": <t_unix - video time, from
-                     measure_prep.py offset>, "bosses": ["genichiro-ashina"]}]}
+                     measure_prep.py offset>, "fights": {"genichiro-ashina": [1, 2]}}]}
+    fights: the boss's fights in the log that are measured, by their number in it (measure_prep.py checks).
+    mode "formal" is held to the plan (PLAN) and to a clean checkout of `commit`; "rehearsal" may be smaller (a "segments"
+    count too), says so in the report and never gives a verdict.
 
-prepare writes into <out dir>:
-    manifest.json   the versions (the repository's commit, the plan's last commit), the seed and the config
+prepare writes a new <out dir> (never into an existing one):
+    manifest.json   the versions, the mode, the config, the numbers drawn and the SHA-256 of the files below and the logs
     units.json      every measurement unit with the program's answer (never served to the labelling page)
-    key.json        which unit and which group (random / rare) each sample is (never served)
+    key.json        which unit and which group (random / hard) each sample is (never served)
+    settlement.json how the game settled the units, and traces with no hit behind them (m8_settlement.py; never served)
     segments.json   the continuous segments: recording, fight, video start and end (served)
-    samples.json    the sample cards, random and rare mixed and shuffled: recording, video time, boss, fight, move and
-                    which hit, without the group or any answer (served)
+    samples.json    the sample cards, random and hard mixed and shuffled, without the group or any answer (served once
+                    every segment is marked done)
 m8_label.py serves the page; the owner's labels go to segments_truth.csv and samples_truth.csv in <out dir>.
 
-score writes report.md: on its first run it keeps the labels as *_blind.csv (the blind labels, never changed); later runs
-score both the blind labels and the current (rechecked) ones.
+seal checks that every segment is done and every mark and sample filled in ("can't tell" is an answer, blank is not), then
+keeps both tables and the hashes as one batch in <out dir>/sealed/, once. Nothing is scored, and nothing of the program's is
+shown, before that. score reads the sealed labels, writes report.md and the differences for the owner to recheck
+(recheck.json, shown by the page); the labels changed in the recheck are scored apart.
 
 A measurement unit is one hit of the program (Fight.hits), or several of one occurrence and animation whose windows open
 within UNIT_S of each other (a blade and the shockwave it throws two frames later), which the video cannot tell apart.
 """
 import csv
+import hashlib
 import json
 import math
+import os
 import random
+import shutil
 import subprocess
 import sys
 from collections import Counter
+from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path.insert(0, str(REPO / "analysis"))
+sys.path.insert(0, str(HERE))
 from sekiro_analysis.gamelog import attribution as fa, bosses, fights  # noqa: E402
 
+# what the plan fixes for the formal measurement (owner, 2026-12-13)
+PLAN = {"seed": 20261213, "segment_s": 20, "random": 100, "hard_total": 50}
+PLAN_FIGHTS = {"genichiro-ashina": 2, "isshin-sword-saint": 1}
 UNIT_S = 0.1                    # hits of one occurrence and animation opening this close are one unit
-SEGMENT_S = 60.0
 MELEE_SLACK = 0.25              # a mark matches a melee unit from this long before its window to this long after it
 SHOT_BEFORE, SHOT_AFTER = 0.1, fa.BULLET_FLIGHT     # ... a projectile unit from before its shot to after it
 EDGE_S = 0.25                   # unmatched marks and units this close to a segment's edge are left out
-JUDGEABLE_MIN = 90              # of the random 100: fewer judgeable ones and the result is "evidence insufficient"
+JUDGEABLE_MIN = 90              # fewer judgeable ones of the random 100 and the result is "evidence insufficient"
 BAR = 0.90
+PAUSE_S = 120                   # a longer gap between two saves is a break, not labelling time
 REAL = ("damage", "posture_break", "death", "both_recoil")
 RESPONSES = ["deflect", "guard", "mikiri", "lightning", "dodge", "jump", "prosthetic", "attack", "guard_up", "none",
              "unclear"]
+HARD = [r for r in RESPONSES if r not in ("deflect", "guard", "mikiri", "lightning")]   # no verdict of the game behind it
 ZH = {"deflect": "弹开", "guard": "格挡", "mikiri": "识破", "lightning": "雷反", "dodge": "垫步", "jump": "跳",
       "prosthetic": "义手忍具", "attack": "进攻", "guard_up": "举刀", "none": "没观察到应对", "unclear": "看不出来",
-      "damage": "掉血", "posture_break": "被打崩", "death": "死亡", "both_recoil": "双方震开", "contact": "碰到没掉血",
-      "no_contact": "没接触"}
+      "unsure": "看不清", "damage": "掉血", "posture_break": "被打崩", "death": "死亡", "both_recoil": "双方震开",
+      "contact": "碰到没掉血", "no_contact": "没接触"}
 BOSS_ZH = {"genichiro-ashina": "天守阁弦一郎", "isshin-sword-saint": "一心", "genichiro-way-of-tomoe": "巴流弦一郎",
            "owl-father": "义父"}
+SETTLED_ZH = {"deflect": "按弹开", "guard": "按格挡", "none": "没有痕迹", "conflict": "痕迹互相矛盾"}
+# the labels
+TYPES = ("melee", "shot", "both", "unsure")
+LABEL_RESPONSES = (*(r for r in RESPONSES if r != "unclear"), "unsure")
+LABEL_OUTCOMES = (*REAL, "contact", "no_contact", "unsure")
+ALONE = ("contact", "no_contact", "unsure")         # an outcome that excludes the others
+SEG_FIELDS = ["segment", "mark", "video_t", "type", "response", "outcomes", "uncertain", "note", "updated"]
+SAMPLE_FIELDS = ["sample", "response", "outcomes", "note", "updated"]
+TABLES = {"segments_truth": SEG_FIELDS, "samples_truth": SAMPLE_FIELDS}
 
 
 def git(*args):
     return subprocess.run(["git", *args], cwd=REPO, capture_output=True, text=True).stdout.strip()
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def load(out, name):
+    return json.loads((Path(out) / f"{name}.json").read_text(encoding="utf-8"))
+
+
+def save(path, data):
+    """Written beside it and moved in place, so a file is never left half written."""
+    tmp = Path(f"{path}.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def read_csv(path):
+    if not path.exists():
+        return []
+    with open(path, encoding="utf-8", newline="") as fh:
+        return list(csv.DictReader(fh))
+
+
+# -------------------------------------------------------------------------------------------------------- prepare
 
 
 def shift_of(rec):
@@ -89,38 +143,60 @@ def unit_answer(members):
     return response, sorted(outs) if outs else ["no_contact"]
 
 
+def group_hits(hits):
+    """The hits of a fight as measurement units: [[(index, hit), ...]], in time order."""
+    groups = []
+    for i, h in sorted(enumerate(hits), key=lambda x: x[1].time_s):
+        g = groups[-1] if groups else None
+        if g and g[0][1].occurrence == h.occurrence and g[0][1].animation == h.animation and \
+                h.time_s - g[0][1].time_s <= UNIT_S:
+            g.append((i, h))
+        else:
+            groups.append([(i, h)])
+    return groups
+
+
 def build_units(config):
-    units, fight_list = [], []
+    """(units, fights, settlement) of the config's recordings."""
+    import m8_settlement as st
+    units, fight_list, settled, back = [], [], {}, []
     for rec in config["recordings"]:
         shift = shift_of(rec)
-        for slug in rec["bosses"]:
+        for slug, wanted in rec["fights"].items():
             boss = bosses.get(slug)
             zh = {m["slug"]: m["zh"] for m in fa.tables(boss).moves}
-            for fi, f in enumerate(fights.analyze(rec["log"], boss), 1):
-                fight_list.append({"recording": rec["name"], "boss": slug, "fight": fi,
-                                   "video_start": f.start_s + shift, "video_end": f.start_s + f.duration_s + shift})
-                groups = []
-                for h in sorted(f.hits, key=lambda h: h.time_s):
-                    g = groups[-1] if groups else None
-                    if g and g[0].occurrence == h.occurrence and g[0].animation == h.animation and \
-                            h.time_s - g[0].time_s <= UNIT_S:
-                        g.append(h)
-                    else:
-                        groups.append([h])
-                for g in groups:
+            result, log, scale = st.settle(rec["log"], boss)
+            if bad := [n for n in wanted if not 1 <= n <= len(result)]:
+                raise SystemExit(f"{rec['name']}: {slug} has {len(result)} fights, no number {bad}")
+            for fi in wanted:
+                f, got = result[fi - 1]
+                at = f.start_s + shift                                    # the fight's start in the video
+                fight_list.append({"recording": rec["name"], "boss": slug, "fight": fi, "video_start": at,
+                                   "video_end": at + f.duration_s, "posture_scale": scale})
+                back += [{"recording": rec["name"], "boss": slug, "fight": fi, "video_t": t + at, "what": what}
+                         for t, what in st.reverse(log, f)]
+                volley = Counter((h.occurrence, h.animation) for h in f.hits if h.kind == "bullet")
+                for members in group_hits(f.hits):
+                    g = [h for _, h in members]
                     o = f.occurrences[g[0].occurrence]
                     response, outcomes = unit_answer(g)
+                    uid = len(units)
                     units.append({
-                        "id": len(units), "recording": rec["name"], "boss": slug, "fight": fi,
+                        "id": uid, "recording": rec["name"], "boss": slug, "fight": fi,
                         "occurrence": g[0].occurrence, "animation": g[0].animation,
                         "numbers": [h.number for h in g], "kinds": [h.kind for h in g],
-                        "video_t0": min(h.time_s for h in g) + f.start_s + shift,
-                        "video_t1": max(h.end_s for h in g) + f.start_s + shift,
-                        "melee": [[h.time_s + f.start_s + shift, h.end_s + f.start_s + shift] for h in g if h.kind != "bullet"],
-                        "shots": [h.time_s + f.start_s + shift for h in g if h.kind == "bullet"],
+                        "volley": volley[(g[0].occurrence, g[0].animation)] if any(h.kind == "bullet" for h in g) else 0,
+                        "video_t0": min(h.time_s for h in g) + at, "video_t1": max(h.end_s for h in g) + at,
+                        "melee": [[h.time_s + at, h.end_s + at] for h in g if h.kind != "bullet"],
+                        "shots": [h.time_s + at for h in g if h.kind == "bullet"],
                         "move": "、".join(zh.get(m, m) for m in o.moves), "response": response, "outcomes": outcomes,
                         "flags": sorted({x for h in g for x in h.flags})})
-    return units, fight_list
+                    mine = [{"number": h.number, "kind": h.kind, "response": h.response, "flags": list(h.flags),
+                             "video_t": h.contact_s + at, "settled": got[i][0], "traces": got[i][1],
+                             "agrees": st.agrees(h, got[i][0])} for i, h in members if i in got]
+                    if mine:
+                        settled[str(uid)] = mine
+    return units, fight_list, {"units": settled, "reverse": back}
 
 
 def describe(u):
@@ -128,53 +204,198 @@ def describe(u):
     parts = "、".join(str(n) for n in u["numbers"])
     kinds = "+".join(dict.fromkeys(kind[k] for k in u["kinds"]))
     anim = f"a100_{u['animation'] % 100_000_000:06d}" if u["animation"] >= 100_000_000 else str(u["animation"])
-    return f"{anim} 第 {parts} 下（{kinds}）"
+    more = f"，这次出招一共射 {u['volley']} 下" if u.get("volley", 0) > 1 else ""
+    return f"{anim} 第 {parts} 下（{kinds}{more}）"
+
+
+def check_config(config):
+    """Refuse a formal measurement that is not the plan's, before anything is analysed."""
+    if config.get("mode") not in ("formal", "rehearsal"):
+        raise SystemExit('config: "mode" must be "formal" or "rehearsal"')
+    names = [r["name"] for r in config["recordings"]]
+    if len(set(names)) != len(names):
+        raise SystemExit("config: two recordings have the same name")
+    if gone := [p for r in config["recordings"] for p in (r["log"], r["video"]) if not Path(p).exists()]:
+        raise SystemExit(f"config: not there: {', '.join(gone)}")
+    if config["mode"] == "rehearsal":
+        return
+    wrong = [f"{k} = {config.get(k)}, the plan says {v}" for k, v in PLAN.items() if config.get(k) != v]
+    count = Counter()
+    for r in config["recordings"]:
+        for slug, ns in r["fights"].items():
+            count[slug] += len(set(ns))
+    if dict(count) != PLAN_FIGHTS:
+        wrong.append(f"fights {dict(count)}, the plan says {PLAN_FIGHTS}")
+    if "segments" in config:
+        wrong.append('every fight gets one segment; remove "segments"')
+    if git("rev-parse", "HEAD") != config.get("commit"):
+        wrong.append(f"the checkout is at {git('rev-parse', 'HEAD')[:10]}, the frozen commit is {config.get('commit')}")
+    if git("status", "--porcelain"):
+        wrong.append("the checkout has changes that are not committed")
+    if wrong:
+        raise SystemExit("not the formal measurement of the plan:\n  " + "\n  ".join(wrong))
+
+
+def draw(config, units, fight_list):
+    """The segments and the samples' key, by the seed: one segment per fight (a rehearsal may take fewer), the random
+    units outside them, and hard ones on top until the samples hold hard_total of them (fewer when there are no more)."""
+    rng = random.Random(config["seed"])
+    length = config["segment_s"]
+    chosen = [f for f in fight_list if f["video_end"] - f["video_start"] > length]
+    formal = config["mode"] == "formal"
+    if formal and len(chosen) < len(fight_list):
+        raise SystemExit(f"a fight is shorter than the {length} s segment")
+    if config.get("segments", len(chosen)) < len(chosen):
+        chosen = rng.sample(chosen, config["segments"])
+    segments = []
+    for f in chosen:
+        start = rng.uniform(f["video_start"], f["video_end"] - length)
+        segments.append({"id": len(segments) + 1, "recording": f["recording"], "boss": f["boss"], "fight": f["fight"],
+                         "boss_zh": BOSS_ZH[f["boss"]], "video_start": round(start, 3), "video_end": round(start + length, 3)})
+    pool = [u for u in units if not any(u["recording"] == s["recording"] and
+                                        s["video_start"] <= u["video_t0"] < s["video_end"] for s in segments)]
+    if formal and len(pool) < config["random"]:
+        raise SystemExit(f"only {len(pool)} units outside the segments, the plan draws {config['random']}: nothing was "
+                         "written; record another fight")
+    picked = rng.sample(pool, min(config["random"], len(pool)))
+    taken = {u["id"] for u in picked}
+    rest = [u for u in pool if u["id"] not in taken and u["response"] in HARD]
+    short = max(0, config["hard_total"] - sum(u["response"] in HARD for u in picked))
+    extra = rng.sample(rest, min(short, len(rest)))
+    key = [{"unit": u["id"], "group": "random"} for u in picked] + [{"unit": u["id"], "group": "hard"} for u in extra]
+    rng.shuffle(key)
+    for i, k in enumerate(key, 1):
+        k["sample"] = f"S{i:03d}"
+    return segments, key, pool
 
 
 def prepare(config_path, out):
     config = json.loads(Path(config_path).read_text(encoding="utf-8"))
     out = Path(out)
-    out.mkdir(parents=True, exist_ok=True)
-    units, fight_list = build_units(config)
-    rng = random.Random(config["seed"])
-    eligible = [f for f in fight_list if f["video_end"] - f["video_start"] > SEGMENT_S]
-    chosen = eligible if config["segments"] >= len(eligible) else rng.sample(eligible, config["segments"])
-    segments = []
-    for f in chosen:
-        start = rng.uniform(f["video_start"], f["video_end"] - SEGMENT_S)
-        segments.append({"id": len(segments) + 1, "recording": f["recording"], "boss": f["boss"], "fight": f["fight"],
-                         "boss_zh": BOSS_ZH[f["boss"]], "video_start": round(start, 3),
-                         "video_end": round(start + SEGMENT_S, 3)})
-    in_segment = {u["id"] for u in units for s in segments if u["recording"] == s["recording"] and
-                  s["video_start"] <= u["video_t0"] < s["video_end"]}
-    pool = [u for u in units if u["id"] not in in_segment]
-    picked = rng.sample(pool, min(config["random"], len(pool)))
-    key = [{"unit": u["id"], "group": "random"} for u in picked]
-    taken = {u["id"] for u in picked}
-    for cls, n in config.get("rare", {}).items():
-        have = sum(1 for u in picked if u["response"] == cls)
-        more = [u for u in pool if u["response"] == cls and u["id"] not in taken]
-        extra = rng.sample(more, min(max(0, n - have), len(more)))
-        key += [{"unit": u["id"], "group": f"rare:{cls}"} for u in extra]
-        taken |= {u["id"] for u in extra}
-    rng.shuffle(key)
+    if out.exists():
+        raise SystemExit(f"{out} is there already; prepare only writes a new folder")
+    check_config(config)
+    units, fight_list, settlement = build_units(config)
+    segments, key, pool = draw(config, units, fight_list)
     by_id = {u["id"]: u for u in units}
     samples = []
-    for i, k in enumerate(key, 1):
+    for k in key:
         u = by_id[k["unit"]]
-        k["sample"] = f"S{i:03d}"
         samples.append({"id": k["sample"], "recording": u["recording"], "boss_zh": BOSS_ZH[u["boss"]], "fight": u["fight"],
                         "video_t0": round(u["video_t0"], 3), "video_t1": round(u["video_t1"], 3), "move": u["move"],
                         "hit": describe(u)})
-    manifest = {"repository_commit": git("rev-parse", "HEAD"),
-                "plan_commit": git("log", "-1", "--format=%H", "--", "research/failure_attribution/plan_m8.md"),
-                "seed": config["seed"], "config": config, "units": len(units), "segments": len(segments),
-                "samples": len(samples), "groups": dict(Counter(k["group"] for k in key))}
-    for name, data in (("manifest", manifest), ("units", units), ("key", key), ("segments", segments),
-                       ("samples", samples)):
-        (out / f"{name}.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"{len(units)} units; {len(segments)} segments ({sum(1 for _ in in_segment)} units in them); "
-          f"{len(samples)} samples {manifest['groups']}; commit {manifest['repository_commit'][:7]}")
+    groups = Counter(k["group"] for k in key)
+    tmp = Path(f"{out}.tmp")
+    if tmp.exists():
+        shutil.rmtree(tmp)
+    tmp.mkdir(parents=True)
+    files = {"units": units, "key": key, "settlement": settlement, "segments": segments, "samples": samples}
+    for name, data in files.items():
+        save(tmp / f"{name}.json", data)
+    save(tmp / "manifest.json", {
+        "mode": config["mode"], "prepared": datetime.now().isoformat(timespec="seconds"),
+        "repository_commit": git("rev-parse", "HEAD"), "repository_clean": not git("status", "--porcelain"),
+        "plan_commit": git("log", "-1", "--format=%H", "--", "research/failure_attribution/plan_m8.md"),
+        "config": config, "fights": fight_list, "units": len(units), "pool": len(pool),
+        "pool_hard": sum(u["response"] in HARD for u in pool), "segments": len(segments), "samples": len(samples),
+        "groups": dict(groups), "sha256": {f"{n}.json": sha256(tmp / f"{n}.json") for n in files},
+        "logs_sha256": {r["name"]: sha256(r["log"]) for r in config["recordings"]}})
+    os.replace(tmp, out)
+    print(f"{config['mode']}: {len(units)} units in {len(fight_list)} fights; {len(segments)} segments of "
+          f"{config['segment_s']} s; {len(samples)} samples; commit {git('rev-parse', 'HEAD')[:7]}")
+
+
+# ------------------------------------------------------------------------------------------------- labels and the seal
+
+
+def label_problem(row, with_type=False):
+    """What is missing or wrong in a mark's or a sample's labels, or None."""
+    outs = row["outcomes"].split()
+    if with_type and row["type"] not in TYPES:
+        return "没选类型"
+    if row["response"] not in LABEL_RESPONSES:
+        return "没选应对"
+    if not outs:
+        return "没选结果"
+    if any(o not in LABEL_OUTCOMES for o in outs):
+        return f"不认识的结果 {row['outcomes']}"
+    if len(outs) > 1 and any(o in ALONE for o in outs):
+        return "“碰到没掉血”“没接触”“看不清”只能单独选"
+    return None
+
+
+def place_problem(row, segments):
+    """Whether a mark is in its segment: what is wrong, or None."""
+    seg = next((s for s in segments if str(s["id"]) == row["segment"]), None)
+    if seg is None:
+        return f"没有段 {row['segment']}"
+    if not seg["video_start"] <= float(row["video_t"]) <= seg["video_end"]:
+        return "时刻不在这一段里"
+    return None
+
+
+def missing(out):
+    """Everything that keeps the labels from being sealed, in the owner's words."""
+    out = Path(out)
+    segments, samples = load(out, "segments"), load(out, "samples")
+    done = load(out, "segments_state")["done"] if (out / "segments_state.json").exists() else []
+    problems = [f"段 {s['id']} 还没点“这一段标完了”" for s in segments if s["id"] not in done]
+    for r in read_csv(out / "segments_truth.csv"):
+        if p := place_problem(r, segments) or label_problem(r, with_type=True):
+            problems.append(f"段 {r['segment']} 第 {r['mark']} 下：{p}")
+    rows = read_csv(out / "samples_truth.csv")
+    labels = {r["sample"]: r for r in rows}
+    ids = {s["id"] for s in samples}
+    if len(labels) != len(rows) or set(labels) - ids:
+        problems.append("样本表里有重复的或不认识的样本")
+    if blank := sorted(ids - set(labels)):
+        problems.append(f"还有 {len(blank)} 个样本没标：{'、'.join(blank[:8])}{'…' if len(blank) > 8 else ''}")
+    return problems + [f"样本 {i}：{p}" for i, r in sorted(labels.items()) if (p := label_problem(r))]
+
+
+def check_files(out, manifest):
+    changed = [n for n, h in manifest["sha256"].items() if not (Path(out) / n).exists() or sha256(Path(out) / n) != h]
+    if changed:
+        raise SystemExit(f"changed since prepare: {', '.join(changed)}")
+
+
+def seal(out):
+    """Keep both tables as one batch in sealed/ (written beside it and renamed), once. Raises SystemExit when anything
+    is missing, when they are sealed already, or when the prepared files changed."""
+    out = Path(out)
+    if (out / "sealed").exists():
+        raise SystemExit("已经封存过了")
+    check_files(out, load(out, "manifest"))
+    if problems := missing(out):
+        raise SystemExit("还不能封存：\n" + "\n".join(problems))
+    tmp = out / "sealed.tmp"
+    if tmp.exists():
+        shutil.rmtree(tmp)
+    tmp.mkdir()
+    for name, fields in TABLES.items():
+        src = out / f"{name}.csv"
+        if src.exists():
+            shutil.copyfile(src, tmp / src.name)
+        else:                                           # segments in which nothing came
+            (tmp / src.name).write_text(",".join(fields) + "\n", encoding="utf-8")
+    for name in ("segments_state.json", "manifest.json", "activity.csv"):
+        if (out / name).exists():
+            shutil.copyfile(out / name, tmp / name)
+    save(tmp / "seal.json", {"sealed": datetime.now().isoformat(timespec="seconds"),
+                             "sha256": {p.name: sha256(p) for p in sorted(tmp.iterdir())}})
+    os.replace(tmp, out / "sealed")
+
+
+def check_seal(out):
+    folder = Path(out) / "sealed"
+    if not folder.exists():
+        raise SystemExit("还没封存，不能计分（先 seal，或在标注页点“封存”）")
+    info = json.loads((folder / "seal.json").read_text(encoding="utf-8"))
+    if changed := [n for n, h in info["sha256"].items() if not (folder / n).exists() or sha256(folder / n) != h]:
+        raise SystemExit(f"封存的文件被改过：{', '.join(changed)}")
+    if sha256(folder / "manifest.json") != sha256(Path(out) / "manifest.json"):
+        raise SystemExit("manifest.json 和封存时的不一样")
+    return info
 
 
 # ---------------------------------------------------------------------------------------------------------- scoring
@@ -223,143 +444,294 @@ def match(marks, units):
     return pairs[::-1]
 
 
+def same_fight(u, f):
+    return (u["recording"], u["boss"], u["fight"]) == (f["recording"], f["boss"], f["fight"])
+
+
+def match_segment(segment, marks, units):
+    """The marks of a segment against the program's units. A projectile fired before the segment can arrive in it, and one
+    fired in it can arrive after it: the units around the segment can be matched too (`crossing`), and an unmatched one
+    fired up to SHOT_AFTER before the end is an edge's. Returns lists of (mark, unit), marks and units."""
+    lo, hi = segment["video_start"], segment["video_end"]
+    marks = sorted(marks, key=lambda x: x["video_t"])
+    near = sorted((u for u in units if same_fight(u, segment) and lo - SHOT_AFTER <= u["video_t0"] < hi + MELEE_SLACK),
+                  key=lambda u: u["video_t0"])
+    inside = [lo <= u["video_t0"] < hi for u in near]
+    pairs = match(marks, near)
+    pm, pu = {i for i, _ in pairs}, {j for _, j in pairs}
+    out = {"pairs": [(marks[i], near[j]) for i, j in pairs if inside[j]],
+           "crossing": [(marks[i], near[j]) for i, j in pairs if not inside[j]],
+           "missed": [], "extra": [], "repeated": [], "edge": 0, "uncertain": sum(m["uncertain"] for m in marks),
+           "units": [u for u, x in zip(near, inside) if x]}
+    for i, m in enumerate(marks):
+        if i not in pm and not m["uncertain"]:
+            if m["video_t"] - lo < EDGE_S or hi - m["video_t"] < EDGE_S:
+                out["edge"] += 1
+            else:
+                out["missed"].append(m)
+    for j, u in enumerate(near):
+        if j in pu or not inside[j]:
+            continue
+        if u["video_t0"] - lo < EDGE_S or hi - u["video_t0"] < (SHOT_AFTER if u["shots"] and not u["melee"] else EDGE_S):
+            out["edge"] += 1
+        elif any(near[k]["occurrence"] == u["occurrence"] and abs(near[k]["video_t0"] - u["video_t0"]) <= MELEE_SLACK
+                 for k in pu):
+            out["repeated"].append(u)
+        else:
+            out["extra"].append(u)
+    return out
+
+
 def wilson(k, n, z=1.96):
     if not n:
-        return (0.0, 0.0)
+        return (0.0, 1.0)
     p = k / n
     d = 1 + z * z / n
     c = p + z * z / (2 * n)
     r = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))
-    return ((c - r) / d, (c + r) / d)
-
-
-def read_csv(path):
-    return list(csv.DictReader(open(path, encoding="utf-8"))) if path.exists() else []
-
-
-def score_once(out, segments, units, key, seg_rows, sample_rows, title):
-    by_id = {u["id"]: u for u in units}
-    lines = [f"## {title}", ""]
-    confusion = Counter()
-    seen_units = set()
-    # segments
-    lines += ["### 连续段", "", "| 段 | 你标的 | 程序的 | 对上 | 漏报 | 多报 | 重复 | 不确定有没有 | 边界不计 | 时间差中位数 | 对上的应对准确率 |",
-              "|---|---|---|---|---|---|---|---|---|---|---|"]
-    for s in segments:
-        marks = sorted(({"video_t": float(r["video_t"]), "type": r["type"], "response": r["response"],
-                         "outcomes": r["outcomes"], "uncertain": r["uncertain"] == "1"}
-                        for r in seg_rows if r["segment"] == str(s["id"])), key=lambda x: x["video_t"])
-        us = sorted((u for u in units if u["recording"] == s["recording"] and
-                     s["video_start"] <= u["video_t0"] < s["video_end"]), key=lambda u: u["video_t0"])
-        pairs = match(marks, us)
-        pm, pu = {i for i, _ in pairs}, {j for _, j in pairs}
-        edge = lambda t: t - s["video_start"] < EDGE_S or s["video_end"] - t < EDGE_S
-        uncertain = [i for i, mk in enumerate(marks) if mk["uncertain"]]
-        missed = [i for i, mk in enumerate(marks) if i not in pm and not mk["uncertain"] and not edge(mk["video_t"])]
-        extra = [j for j, u in enumerate(us) if j not in pu and not edge(u["video_t0"])]
-        dup = [j for j in extra if any(us[k]["occurrence"] == us[j]["occurrence"] and
-                                       abs(us[k]["video_t0"] - us[j]["video_t0"]) <= MELEE_SLACK for k in pu)]
-        edge_n = sum(1 for i, mk in enumerate(marks) if i not in pm and edge(mk["video_t"])) + \
-            sum(1 for j, u in enumerate(us) if j not in pu and edge(u["video_t0"]))
-        good = [(i, j) for i, j in pairs if not marks[i]["uncertain"]]
-        judged = [(i, j) for i, j in good if marks[i]["response"] not in ("unsure", "")]
-        right = sum(1 for i, j in judged if marks[i]["response"] == us[j]["response"])
-        for i, j in judged:
-            confusion[(marks[i]["response"], us[j]["response"])] += 1
-            seen_units.add(us[j]["id"])
-        diffs = sorted(abs(marks[i]["video_t"] - us[j]["video_t0"]) for i, j in pairs)
-        med = f"{diffs[len(diffs) // 2]:.2f} 秒" if diffs else "—"
-        lines.append(f"| {s['id']} | {len(marks)} | {len(us)} | {len(pairs)} | {len(missed)} | {len(extra) - len(dup)} | "
-                     f"{len(dup)} | {len(uncertain)} | {edge_n} | {med} | {right}/{len(judged)} |")
-    lines.append("")
-    # samples
-    labels = {r["sample"]: r for r in sample_rows}
-    groups = {k["sample"]: k for k in key}
-    rand = [k for k in key if k["group"] == "random"]
-    judged, wrong = [], []
-    for k in rand:
-        r = labels.get(k["sample"])
-        if not r or r["response"] == "unsure":
-            continue
-        u = by_id[k["unit"]]
-        judged.append((k, r, u))
-        if u["id"] not in seen_units:
-            confusion[(r["response"], u["response"])] += 1
-            seen_units.add(u["id"])
-    right = [x for x in judged if x[1]["response"] == x[2]["response"]]
-    unlabeled = sum(1 for k in rand if k["sample"] not in labels)
-    unsure = sum(1 for k in rand if labels.get(k["sample"], {}).get("response") == "unsure")
-    lo, hi = wilson(len(right), len(judged))
-    acc = len(right) / len(judged) if judged else 0.0
-    need = min(JUDGEABLE_MIN, math.ceil(len(rand) * JUDGEABLE_MIN / 100))
-    verdict = "证据不足（能判断的不够）" if len(judged) < need else ("达标" if acc >= BAR else "未达标")
-    lines += ["### 随机样本（达标条件）", "",
-              f"- 抽了 {len(rand)} 个；你能判断的 {len(judged)} 个，看不清 {unsure} 个，还没标 {unlabeled} 个（至少要 {need} 个能判断）。",
-              f"- 应对准确率：{len(right)}/{len(judged)} = {acc:.4f}（不四舍五入看是否 ≥ {BAR}），Wilson 95% 区间 {lo:.3f}–{hi:.3f}。**{verdict}**。"]
-    out_judged = [(k, r, u) for k, r, u in judged if r["outcomes"] != "unsure"]
-    out_right = sum(1 for k, r, u in out_judged if sorted(x for x in r["outcomes"].split() if x) == u["outcomes"])
-    lines.append(f"- 结果准确率（完整集合）：{out_right}/{len(out_judged)}。")
-    wrongs = [(k, r, u) for k, r, u in judged if r["response"] != u["response"]]
-    if wrongs:
-        lines += ["", "不一致的：", "", "| 样本 | 录像 | 招式 | 你标的 | 程序的 | 程序的结果 | 你标的结果 | 注 |", "|---|---|---|---|---|---|---|---|"]
-        for k, r, u in wrongs:
-            lines.append(f"| {k['sample']} | {mmss(u['video_t0'])} | {u['move']} {describe(u)} | {ZH.get(r['response'], r['response'])} | "
-                         f"{ZH[u['response']]} | {'、'.join(ZH[x] for x in u['outcomes'])} | "
-                         f"{'、'.join(ZH.get(x, x) for x in r['outcomes'].split())} | {r.get('note', '')} |")
-    lines.append("")
-    # rare
-    lines += ["### 稀有类（只报精确率）", "", "| 类 | 程序说是这一类的 | 你也标这一类 | 看不清 |", "|---|---|---|---|"]
-    for cls in RESPONSES:
-        ks = [k for k in key if by_id[k["unit"]]["response"] == cls and labels.get(k["sample"])]
-        if not ks or not any(k["group"].startswith("rare") for k in key if by_id[k["unit"]]["response"] == cls):
-            continue
-        same = sum(1 for k in ks if labels[k["sample"]]["response"] == cls)
-        uns = sum(1 for k in ks if labels[k["sample"]]["response"] == "unsure")
-        lines.append(f"| {ZH[cls]} | {len(ks)} | {same} | {uns} |")
-    lines.append("")
-    # confusion
-    lines += ["### 混淆矩阵（行：你标的；列：程序的；随机样本和连续段里对上的，同一单位只算一次）", ""]
-    cols = [c for c in RESPONSES if any(c == p for (_, p) in confusion)]
-    rows_ = [c for c in RESPONSES if any(c == t for (t, _) in confusion)]
-    lines += ["| 你 \\ 程序 | " + " | ".join(ZH[c] for c in cols) + " |", "|---|" + "---|" * len(cols)]
-    for t in rows_:
-        lines.append(f"| {ZH[t]} | " + " | ".join(str(confusion.get((t, p), "")) for p in cols) + " |")
-    lines.append("")
-    flags = Counter(x for u in units for x in u["flags"])
-    lines += [f"程序说\"看不出来\"的单位：{sum(1 for u in units if u['response'] == 'unclear')}；"
-              f"带\"未知动画\"标记的单位：{flags.get('unknown', 0)}（全部 {len(units)} 个单位）。", ""]
-    return lines
+    return (max(0.0, (c - r) / d), min(1.0, (c + r) / d))
 
 
 def mmss(t):
     return f"{int(t // 60)}:{t % 60:05.2f}"
 
 
+def zh_outcomes(outs):
+    return "、".join(ZH.get(x, x) for x in outs)
+
+
+def answer(response, outcomes):
+    return f"{ZH.get(response, '没标')}｜{zh_outcomes(outcomes)}"
+
+
+def verdict(mode, drawn, labelled, judged, right):
+    """What the random sample says: only the plan's 100, all of them filled in, can pass or fail."""
+    if mode != "formal":
+        return "演练，不下结论"
+    if drawn != PLAN["random"] or labelled != drawn:
+        return "样本不合规，不下结论"
+    if judged < JUDGEABLE_MIN:
+        return "证据不足（能判断的不够）"
+    return "达标" if right / judged >= BAR else "未达标"
+
+
+def is_judged(row):
+    return bool(row) and row["response"] not in ("", "unsure")
+
+
+def score_samples(manifest, units, key, labels, lines, note):
+    """The main result (the random samples) and the diagnosis (the hard classes). Returns the judged random ones."""
+    by_id = {u["id"]: u for u in units}
+    rand = [k for k in key if k["group"] == "random"]
+    judged = [(labels[k["sample"]], by_id[k["unit"]]) for k in rand if is_judged(labels.get(k["sample"]))]
+    right = sum(r["response"] == u["response"] for r, u in judged)
+    filled = sum(1 for k in rand if k["sample"] in labels)
+    lo, hi = wilson(right, len(judged))
+    acc = right / len(judged) if judged else 0.0
+    sure_out = [(r, u) for r, u in judged if r["outcomes"] != "unsure"]
+    same = sum(1 for r, u in sure_out if sorted(r["outcomes"].split()) == u["outcomes"])
+    lines += ["### 主成绩：随机样本", "",
+              f"- 从连续段以外的 {manifest['pool']} 个测量单位里抽了 {len(rand)} 个（{len(rand) / max(1, manifest['pool']):.0%}）；"
+              f"你能判断的 {len(judged)} 个，看不清 {filled - len(judged)} 个，没标 {len(rand) - filled} 个。",
+              f"- 应对准确率：{right}/{len(judged)} = {acc:.4f}（不四舍五入看是否 ≥ {BAR}），Wilson 95% 区间 {lo:.3f}–{hi:.3f}。"
+              f"**{verdict(manifest['mode'], len(rand), filled, len(judged), right)}**。",
+              f"- 结果准确率（完整集合，不作达标条件）：{same}/{len(sure_out)}。", "",
+              "| 哪一场 | 能判断 | 对 | 看不清 |", "|---|---|---|---|"]
+    for f in manifest["fights"]:
+        here = [(r, u) for r, u in judged if same_fight(u, f)]
+        blur = sum(1 for k in rand if k["sample"] in labels and not is_judged(labels[k["sample"]]) and
+                   same_fight(by_id[k["unit"]], f))
+        lines.append(f"| {f['recording']} {BOSS_ZH[f['boss']]}第 {f['fight']} 场 | {len(here)} | "
+                     f"{sum(r['response'] == u['response'] for r, u in here)} | {blur} |")
+
+    hard = [k for k in key if by_id[k["unit"]]["response"] in HARD]
+    added = sum(k["group"] == "hard" for k in key)
+    hard_judged = [k for k in hard if is_judged(labels.get(k["sample"]))]
+    hard_right = sum(labels[k["sample"]]["response"] == by_id[k["unit"]]["response"] for k in hard_judged)
+    lo, hi = wilson(hard_right, len(hard_judged))
+    want = manifest["config"]["hard_total"]
+    lines += ["", "### 诊断：困难类（游戏没有给判定的应对，不计入主成绩）", "",
+              f"- 程序说是困难类的样本共 {len(hard)} 个：随机样本里本来就有 {len(hard) - added} 个，补抽 {added} 个"
+              + ("" if len(hard) >= want else f"（目标 {want} 个，池子里只有这些）") + "。",
+              f"- 准确率 {hard_right}/{len(hard_judged)}，Wilson 95% 区间 {lo:.3f}–{hi:.3f}，只用来找问题。", "",
+              "| 程序说是 | 随机：能判断 | 随机：你也这么标 | 补抽：能判断 | 补抽：你也这么标 | 看不清 |", "|---|---|---|---|---|---|"]
+    for cls in RESPONSES:                               # every class, the ones with no sample too
+        row, blur = [], 0
+        for group in ("random", "hard"):
+            got = [labels[k["sample"]] for k in key if k["group"] == group and by_id[k["unit"]]["response"] == cls
+                   and k["sample"] in labels]
+            blur += sum(not is_judged(r) for r in got)
+            row += [sum(is_judged(r) for r in got), sum(r["response"] == cls for r in got)]
+        lines.append(f"| {ZH[cls]}{'（困难类）' if cls in HARD else ''} | " + " | ".join(map(str, row)) + f" | {blur} |")
+
+    for k in key:
+        r, u = labels.get(k["sample"]), by_id[k["unit"]]
+        if not is_judged(r):
+            continue
+        if r["response"] != u["response"] or (r["outcomes"] != "unsure" and sorted(r["outcomes"].split()) != u["outcomes"]):
+            note("应对不同" if r["response"] != u["response"] else "只有结果不同", u, u["video_t0"],
+                 answer(r["response"], r["outcomes"].split()), answer(u["response"], u["outcomes"]), sample=k["sample"],
+                 group="随机" if k["group"] == "random" else "补抽")
+    return judged
+
+
+def score_segments(units, segments, rows, lines, note):
+    """The continuous segments. Returns the judged (mark, unit) pairs."""
+    lines += ["", "### 连续段", "",
+              "| 段 | 你标的 | 程序的 | 对上 | 漏报 | 多报 | 重复 | 跨边界 | 不确定有没有 | 边界不计 | 时间差中位数 | 对上的应对准确率 |",
+              "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    total, all_judged = Counter(), []
+    for s in segments:
+        marks = [{"mark": r["mark"], "video_t": float(r["video_t"]), "type": r["type"], "response": r["response"],
+                  "outcomes": r["outcomes"], "uncertain": r["uncertain"] == "1"}
+                 for r in rows if r["segment"] == str(s["id"])]
+        m = match_segment(s, marks, units)
+        judged = [(a, u) for a, u in m["pairs"] if not a["uncertain"] and is_judged(a)]
+        all_judged += judged
+        ok = sum(a["response"] == u["response"] for a, u in judged)
+        here = {"group": "连续段", "segment": s["id"]}
+        for a, u in judged:
+            if a["response"] != u["response"]:
+                note("应对不同", u, a["video_t"], answer(a["response"], a["outcomes"].split()),
+                     answer(u["response"], u["outcomes"]), mark=a["mark"], **here)
+        for a in m["missed"]:
+            note("程序漏报", s, a["video_t"], answer(a["response"], a["outcomes"].split()), "没有这一下", mark=a["mark"], **here)
+        for kind, us in (("程序多报", m["extra"]), ("程序重复", m["repeated"])):
+            for u in us:
+                note(kind, u, u["video_t0"], "没标这一下", answer(u["response"], u["outcomes"]), **here)
+        diffs = sorted(abs(a["video_t"] - u["video_t0"]) for a, u in m["pairs"])
+        med = f"{diffs[len(diffs) // 2]:.2f} 秒" if diffs else "—"
+        total.update(found=sum(not a["uncertain"] for a, _ in m["pairs"]), missed=len(m["missed"]),
+                     extra=len(m["extra"]) + len(m["repeated"]), right=ok, judged=len(judged))
+        lines.append(f"| {s['id']} | {len(marks)} | {len(m['units'])} | {len(m['pairs'])} | {len(m['missed'])} | "
+                     f"{len(m['extra'])} | {len(m['repeated'])} | {len(m['crossing'])} | {m['uncertain']} | {m['edge']} | {med} | "
+                     f"{ok}/{len(judged)} |")
+    real, mine = total["found"] + total["missed"], total["found"] + total["extra"]
+    lo, hi = wilson(total["missed"], real)
+    lines += ["", f"- 漏报 {total['missed']}/{real}，Wilson 95% 区间 {lo:.1%}–{hi:.1%}；多报和重复 {total['extra']}/{mine}。"
+              "段短，只能发现明显的问题；超过 10% 要写明原因。",
+              f"- 对上的应对准确率合计 {total['right']}/{total['judged']}，不作达标条件。", ""]
+    return all_judged
+
+
+def score_once(manifest, units, key, segments, settlement, seg_rows, sample_rows, title):
+    """The report's section for one set of labels, and what differs from the program's answers."""
+    lines, differ = [f"## {title}", ""], []
+    labels = {r["sample"]: r for r in sample_rows}
+    by_id = {u["id"]: u for u in units}
+
+    def note(kind, at, t, yours, program, **ids):
+        unit = at if "move" in at else None             # a segment when the program has no unit there
+        got = settlement["units"].get(str(unit["id"]), []) if unit else []
+        differ.append({"kind": kind, "recording": at["recording"], "boss_zh": BOSS_ZH[at["boss"]], "fight": at["fight"],
+                       "video_t": round(t, 3), "hit": f"{unit['move']} {describe(unit)}" if unit else "—", "yours": yours,
+                       "program": program, "settlement": "、".join(dict.fromkeys(SETTLED_ZH[x["settled"]] for x in got)) or "—",
+                       **ids})
+    judged = score_samples(manifest, units, key, labels, lines, note)
+    judged += score_segments(units, segments, seg_rows, lines, note)
+    confusion = Counter()
+    for r, u in {u["id"]: (r, u) for r, u in reversed(judged)}.values():        # a unit counts once
+        confusion[(r["response"], u["response"])] += 1
+    cols = [c for c in RESPONSES if any(c == p for (_, p) in confusion)]
+    lines += ["### 混淆矩阵（行：你标的；列：程序的；随机样本和连续段里对上的，同一单位只算一次）", "",
+              "| 你 \\ 程序 | " + " | ".join(ZH[c] for c in cols) + " |", "|---|" + "---|" * len(cols)]
+    for t in [c for c in RESPONSES if any(c == x for (x, _) in confusion)]:
+        lines.append(f"| {ZH[t]} | " + " | ".join(str(confusion.get((t, p), "")) for p in cols) + " |")
+
+    against = Counter()                                 # the owner's labels against the game's settlement
+    for k in key:
+        label = labels.get(k["sample"], {}).get("response")
+        for x in settlement["units"].get(str(by_id[k["unit"]]["id"]), []):
+            if label in ("deflect", "mikiri", "guard") and x["settled"] in ("deflect", "guard"):
+                against["guard" if label == "guard" else "deflect", x["settled"]] += 1
+    lines += ["", "你在样本里标的弹开、识破、格挡，和结算痕迹对照（只算有痕迹的）："
+              f"一致 {against['deflect', 'deflect'] + against['guard', 'guard']}，"
+              f"你标弹开或识破、游戏按格挡 {against['deflect', 'guard']}，你标格挡、游戏按弹开 {against['guard', 'deflect']}。", ""]
+    if differ:
+        lines += ["### 不一致的", "", "| 哪里 | 类型 | 录像 | 这一下 | 你标的 | 程序的 | 结算痕迹 |", "|---|---|---|---|---|---|---|"]
+        for d in differ:
+            where = d.get("sample") or f"段 {d['segment']}" + (f" 第 {d['mark']} 下" if "mark" in d else "")
+            lines.append(f"| {d['group']} {where} | {d['kind']} | {d['recording']} {mmss(d['video_t'])} | {d['hit']} | "
+                         f"{d['yours']} | {d['program']} | {d['settlement']} |")
+        lines.append("")
+    return lines, differ
+
+
+def settlement_section(units, settlement):
+    """The automatic reference over every unit of the fights, apart from the owner's labels."""
+    by_id = {str(u["id"]): u for u in units}
+    count, odd = Counter(), []
+    for uid, got in settlement["units"].items():
+        for x in got:
+            name = "repress" if "repress" in x["flags"] else x["response"]
+            count[(name, "飞行物" if x["kind"] == "bullet" else "近身", x["agrees"])] += 1
+            if x["agrees"] == "different":
+                odd.append((by_id[uid], x))
+    zh = {**ZH, "repress": "格挡（补按）"}
+    lines = ["## 自动参照：结算痕迹（全部弹开、格挡、识破，不只样本）", "",
+             "程序从狼的动画认应对；这里用日志里另外三样东西核对游戏最后按什么结算：Boss 的架势、Boss 的反应动画、狼扣的架势。"
+             "和你的人工成绩分开看，识别算法没有用它。", "", "| 程序的应对 | | 一致 | 没有痕迹 | 不一致 |", "|---|---|---|---|---|"]
+    for name in ("deflect", "guard", "repress", "mikiri"):
+        for kind in ("近身", "飞行物"):
+            c = [count[(name, kind, x)] for x in ("same", "none", "different")]
+            if sum(c):
+                lines.append(f"| {zh[name]} | {kind} | {c[0]} | {c[1]} | {c[2]} |")
+    lines.append("")
+    if odd:
+        lines += ["不一致的：", ""] + [f"- {u['recording']} {mmss(x['video_t'])}：{u['move']} {describe(u)}，程序说{ZH[x['response']]}，"
+                                  f"痕迹：{SETTLED_ZH[x['settled']]}（{x['traces']}）" for u, x in odd] + [""]
+    back = settlement["reverse"]
+    lines += [f"反过来查：有痕迹、但程序那里没有对应的一下，{len(back)} 处" +
+              ("（可能是程序漏了，也可能是忍杀、忍具造成的，要逐个看）。" if back else "。"), ""]
+    lines += [f"- {x['recording']} {mmss(x['video_t'])}：{x['what']}" for x in back] + [""]
+    flags = Counter(f for u in units for f in u["flags"])
+    return lines + [f"程序说“看不出来”的单位 {sum(u['response'] == 'unclear' for u in units)} 个，带“未知动画”标记的 "
+                    f"{flags['unknown']} 个，共 {len(units)} 个单位。", ""]
+
+
+def spent(rows):
+    """Minutes of labelling per stage: the gaps between saves, breaks left out."""
+    out, prev = Counter(), None
+    for r in rows:
+        t = datetime.fromisoformat(r["time"])
+        if prev is not None and (t - prev).total_seconds() <= PAUSE_S:
+            out[r["stage"]] += (t - prev).total_seconds() / 60
+        prev = t
+    return out
+
+
 def score(out):
     out = Path(out)
-    load = lambda name: json.loads((out / f"{name}.json").read_text(encoding="utf-8"))
-    manifest, units, key, segments = load("manifest"), load("units"), load("key"), load("segments")
-    for name in ("segments_truth", "samples_truth"):
-        blind = out / f"{name}_blind.csv"
-        if not blind.exists() and (out / f"{name}.csv").exists():
-            blind.write_bytes((out / f"{name}.csv").read_bytes())
-    lines = ["# M8 测量结果", "",
-             f"代码 `{manifest['repository_commit'][:10]}`，测量规则 `{manifest['plan_commit'][:10]}`，种子 {manifest['seed']}；"
-             f"{manifest['units']} 个测量单位，{manifest['segments']} 段，{manifest['samples']} 个样本 {manifest['groups']}。", ""]
-    lines += score_once(out, segments, units, key, read_csv(out / "segments_truth_blind.csv"),
-                        read_csv(out / "samples_truth_blind.csv"), "盲标")
-    if (out / "segments_truth.csv").exists() or (out / "samples_truth.csv").exists():
-        lines += score_once(out, segments, units, key, read_csv(out / "segments_truth.csv"),
-                            read_csv(out / "samples_truth.csv"), "复核后")
+    manifest = load(out, "manifest")
+    check_files(out, manifest)
+    info = check_seal(out)
+    units, key, segments, settlement = (load(out, n) for n in ("units", "key", "segments", "settlement"))
+    here, dirty = git("rev-parse", "HEAD"), git("status", "--porcelain")
+    lines = ["# M8 测量结果" + ("" if manifest["mode"] == "formal" else "（演练，成绩不算数）"), "",
+             f"代码 `{manifest['repository_commit'][:10]}`，测量规则 `{manifest['plan_commit'][:10]}`，种子 {manifest['config']['seed']}；"
+             f"{manifest['units']} 个测量单位，{manifest['segments']} 段 × {manifest['config']['segment_s']} 秒，{manifest['samples']} 个样本；"
+             f"{info['sealed']} 封存。", ""]
+    if here != manifest["repository_commit"] or dirty or not manifest["repository_clean"]:
+        lines += [f"**注意：计分时的代码是 `{here[:10]}`{'（有未提交的改动）' if dirty else ''}，抽样时是 "
+                  f"`{manifest['repository_commit'][:10]}`{'' if manifest['repository_clean'] else '（有未提交的改动）'}。**", ""]
+    minutes = spent(read_csv(out / "sealed" / "activity.csv"))
+    if minutes:
+        lines += [f"标注用时（间隔超过 {PAUSE_S // 60} 分钟的不算）：连续段 {minutes['segments']:.0f} 分钟，样本 {minutes['samples']:.0f} 分钟。", ""]
+    blind = [read_csv(out / "sealed" / f"{n}.csv") for n in TABLES]
+    part, differ = score_once(manifest, units, key, segments, settlement, *blind, "盲标")
+    lines += part
+    now = [read_csv(out / f"{n}.csv") for n in TABLES]
+    if [[dict(r, updated="") for r in t] for t in now] != [[dict(r, updated="") for r in t] for t in blind]:
+        lines += score_once(manifest, units, key, segments, settlement, *now, "复核后")[0]
+    lines += settlement_section(units, settlement)
     (out / "report.md").write_text("\n".join(lines), encoding="utf-8")
-    print("wrote", out / "report.md")
+    save(out / "recheck.json", differ)
+    print(f"wrote {out / 'report.md'}; {len(differ)} differences to recheck")
 
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
-    if len(sys.argv) < 3 or sys.argv[1] not in ("prepare", "score"):
+    command, args = (sys.argv[1], sys.argv[2:]) if len(sys.argv) > 1 else ("", [])
+    if (command, len(args)) not in (("prepare", 2), ("seal", 1), ("score", 1)):
         raise SystemExit(__doc__)
-    if sys.argv[1] == "prepare":
-        prepare(sys.argv[2], sys.argv[3])
-    else:
-        score(sys.argv[2])
+    {"prepare": prepare, "seal": seal, "score": score}[command](*args)
