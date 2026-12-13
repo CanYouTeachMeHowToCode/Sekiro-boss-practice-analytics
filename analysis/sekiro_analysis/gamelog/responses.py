@@ -354,7 +354,7 @@ def repressed(press, t, physical_only):
     played its sound, but Wolf's animation and the sparks were a deflect's (the 12-09 test video at 7:40.9 and 18:43.1;
     the HP and posture it cost equal a guard's of the same attack). The HP loss is what tells it: of the 14 deflects
     and guards in the local logs whose press came in the hit's frame, 10 cost a guard's HP and 4 nothing (three of
-    castle Genichiro's 3044 shots, one of Owl's 3005). 27 more looked pressed in that frame until the guard raised from
+    castle Genichiro's 3044 shots, one of Owl's 3005). 20 more looked pressed in that frame until the guard raised from
     a kept REPRESS was read as the press it is (2026-12-13); none of them cost HP."""
     return bool(press and abs(t - press[1]) <= FRAME + 0.005 and physical_only)
 
