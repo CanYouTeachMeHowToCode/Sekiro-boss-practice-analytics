@@ -32,6 +32,7 @@ TABLES = {
     "genichiro_tomoe_catalog.csv": "semantic/genichiro_tomoe_catalog.csv",
     "genichiro_tomoe_tae_classes.csv": "engine/genichiro_tomoe_tae_classes.csv",
     "wolf_classes.csv": "engine/wolf_classes.csv",
+    "non_physical_attacks.csv": "engine/non_physical_attacks.csv",
 }
 LOG = Path(__file__).parent / "data" / "companion_phase3_lightning.csv.gz"
 # 76 s of the owner's second fight of 2026-12-02 (game numbers only): the first deathblow, the bird, a Mikiri Counter that
@@ -292,13 +293,14 @@ def test_a_deflect_pressed_again_in_the_frame_of_the_hit_is_a_guard():
     the frame the hit landed. The game took a guard's HP, posture and sound; the animation was a deflect's."""
     from sekiro_analysis.gamelog import responses
 
-    def read(timeline, t):
+    def read(timeline, t, physical_only=True):
         press, earlier = responses.press_before(timeline, [x for x, _ in timeline], t)
-        return press, earlier, responses.repressed(press, earlier, t)
+        return press, earlier, responses.repressed(press, t, physical_only)
 
     press, earlier, again = read([(10.0, 50203000), (10.234, 50203005)], 10.234)
     assert press == (50203005, 10.234, True) and earlier == (50203000, 10.0) and again
-    assert not read([(10.0, 50203000), (10.1, 50203005)], 10.1)[2]          # the first window was still open
+    assert read([(9.0, 50203000), (9.4, 50203010), (10.234, 50203000)], 10.234)[2]     # what came before does not matter
+    assert not read([(10.0, 50203000), (10.234, 50203005)], 10.234, physical_only=False)[2]   # the Mortal Blade leaks
     assert not read([(10.0, 50203000)], 10.15)[2]                            # one press, in its window
     assert read([(10.0, 50203000), (10.05, 50203010)], 10.15)[:2] == (None, None)   # let go before the hit
     assert read([(10.0, 50203000), (10.1, 50203005), (10.15, 50203006), (10.2, 50203007)], 10.21)[0][2] is False
@@ -319,6 +321,11 @@ def test_a_guard_raised_without_a_verdict_is_guard_up():
     assert doing([(9.5, 50203000), (9.8, 213304)], 10.0, 10.13) == "dodge"             # the latest action counts
     assert doing([(8.5, 50203000)], 10.0, 10.13) is None                               # longer ago than GUARD_LEAD
     assert doing([(9.5, 50203000), (9.7, 100202)], 10.0, 10.13) is None                 # struck since: guard down
+    # only the latest action counts (review of 2026-12-12): the Tomoe excerpt's 3092 hit 4 came 0.43 s after his back
+    # step, which had followed a press and a deflect; the step is too old, and the press does not take over
+    assert doing([(17.5, 50203002), (17.566, 50130102), (17.949, 213302)], 18.382, 18.483) is None
+    assert doing([(9.5, 50203000), (9.7, 50130102)], 10.0, 10.13) == "guard_up"         # a deflect keeps the guard up
+    assert doing([(9.5, 50203000), (9.7, 400)], 10.0, 10.13) is None                    # he ran: no guard
     # contact with a raised guard draws the game's verdict (owner, 2026-12-12): a broken guard is a guard
     assert {responses.wolf_classes()[a][0] for a in responses.GUARD_BREAKS if a in responses.wolf_classes()} == {
         "DeflectGuardBreak"}
@@ -343,16 +350,28 @@ def test_a_hit_is_timed_by_the_frames_of_its_play():
 
 
 def test_lightning_caught_is_a_response_and_its_cost_no_failure(fight):
-    """The castle excerpt: three lightnings sent back (the owner's rule: their HP is no failure); the late jump into
-    the lightning smash, a hit and then the shock, is one failure."""
+    """The castle excerpt: three lightnings sent back from a jump (the owner's rule: their HP is no failure) and one
+    sent back with the Sakura Dance, which cost nothing; the late jump into the lightning smash, a hit and then the
+    shock, is one failure."""
     caught = [h for h in fight.hits if h.response == "lightning"]
-    assert [(h.animation, h.outcomes, h.failure) for h in caught] == [
-        (3039, ("damage",), None), (3039, ("damage",), None), (3042, ("damage",), None)]
+    assert [(h.animation, h.outcomes, h.failure, h.flags) for h in caught] == [
+        (3039, ("damage",), None, ()), (3039, ("damage",), None, ()), (3039, ("contact",), None, ("art",)),
+        (3042, ("damage",), None, ())]
     smash = fight.hits[fight.failures[0].hits[0]]
     assert (smash.animation, smash.response, smash.outcomes) == (3043, "jump", ("damage",))
     assert [e for e, _ in smash.events] == ["damage", "damage"]
     killed = fight.hits[fight.failures[1].hits[0]]
-    assert (killed.animation, killed.response, killed.outcomes) == (3000, "attack", ("damage", "death"))   # he was attacking
+    # his air attacks were over: he had started running 0.05 s before (only the latest action counts)
+    assert (killed.animation, killed.response, killed.outcomes) == (3000, "none", ("damage", "death"))
+
+
+def test_a_lightning_sent_back_with_the_sakura_dance(fight):
+    """Review of 2026-12-12: at 42.816 s of the castle excerpt Wolf starts the Sakura Dance, the lightning meets him
+    (only the additive layer AddDamageStart_F shows it, which the actions leave out but the contacts keep), and Genichiro
+    is struck by it 1.3 s later. A lightning reversal with no HP lost; the layer alone would not make it one."""
+    (h,) = [h for h in fight.hits if abs(h.time_s - 42.816) < 0.01]
+    assert (h.response, h.outcomes, h.flags) == ("lightning", ("contact",), ("art",))
+    assert {a for a, _ in h.wolf} >= {110316700, 100002}         # GroundSpecialAttackJumpReady, AddDamageStart_F
 
 
 def test_a_catch_takes_the_damage_of_its_throw():
@@ -378,7 +397,7 @@ def test_floating_passage_hit_by_hit_and_the_repartition():
     passage = [h for h in fight.hits if h.animation in (3068, 3092)]
     assert [(h.animation, h.number, h.response) for h in passage] == [
         (3068, 1, "deflect"), (3068, 2, "deflect"), (3092, 1, "deflect"), (3092, 2, "deflect"), (3092, 3, "dodge"),
-        (3092, 4, "guard_up"), (3092, 5, "deflect"), (3092, 6, "deflect"), (3092, 7, "deflect")]
+        (3092, 4, "none"), (3092, 5, "deflect"), (3092, 6, "deflect"), (3092, 7, "deflect")]
     assert passage[-1].outcomes == ("both_recoil",) and passage[-1].wolf[0][0] == 50139910
     assert len({h.occurrence for h in passage}) == 1
 

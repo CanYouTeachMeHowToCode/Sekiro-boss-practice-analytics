@@ -92,6 +92,11 @@ PRESSES = {50203000: 0.2, 50203002: 0.2, 50203005: 0.1, 50203006: 0.0667, 502030
 RELEASES = {50203010, 50203012}                     # DeflectGuardToStand, ...MoveRun: the guard let go
 PRESS_LOOKBACK = 10.0           # a press longer ago than this is not read as the guard behind a hit
 FRAME = 1 / 60
+# what he did as a hit came: the response each action gives, and how long before the window it still counts
+LEADS = {"dodge": STEP_LEAD, "jump": JUMP_LEAD, "prosthetic": TOOL_LEAD, "attack": ATTACK_LEAD, "guard_up": GUARD_LEAD}
+# starts that do not end what he was doing: his deflects and guards (he stays in guard), the guard's own moves, idle
+TRANSPARENT = ("deflect", "guard", "guard_input", "non_combat")
+UNKNOWN_SPAN = 1.0              # unknown animations of his this long before a hit's window are flagged on it
 
 
 @lru_cache(maxsize=None)
@@ -99,6 +104,14 @@ def wolf_classes():
     """animation -> (state name, class, tool) from the owner's table."""
     return {int(r["anim"]): (r["state"], r["class"], int(r["tool"]) if r["tool"] else None)
             for r in csv.DictReader(open(TABLES / "wolf_classes.csv", encoding="utf-8"))}
+
+
+@lru_cache(maxsize=None)
+def non_physical():
+    """(boss, character, animation) of the attacks that carry magic, fire or lightning damage (non_physical_attacks.csv,
+    from the game's attack params): a perfect deflect stops the physical part only, so these cost HP when deflected."""
+    return {(r["boss"], r["character"], int(r["anim"]))
+            for r in csv.DictReader(open(TABLES / "non_physical_attacks.csv", encoding="utf-8"))}
 
 
 def wolf_class(anim):
@@ -159,7 +172,8 @@ def enumerate_hits(occs):
                 if p["last"] + 1 / 60 >= s:
                     out.append({"occ": i, "anim": p["id"], "char": p["char"], "kind": kind, "number": n,
                                 "t0": crossing(o["source"], p, s), "t1": crossing(o["source"], p, e), "play_t": p["st"],
-                                "phase": p["phase"], "moves": set(o["moves"]), "contacts": [], "events": []})
+                                "phase": p["phase"], "moves": set(o["moves"]), "contacts": [], "events": [],
+                                "boss": o["source"].boss.slug})
     out.sort(key=lambda h: (h["t0"], h["occ"]))
     return out
 
@@ -244,44 +258,63 @@ def assign(hits, contacts):
     return [c for mi, m in enumerate(ms) if mi not in taken for c in m["contacts"]]
 
 
-def wolf_timeline(frames, start, end):
-    """[(t, animation)] of every start of Wolf's in the fight but the additive layers."""
+def wolf_timeline(frames, start, end, layers=False):
+    """[(t, animation)] of every start of Wolf's in the fight; the additive layers too when `layers` (a layer can be
+    evidence of a contact, AddDamageStart_F under the Sakura Dance, but it is no action of his)."""
     out, prev = [], []
     for k in range(start, end):
         wolf = frames[k][1]
         cur = wolf[3] if wolf else []
-        out += [(frames[k][0], a) for a in fights.started(prev, cur) if not is_layer(a)]
+        out += [(frames[k][0], a) for a in fights.started(prev, cur) if layers or not is_layer(a)]
         prev = cur
     return out
 
 
+def action(a):
+    """The response an action of Wolf's gives when it is the latest one (doing()), with its tool, or None."""
+    cls = wolf_class(a)
+    if cls == "step":
+        return "dodge", None
+    if cls in ("jump", "jump_kick") and not is_landing(a):
+        return "jump", None
+    if cls == "prosthetic":
+        return "prosthetic", wolf_classes()[a][2]
+    if cls in ATTACKS:
+        return "attack", None
+    if a in PRESSES:
+        return "guard_up", None
+    return None, None
+
+
 def doing(timeline, times, start, end):
-    """What Wolf was doing as a hit came: of his starts up to `end` (the contact, the window's end, or a projectile's
-    arrival), the latest that is a step from STEP_LEAD before `start` (dodge), a jump or jump kick from JUMP_LEAD before
-    it with no landing between it and `start` (jump), a prosthetic tool from TOOL_LEAD before it (prosthetic), or an
-    attack of his, or his attack the boss deflected, from ATTACK_LEAD before it (attack; owner, 2026-12-12: the 12-09 test
-    video at 5:03.1, his step attack cut short by Isshin's 3023), or a guard press from GUARD_LEAD before it not let go
-    before `start` (guard_up: he raised his guard and the game gave no verdict, the hit did not reach him or could not be
-    guarded; owner, 2026-12-12: the 12-09 test video at 5:58.0). (response, tool, (animation, its start)) or
-    (None, None, None)."""
-    lo = start - max(STEP_LEAD, JUMP_LEAD, TOOL_LEAD, ATTACK_LEAD, GUARD_LEAD)
+    """What Wolf was doing as a hit came: his latest action up to `end` (the contact, the window's end, or a
+    projectile's arrival). An action started after the window opened counts (a step or a press during it); other
+    starts there are passed over (he lands from a jump after the window opened). Before the window, the latest start
+    that is not TRANSPARENT decides: an action gives its response while it is within its LEADS of the window (a step
+    STEP_LEAD, a jump JUMP_LEAD with no landing before the window, a prosthetic tool TOOL_LEAD, an attack of his or his
+    attack the boss deflected ATTACK_LEAD, a guard press GUARD_LEAD), anything else (moving, landing, letting go of the
+    guard, a Mikiri counter, ...) or an action older than its lead gives None: an earlier action does not take over
+    (review of 2026-12-12: the Tomoe excerpt's 3092 hit 4 came 0.43 s after his back step, which had followed a press).
+    Struck by an earlier hit, he is doing nothing of his own. (response, tool, (animation, its start)) or
+    (None, None, None). Owner, 2026-12-12: attack (the 12-09 test video at 5:03.1), guard_up (at 5:58.0)."""
+    lo = start - max(LEADS.values())
     near = timeline[bisect_right(times, lo):bisect_right(times, end)]
-    for j in range(len(near) - 1, -1, -1):
-        ts, a = near[j]
+    for ts, a in reversed(near):
         cls = wolf_class(a)
         if cls in STRUCK:
-            break               # struck by an earlier hit: what he was doing before it is over
-        if cls == "step" and ts >= start - STEP_LEAD:
-            return "dodge", None, (a, ts)
-        if cls in ("jump", "jump_kick") and not is_landing(a) and ts >= start - JUMP_LEAD and \
-                not any(is_landing(b) and tb <= start for tb, b in near[j + 1:]):
-            return "jump", None, (a, ts)
-        if cls == "prosthetic" and ts >= start - TOOL_LEAD:
-            return "prosthetic", wolf_classes()[a][2], (a, ts)
-        if cls in ATTACKS and ts >= start - ATTACK_LEAD:
-            return "attack", None, (a, ts)
-        if a in PRESSES and ts >= start - GUARD_LEAD and not any(b in RELEASES and tb <= start for tb, b in near[j + 1:]):
-            return "guard_up", None, (a, ts)
+            return None, None, None
+        resp, tool = action(a)
+        if ts > start:
+            if resp:
+                return resp, tool, (a, ts)
+            continue
+        if resp is None:
+            if cls in TRANSPARENT and a not in RELEASES:
+                continue
+            return None, None, None
+        if ts >= start - LEADS[resp]:
+            return resp, tool, (a, ts)
+        return None, None, None
     return None, None, None
 
 
@@ -302,12 +335,15 @@ def press_before(timeline, times, t):
     return None, None
 
 
-def repressed(press, earlier, t):
-    """A deflect that cost HP like a guard (owner, 2026-12-12): the press it came with started in the very frame the hit
-    landed, and the press before it had let its window lapse. The game took the HP and posture of a guard and played its
-    sound, but Wolf's animation and the sparks were a deflect's (the 12-09 test video at 7:40.9; the HP and posture it
-    cost equal a guard's of the same attack). 8 of the 10 deflects with an HP loss in the local logs."""
-    return bool(press and earlier and abs(t - press[1]) <= FRAME + 0.005 and t - earlier[1] > PRESSES[earlier[0]])
+def repressed(press, t, physical_only):
+    """A deflect that cost HP like a guard (owner, 2026-12-12): the guard was pressed in the very frame the hit landed,
+    and the attack carries no damage a deflect lets through (non_physical()). The game took a guard's HP and posture and
+    played its sound, but Wolf's animation and the sparks were a deflect's (the 12-09 test video at 7:40.9 and 18:43.1;
+    the HP and posture it cost equal a guard's of the same attack). The HP loss is what tells it: of the 66 deflects
+    and guards in the local logs whose press came in the hit's frame, 49 deflects cost nothing (perfect), 15 deflects
+    and 2 guards cost a guard's HP; how long before the earlier press was, and whether he let go in between, made no
+    difference (review of 2026-12-12)."""
+    return bool(press and abs(t - press[1]) <= FRAME + 0.005 and physical_only)
 
 
 def read_hits(frames, ov, start, end, occs, events, rows):
@@ -319,7 +355,8 @@ def read_hits(frames, ov, start, end, occs, events, rows):
     hits = enumerate_hits(occs)
     contacts = []
     timeline = wolf_timeline(frames, start, end)
-    for t, a in timeline:
+    everything = wolf_timeline(frames, start, end, layers=True)
+    for t, a in everything:
         cls = wolf_class(a)
         if a in fights.CHARGE_ANIMS:
             contacts.append({"t": t, "kind": "lightning", "anim": a})
@@ -365,6 +402,14 @@ def read_hits(frames, ov, start, end, occs, events, rows):
     for key, hi in hit_of.items():
         hits[hi]["events"].append(by_key[key])
     times = [t for t, _ in timeline]
+    every_t = [t for t, _ in everything]
+    claimed = set()                             # the reversed lightnings striking the boss, each to one hit
+    for h in hits:
+        for c in h["contacts"]:
+            if c["kind"] == "lightning":
+                t = struck_after(ov, c["t"], claimed)
+                if t is not None:
+                    claimed.add(t)
     flights = defaultdict(list)                 # a volley's flight times, to tell when its other shots arrived
     for h in hits:
         if h["kind"] == "bullet" and h["contacts"]:
@@ -392,13 +437,27 @@ def read_hits(frames, ov, start, end, occs, events, rows):
             h["response"], h["tool"], h["state"] = resp or "none", tool, state
         types = {e["type"] for e in h["events"]}
         cost_hp = any(c["kind"] == "damage" for c in h["contacts"])
-        if h["response"] == "deflect" and cost_hp and repressed(press, earlier, ref):
+        physical_only = (h["boss"], h["char"], h["anim"]) not in non_physical()
+        if h["response"] == "deflect" and cost_hp and repressed(press, ref, physical_only):
             h["response"] = "guard"
             h["flags"].append("repress")
         guarded_in_time = bool(press and press[2] and ref - press[1] > FRAME / 2)
-        if not verdicts and "death" in kinds and guarded_in_time and (h["char"], h["anim"]) not in perils:
+        leaks = not physical_only and (h["char"], h["anim"]) not in perils
+        if not verdicts and "death" in kinds and guarded_in_time and leaks:
             h["response"] = "deflect"
             h["flags"].append("died")
+        if h["response"] == "attack" and kinds and not cost_hp:
+            t = struck_after(ov, ref, claimed)
+            if t is not None:
+                claimed.add(t)
+                h["response"] = "lightning"
+                h["flags"].append("art")
+        unknown = [(a, t) for t, a in everything[bisect_right(every_t, h["t0"] - UNKNOWN_SPAN):
+                                                 bisect_right(every_t, ref + 0.2)]
+                   if wolf_class(a) == "unknown"]
+        if unknown:
+            h["flags"].append("unknown")
+            h["unknown"] = unknown
         out = [x for x in ("damage", "posture_break", "death") if x in types]
         if "damage" not in out and any("reversal" in c for c in h["contacts"]):
             out.insert(0, "damage")
@@ -421,6 +480,14 @@ def read_hits(frames, ov, start, end, occs, events, rows):
         for hi in idx:
             hits[hi].setdefault("failure", ri)
     return hits, links, stray
+
+
+def struck_after(ov, t, claimed):
+    """The first time after t, within fights.REVERSAL_WINDOW, that Boss.reversal (the boss Wolf can strike with his own
+    lightning) lost REVERSAL_HP or more in one frame and that no other hit claimed: a lightning sent back. None for a
+    boss without lightning or when there is none."""
+    lo, hi = fights.REVERSAL_WINDOW
+    return next((x for x in getattr(ov, "struck", ()) if lo <= x - t <= hi and x not in claimed), None)
 
 
 def why_no_hit(e, hits, by_key):

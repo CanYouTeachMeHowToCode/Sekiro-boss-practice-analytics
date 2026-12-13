@@ -478,7 +478,9 @@ class Hit:
     press: int | None = None
     press_s: float | None = None
     press_window: bool | None = None
-    flags: tuple[str, ...] = ()                     # repress: a deflect's animation, a guard's cost (responses.repressed)
+    # repress: a deflect's animation, a guard's cost (responses.repressed); died: his death hid his deflect; art: a
+    # lightning sent back by a combat art (the Sakura Dance); unknown: an animation of his the class table does not know
+    flags: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -549,7 +551,8 @@ def analyze(path, boss="genichiro-ashina"):
             outcomes=h["outcomes"],
             contact_s=round(h["contact_s"] - t0, 3) if h["contact_s"] is not None else None,
             wolf=tuple(sorted({(c["anim"], round(c["t"] - h["t0"], 3)) for c in h["contacts"] if c.get("anim")}
-                              | ({(h["state"][0], round(h["state"][1] - h["t0"], 3))} if h["state"] else set()),
+                              | ({(h["state"][0], round(h["state"][1] - h["t0"], 3))} if h["state"] else set())
+                              | {(a, round(t - h["t0"], 3)) for a, t in h.get("unknown", ())},
                               key=lambda x: (x[1], x[0]))),
             events=tuple((e["type"], round(e["t"] - t0, 3)) for e in sorted(h["events"], key=lambda e: e["t"])),
             failure=h.get("failure"),
