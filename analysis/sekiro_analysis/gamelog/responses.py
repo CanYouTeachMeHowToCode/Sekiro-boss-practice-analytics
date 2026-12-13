@@ -29,11 +29,12 @@ Verdicts left over mean a hit the occurrences missed; read_hits() returns them.
 
 What Wolf did (response):
   deflect, guard, mikiri, lightning   the game's verdict that fell to the hit
-  dodge, jump, prosthetic             otherwise what he was doing as it came: of his starts until the contact (or the
+  dodge, jump, prosthetic, attack     otherwise what he was doing as it came: of his starts until the contact (or the
                                       window's end, or the volley's usual flight after a shot, BULLET_REACH when no shot
                                       of it met him), the latest step from STEP_LEAD before the window, jump or jump kick
-                                      from JUMP_LEAD before it with no landing before the window opened, or prosthetic
-                                      tool from TOOL_LEAD before it (the tool is its ID range: 704 = shuriken)
+                                      from JUMP_LEAD before it with no landing before the window opened, prosthetic
+                                      tool from TOOL_LEAD before it (the tool is its ID range: 704 = shuriken), or attack
+                                      of his (or his attack the boss deflected) from ATTACK_LEAD before it
   none                                no response observed
   unclear                             verdicts of two kinds fell to one hit
 A deflect that cost HP like a guard is a guard, flagged repress (owner, 2026-12-12; repressed()): pressed again in the
@@ -65,7 +66,8 @@ TABLES = Path(__file__).resolve().parent / "tables"
 PRE, POST = fa.HIT_LOOKBACK, fa.HIT_LOOKBACK + fa.WINDOW_SLACK
 LAG = 0.1       # Wolf's verdict, reaction or HP drop shows this long after an attack window at most (99% within 0.02 s)
 BULLET_FLIGHT = fa.BULLET_FLIGHT
-STEP_LEAD, JUMP_LEAD, TOOL_LEAD = 0.4, 1.2, 1.0
+STEP_LEAD, JUMP_LEAD, TOOL_LEAD, ATTACK_LEAD = 0.4, 1.2, 1.0, 1.0
+ATTACKS = ("own_attack", "own_attack_deflected")    # his own attack, or his attack the boss just deflected
 THROW_SPAN = 4.0                # a catch's throw damages Wolf this long after the catch's window opened at most
 BULLET_REACH = 0.3              # when no shot of a volley met Wolf: how long after the shot it may have reached him
 VERDICTS = ("deflect", "guard", "mikiri")           # Wolf's classes that are the game's verdict on a hit
@@ -248,9 +250,11 @@ def wolf_timeline(frames, start, end):
 def doing(timeline, times, start, end):
     """What Wolf was doing as a hit came: of his starts up to `end` (the contact, the window's end, or a projectile's
     arrival), the latest that is a step from STEP_LEAD before `start` (dodge), a jump or jump kick from JUMP_LEAD before
-    it with no landing between it and `start` (jump), or a prosthetic tool from TOOL_LEAD before it (prosthetic).
-    (response, tool, (animation, its start)) or (None, None, None)."""
-    lo = start - max(STEP_LEAD, JUMP_LEAD, TOOL_LEAD)
+    it with no landing between it and `start` (jump), a prosthetic tool from TOOL_LEAD before it (prosthetic), or an
+    attack of his, or his attack the boss deflected, from ATTACK_LEAD before it (attack; owner, 2026-12-12: the 12-09 test
+    video at 5:03.1, his step attack cut short by Isshin's 3023). (response, tool, (animation, its start)) or
+    (None, None, None)."""
+    lo = start - max(STEP_LEAD, JUMP_LEAD, TOOL_LEAD, ATTACK_LEAD)
     near = timeline[bisect_right(times, lo):bisect_right(times, end)]
     for j in range(len(near) - 1, -1, -1):
         ts, a = near[j]
@@ -262,6 +266,8 @@ def doing(timeline, times, start, end):
             return "jump", None, (a, ts)
         if cls == "prosthetic" and ts >= start - TOOL_LEAD:
             return "prosthetic", wolf_classes()[a][2], (a, ts)
+        if cls in ATTACKS and ts >= start - ATTACK_LEAD:
+            return "attack", None, (a, ts)
     return None, None, None
 
 

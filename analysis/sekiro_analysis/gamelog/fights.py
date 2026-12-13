@@ -464,7 +464,8 @@ class Hit:
     animation: int
     kind: str                                       # attack or bullet
     number: int                                     # its place among the hits of its animation, from 1
-    response: str                                   # deflect, guard, mikiri, lightning, dodge, jump, prosthetic, none, unclear
+    response: str                                   # deflect, guard, mikiri, lightning, dodge, jump, prosthetic, attack, none,
+                                                    # unclear
     tool: int | None                                # the prosthetic tool (its ID range, 704 = shuriken) when prosthetic
     outcomes: tuple[str, ...]                       # damage, posture_break, death, both_recoil; or contact; or no_contact
     contact_s: float | None                         # when it met Wolf, into the fight

@@ -332,7 +332,7 @@ def test_lightning_caught_is_a_response_and_its_cost_no_failure(fight):
     assert (smash.animation, smash.response, smash.outcomes) == (3043, "jump", ("damage",))
     assert [e for e, _ in smash.events] == ["damage", "damage"]
     killed = fight.hits[fight.failures[1].hits[0]]
-    assert (killed.animation, killed.response, killed.outcomes) == (3000, "none", ("damage", "death"))
+    assert (killed.animation, killed.response, killed.outcomes) == (3000, "attack", ("damage", "death"))   # he was attacking
 
 
 def test_a_catch_takes_the_damage_of_its_throw():
@@ -343,9 +343,10 @@ def test_a_catch_takes_the_damage_of_its_throw():
     (fight,) = fights.analyze(OWL_LOG, bosses.OWL_FATHER)
     assert not [h for h in fight.hits if h.animation == 4110]
     (catch,) = [fight.hits[i] for i in fight.failures[0].hits]
-    assert (catch.animation, catch.response, catch.outcomes) == (3041, "none", ("damage", "death"))
+    # the counter catches Wolf's thrust: he was attacking (owner, 2026-12-12: an attack is a response)
+    assert (catch.animation, catch.response, catch.outcomes) == (3041, "attack", ("damage", "death"))
     assert [e for e, _ in catch.events] == ["damage", "damage", "death"]
-    assert catch.wolf[0][0] == 221600120                     # grabbed
+    assert [a for a, _ in catch.wolf] == [50313001, 221600120]        # his step attack (GroundStepAttack_F), grabbed
 
 
 def test_floating_passage_hit_by_hit_and_the_repartition():
