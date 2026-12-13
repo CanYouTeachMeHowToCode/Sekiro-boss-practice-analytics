@@ -195,12 +195,12 @@ def reverse(log, fight):
     hp_drops = [start + t for t, _, _ in fight.hp_drops]
     out = []
 
-    def behind(t, verdicts):
-        return any(-REACT_AFTER - REVERSE_SLACK <= c - t <= REVERSE_SLACK and (not verdicts or h.response in SETTLED)
-                   for c, h in met)
+    def behind(t, verdicts, after=REVERSE_SLACK):
+        """A hit met Wolf up to `after` before t: at most a moment for a drop, longer for the boss's reaction."""
+        return any(-after <= c - t <= REVERSE_SLACK and (not verdicts or h.response in SETTLED) for c, h in met)
     times = [t for t, _ in log.timeline]
     for t, kind, a in log.reactions:
-        if start <= t <= end and not behind(t, True):
+        if start <= t <= end and not behind(t, True, REACT_AFTER):
             out.append((t - start, f"Boss 的反应 {a}（{'被弹开' if kind == 'deflect' else '被格挡'}）"))
     for t, lost, left in log.boss_drops:
         if not start <= t <= end or behind(t, True):
