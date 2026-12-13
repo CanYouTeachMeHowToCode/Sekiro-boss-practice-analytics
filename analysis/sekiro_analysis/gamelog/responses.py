@@ -36,6 +36,13 @@ What Wolf did (response):
                                       tool from TOOL_LEAD before it (the tool is its ID range: 704 = shuriken)
   none                                no response observed
   unclear                             verdicts of two kinds fell to one hit
+A deflect that cost HP like a guard is a guard, flagged repress (owner, 2026-12-12; repressed()): pressed again in the
+very frame the hit landed, after the earlier press's window had lapsed. A deflect that costs HP for another reason stays
+a deflect: the Mortal Blade's slashes (judges 420, 421 of the Way of Tomoe) carry magic damage (AtkMag 128 beside
+AtkPhys 32), which a deflect does not stop (the owner: only the Suzaku's Lotus Umbrella or Divine Confetti does), and
+Owl's 3017 slash fire damage (AtkFire 104 beside AtkPhys 104): the three other deflects with an HP loss in the logs.
+Each hit also keeps Wolf's guard behind it (press_before()): which press, how long before, and whether its window
+(PRESSES, from his TAE) was still open.
 What came of it (outcomes):
   damage, posture_break, death   Wolf's events that fall to the hit: an HP drop as above, a posture break to the hit
                                  that broke it (as in the failures), a death to the hit that killed
@@ -67,6 +74,14 @@ MOMENT = 0.1                                        # contacts this close are on
 STRUCK = ("hit", "posture_break", "grabbed", "death")
 SHOCK = {192920, 193020}                            # the lightning shock on the ground: struck, not caught
 REPARTITION = {50139900, 50139910, 50139930, 50129910, 50129930}
+# Wolf's guard-raise animations, one per press of the guard button, and the perfect-deflect window each opens: SpEffect
+# 105010 in their TAE events (c0000 a050_2030xx, read 2026-12-12). Pressing again soon after plays the next one with a
+# shorter window, the game's penalty for mashing; the fourth has none. In the local logs every guard came outside the
+# window of the latest press, and 91% of the deflects inside it (most of the rest right after another deflect).
+PRESSES = {50203000: 0.2, 50203002: 0.2, 50203005: 0.1, 50203006: 0.0667, 50203007: 0.0, 50203001: 0.4, 50203300: 0.2}
+RELEASES = {50203010, 50203012}                     # DeflectGuardToStand, ...MoveRun: the guard let go
+PRESS_LOOKBACK = 10.0           # a press longer ago than this is not read as the guard behind a hit
+FRAME = 1 / 60
 
 
 @lru_cache(maxsize=None)
@@ -250,6 +265,31 @@ def doing(timeline, times, start, end):
     return None, None, None
 
 
+def press_before(timeline, times, t):
+    """Wolf's guard behind a hit at t (its contact, or its window's opening): the latest press up to PRESS_LOOKBACK
+    before t that was not let go before t, and the press before it. ((animation, start, window open at t) or None,
+    the earlier press's (animation, start) or None). The window counts a frame later: Wolf's contact shows up to a
+    frame after the game resolved it."""
+    near = timeline[bisect_right(times, t - PRESS_LOOKBACK):bisect_right(times, t + FRAME / 2)]
+    for j in range(len(near) - 1, -1, -1):
+        ts, a = near[j]
+        if a in RELEASES:
+            return None, None
+        if a in PRESSES:
+            earlier = next(((tb, b) for tb, b in reversed(timeline[:bisect_right(times, ts) - 1]) if b in PRESSES), None)
+            open_ = PRESSES[a] > 0 and t - ts <= PRESSES[a] + FRAME
+            return (a, ts, open_), (earlier[1], earlier[0]) if earlier else None
+    return None, None
+
+
+def repressed(press, earlier, t):
+    """A deflect that cost HP like a guard (owner, 2026-12-12): the press it came with started in the very frame the hit
+    landed, and the press before it had let its window lapse. The game took the HP and posture of a guard and played its
+    sound, but Wolf's animation and the sparks were a deflect's (the 12-09 test video at 7:40.9; the HP and posture it
+    cost equal a guard's of the same attack). 8 of the 10 deflects with an HP loss in the local logs."""
+    return bool(press and earlier and abs(t - press[1]) <= FRAME + 0.005 and t - earlier[1] > PRESSES[earlier[0]])
+
+
 def read_hits(frames, ov, start, end, occs, events, rows):
     """The fight's hits with their response and outcomes, the failures' links to them, and the verdicts that fell to
     no hit. frames: the whole log's (the fight is start..end); occs: fights.move_occurrences(); events:
@@ -308,7 +348,10 @@ def read_hits(frames, ov, start, end, occs, events, rows):
     for h in hits:
         kinds = {c["kind"] for c in h["contacts"]}
         verdicts = [c for c in h["contacts"] if c["kind"] in RESPONDED]
-        h["tool"], h["state"] = None, None
+        h["tool"], h["state"], h["flags"] = None, None, []
+        ref = min((c["t"] for c in h["contacts"]), default=h["t0"])
+        press, earlier = press_before(timeline, times, ref)
+        h["press"] = (press[0], ref - press[1], press[2]) if press else None
         if len({c["kind"] for c in verdicts}) > 1:
             h["response"] = "unclear"
         elif verdicts:
@@ -324,6 +367,10 @@ def read_hits(frames, ov, start, end, occs, events, rows):
             resp, tool, state = doing(timeline, times, h["t0"], until)
             h["response"], h["tool"], h["state"] = resp or "none", tool, state
         types = {e["type"] for e in h["events"]}
+        cost_hp = any(c["kind"] == "damage" for c in h["contacts"])
+        if h["response"] == "deflect" and cost_hp and repressed(press, earlier, ref):
+            h["response"] = "guard"
+            h["flags"].append("repress")
         out = [x for x in ("damage", "posture_break", "death") if x in types]
         if "damage" not in out and any("reversal" in c for c in h["contacts"]):
             out.insert(0, "damage")

@@ -273,6 +273,37 @@ def test_a_shot_dodged_in_a_volley_takes_no_contact():
     assert responses.doing(timeline, [t for t, _ in timeline], 10.7, 10.75) == (None, None, None)
 
 
+def test_each_hit_keeps_the_guard_press_behind_it():
+    """Wolf's guard-raise animation tells which press it was; the window it opens is in his TAE (0.2 s for the first press,
+    0.1 s when pressed again soon after). The Isshin excerpt's quad shots: the last shot guarded at a cost came 0.13 and
+    0.15 s after a second press, past its shortened window."""
+    from sekiro_analysis.gamelog import bosses, responses
+
+    (fight,) = fights.analyze(ISSHIN_LOG, bosses.ISSHIN)
+    shots = [h for h in fight.hits if h.animation == 100003018]
+    last = [(h.press, h.press_s, h.press_window) for h in shots if h.number == 4]
+    assert last == [(50203005, 0.133, False), (50203005, 0.15, False)]
+    assert shots[0].press in responses.PRESSES and shots[0].press_window          # the first shot deflected in time
+    assert all(h.press is not None for h in fight.hits if h.response in ("deflect", "guard"))
+
+
+def test_a_deflect_pressed_again_in_the_frame_of_the_hit_is_a_guard():
+    """The 12-09 test video at 7:40.9 (owner, 2026-12-12): the first press's window had lapsed, the second press came in
+    the frame the hit landed. The game took a guard's HP, posture and sound; the animation was a deflect's."""
+    from sekiro_analysis.gamelog import responses
+
+    def read(timeline, t):
+        press, earlier = responses.press_before(timeline, [x for x, _ in timeline], t)
+        return press, earlier, responses.repressed(press, earlier, t)
+
+    press, earlier, again = read([(10.0, 50203000), (10.234, 50203005)], 10.234)
+    assert press == (50203005, 10.234, True) and earlier == (50203000, 10.0) and again
+    assert not read([(10.0, 50203000), (10.1, 50203005)], 10.1)[2]          # the first window was still open
+    assert not read([(10.0, 50203000)], 10.15)[2]                            # one press, in its window
+    assert read([(10.0, 50203000), (10.05, 50203010)], 10.15)[:2] == (None, None)   # let go before the hit
+    assert read([(10.0, 50203000), (10.1, 50203005), (10.15, 50203006), (10.2, 50203007)], 10.21)[0][2] is False
+
+
 def test_a_hit_is_timed_by_the_frames_of_its_play():
     """The Isshin log of 2026-12-04 was paused for 8 s with his 3045 at 0.9 s: its shot came 8 s later than its start
     plus the window's offset."""

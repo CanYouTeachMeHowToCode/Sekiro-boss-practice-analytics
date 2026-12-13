@@ -471,6 +471,13 @@ class Hit:
     wolf: tuple[tuple[int, float], ...]             # the Wolf animations it was read from: (animation, seconds after time_s)
     events: tuple[tuple[str, float], ...]           # Wolf's events that fall to it: (type, seconds into the fight)
     failure: int | None                             # index into Fight.failures
+    # Wolf's guard behind it (responses.press_before): the guard-raise animation of his latest press (50203000 the first,
+    # 50203005-50203007 pressed again soon after), seconds from that press to the contact (or the window's opening), and
+    # whether its perfect-deflect window was still open then; None when he was not guarding
+    press: int | None = None
+    press_s: float | None = None
+    press_window: bool | None = None
+    flags: tuple[str, ...] = ()                     # repress: a deflect's animation, a guard's cost (responses.repressed)
 
 
 @dataclass(frozen=True)
@@ -544,7 +551,11 @@ def analyze(path, boss="genichiro-ashina"):
                               | ({(h["state"][0], round(h["state"][1] - h["t0"], 3))} if h["state"] else set()),
                               key=lambda x: (x[1], x[0]))),
             events=tuple((e["type"], round(e["t"] - t0, 3)) for e in sorted(h["events"], key=lambda e: e["t"])),
-            failure=h.get("failure")) for h in found)
+            failure=h.get("failure"),
+            press=h["press"][0] if h["press"] else None,
+            press_s=round(h["press"][1], 3) if h["press"] else None,
+            press_window=h["press"][2] if h["press"] else None,
+            flags=tuple(h["flags"])) for h in found)
         occurrences = tuple(Occurrence(
             start_s=round(o["start"] - t0, 3), end_s=round(o["end"] - t0, 3), first_damage_s=round(o["first"] - t0, 3),
             phase=o["phase"], moves=tuple(o["moves"]), animations=tuple(o["anims"]), hit=bool(o["failures"]))
