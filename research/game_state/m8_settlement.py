@@ -13,7 +13,8 @@ re-press from the HP it cost. The settlement shows in three other places of the 
                  what a deflect does. The worth of one AtkStam is the save's; it is calibrated in each log from the hits
                  with a deflect's boss_posture or reaction
 Each hit gets "deflect", "guard", "none" (no trace) or "conflict" (traces of both). A melee attack with posture to take
-that took none from the boss is a guard's trace too; shots never cost him any, and attacks of AtkStam 0 cost nobody any.
+that took none from the boss is a guard's trace too, unless his HP changed then (a deathblow refills it and his posture);
+shots never cost him any, and attacks of AtkStam 0 cost nobody any.
 
 reverse() looks the other way: traces with no hit of the recognition behind them, which a missed hit would leave.
 """
@@ -101,10 +102,13 @@ class Log:
                 prev[c] = v[2]
         self.timeline = responses.wolf_timeline(frames, 0, len(frames))
         self.boss_drops, self.wolf_drops = [], []           # (t, posture lost, left), (t, posture lost, HP lost, left)
+        self.boss_hp = []                                   # (t,) of every change of the boss's HP
         for k in range(1, len(self.t)):
             for key, (hp, post) in self.chars[k].items():
                 if key in self.chars[k - 1]:
                     hp0, post0 = self.chars[k - 1][key]
+                    if hp != hp0:
+                        self.boss_hp.append((self.t[k],))
                     if post0 - post > DROP and hp == hp0 and hp > 0:
                         self.boss_drops.append((self.t[k], post0 - post, post))
             if self.wolf[k] and self.wolf[k - 1]:
@@ -129,7 +133,7 @@ def traces(log, hit, start, scale):
     if drop:
         found.add("deflect")
         seen["boss_posture"] = drop
-    elif hit.kind == "attack" and stam and 0 not in stam:
+    elif hit.kind == "attack" and stam and 0 not in stam and not any(near(log.boss_hp, t, BEFORE, AFTER)):
         found.add("guard")
         seen["boss_posture"] = 0
     kinds = {k for _, k, _ in near(log.reactions, t, REACT_BEFORE, REACT_AFTER)}
