@@ -304,6 +304,20 @@ def test_a_deflect_pressed_again_in_the_frame_of_the_hit_is_a_guard():
     assert read([(10.0, 50203000), (10.1, 50203005), (10.15, 50203006), (10.2, 50203007)], 10.21)[0][2] is False
 
 
+def test_a_guard_raised_without_a_verdict_is_guard_up():
+    """The 12-09 test video at 5:58.0 (owner, 2026-12-12): Wolf pressed guard 0.14 s before Isshin's 3011 and let go
+    0.17 s after its window opened; it did not reach him. Letting go before the window opened is no guard."""
+    from sekiro_analysis.gamelog import responses
+
+    def doing(timeline, start, end):
+        return responses.doing(timeline, [t for t, _ in timeline], start, end)[0]
+
+    assert doing([(9.17, 400), (9.86, 50203000), (10.17, 50203010)], 10.0, 10.13) == "guard_up"
+    assert doing([(9.5, 50203000), (9.9, 50203010)], 10.0, 10.13) is None              # let go before
+    assert doing([(9.5, 50203000), (9.8, 213304)], 10.0, 10.13) == "dodge"             # the latest action counts
+    assert doing([(8.5, 50203000)], 10.0, 10.13) is None                               # longer ago than GUARD_LEAD
+
+
 def test_a_hit_is_timed_by_the_frames_of_its_play():
     """The Isshin log of 2026-12-04 was paused for 8 s with his 3045 at 0.9 s: its shot came 8 s later than its start
     plus the window's offset."""
@@ -358,7 +372,7 @@ def test_floating_passage_hit_by_hit_and_the_repartition():
     passage = [h for h in fight.hits if h.animation in (3068, 3092)]
     assert [(h.animation, h.number, h.response) for h in passage] == [
         (3068, 1, "deflect"), (3068, 2, "deflect"), (3092, 1, "deflect"), (3092, 2, "deflect"), (3092, 3, "dodge"),
-        (3092, 4, "none"), (3092, 5, "deflect"), (3092, 6, "deflect"), (3092, 7, "deflect")]
+        (3092, 4, "guard_up"), (3092, 5, "deflect"), (3092, 6, "deflect"), (3092, 7, "deflect")]
     assert passage[-1].outcomes == ("both_recoil",) and passage[-1].wolf[0][0] == 50139910
     assert len({h.occurrence for h in passage}) == 1
 
