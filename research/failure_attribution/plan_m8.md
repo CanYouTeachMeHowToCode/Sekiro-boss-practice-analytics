@@ -148,6 +148,8 @@ M8 只记事实，不评价。"这一招你处理得好不好"留给 M7。
 
 **录像**：天守阁弦一郎新打 2 场、一心新打 1 场；辅助程序记日志，同时开 Steam 录像（60 帧，1080p 或以上），不开开发者菜单。用掉血时刻对齐录像（和第 7 步一样）。冻结的版本记下提交号。
 
+**每一招分几下**：见 [`research/game_state/m8_hits_per_move.md`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/blob/feature/m8-responses/research/game_state/m8_hits_per_move.md)（分支 `feature/m8-responses`，从程序用的表生成）：天守阁弦一郎和一心每一招的动画、每个动画有几下、每一下在动画开始后几秒、刀还是射击、有没有危字，以及本机日志里每一下出现的次数。
+
 **你标什么**：每一下的应对（上面十一种，或"看不清"）和结果（六种，或"看不清"）。盲标：标注页不显示程序的应对和结果。
 
 **三组样本**，种子在你开始打之前定好（20261213），允许重叠，同一下只标一次：
