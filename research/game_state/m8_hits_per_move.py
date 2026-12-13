@@ -1,4 +1,4 @@
-"""What counts as one hit (一下) of each move, for the M8 measurement (research/failure_attribution/plan_m8.md, step 3):
+"""What counts as one hit (一下) of each move of the four bosses, for M8 (research/failure_attribution/plan_m8.md, step 3):
 every product move of a boss, the animations of its AI chains, and each animation's hits as the analysis counts them
 (analysis/sekiro_analysis/gamelog/responses.py: hit_windows), with how often each hit was reached in the local logs.
 
@@ -18,7 +18,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "analysis"))
 from sekiro_analysis.gamelog import attribution as fa, bosses, chains, responses  # noqa: E402
 
-BOSSES = [(bosses.GENICHIRO, "天守阁弦一郎"), (bosses.ISSHIN, "剑圣 苇名一心")]
+BOSSES = [(bosses.GENICHIRO, "天守阁弦一郎"), (bosses.ISSHIN, "剑圣 苇名一心"), (bosses.TOMOE, "巴流 苇名弦一郎"),
+          (bosses.OWL_FATHER, "义父（连同他的鸟）")]
+CHARACTER = {"c5070": "鸟"}
 KIND = {"attack": "刀", "bullet": "射击"}
 
 
@@ -47,6 +49,7 @@ def main():
           "- 只数实际到达的判定：出招中途被打断、取消，没播到的那几下不算。",
           "- 抓住之后的投技动画（4100、4110）不单独算一下，它的伤害算在\"抓住\"那一下上。",
           "- \"判定时间\"是从这个动画开始算起的秒数；带 危 的动画开头会闪危字（危字出现的时刻也列出）。",
+          "- 义父的鸟（c5070）和义父算同一场，它的动画后面注\"（鸟）\"。",
           "- \"日志里\"是本机 15 份辅助程序日志里，这一招在这几个阶段里这一下实际到达的次数。一下只算进它所在的那一次出招的招式；同一个动画在不同招式里分开数。", ""]
     for boss, title in BOSSES:
         c = chains.chains_of(boss)
@@ -86,7 +89,8 @@ def main():
                 for n, (k, s, e) in enumerate(hits, 1):
                     seen = sum(reached.get((boss.slug, slug, q, a, n), 0) for q in phs)
                     total += seen
-                    rows.append(f"| {ph} | {name(a)} | 第 {n} 下 | {KIND[k]} | {s:.2f}–{e:.2f} 秒 | {mark if n == 1 else ''} | {seen} |")
+                    who = f"（{CHARACTER[ch]}）" if ch in CHARACTER else ""
+                    rows.append(f"| {ph} | {name(a)}{who} | 第 {n} 下 | {KIND[k]} | {s:.2f}–{e:.2f} 秒 | {mark if n == 1 else ''} | {seen} |")
             md += [f"### {zh.get(slug, slug)}（`{slug}`）", "", "| 阶段 | 动画 | 第几下 | 类型 | 判定时间 | 危 | 日志里 |",
                    "|---|---|---|---|---|---|---|", *rows, ""]
         md += [f"（{title}合计：日志里 {total} 下）", ""]
