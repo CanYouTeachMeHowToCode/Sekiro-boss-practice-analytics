@@ -48,7 +48,7 @@ a deflect: the Mortal Blade's slashes (judges 420, 421 of the Way of Tomoe) carr
 AtkPhys 32), which a deflect does not stop (the owner: only the Suzaku's Lotus Umbrella or Divine Confetti does), and
 Owl's 3017 slash fire damage (AtkFire 104 beside AtkPhys 104): the three other deflects with an HP loss in the logs.
 Each hit also keeps Wolf's guard behind it (press_before()): which press, how long before, and whether its window
-(PRESSES, from his TAE) was still open.
+(PRESSES, from his TAE) was still open. A press right after a deflect shows as a layer (REPRESS).
 What came of it (outcomes):
   damage, posture_break, death   Wolf's events that fall to the hit: an HP drop as above, a posture break to the hit
                                  that broke it (as in the failures), a death to the hit that killed
@@ -87,8 +87,16 @@ REPARTITION = {50139900, 50139910, 50139930, 50129910, 50129930}
 # Wolf's guard-raise animations, one per press of the guard button, and the perfect-deflect window each opens: SpEffect
 # 105010 in their TAE events (c0000 a050_2030xx, read 2026-12-12). Pressing again soon after plays the next one with a
 # shorter window, the game's penalty for mashing; the fourth has none. In the local logs every guard came outside the
-# window of the latest press, and 91% of the deflects inside it (most of the rest right after another deflect).
-PRESSES = {50203000: 0.2, 50203002: 0.2, 50203005: 0.1, 50203006: 0.0667, 50203007: 0.0, 50203001: 0.4, 50203300: 0.2}
+# window of the latest press.
+# A press in the first 0.3 s of a deflect or a guard plays AddHardDeflectGuard instead (299060, a layer over it; owner,
+# 2026-12-13): the deflect carries SpEffect 100285 (ref 228) that long, and c0000_transition.hks answers a guard press
+# under it with this layer, whose TAE opens a window of its own (105010 at 0-0.3 s) and keeps the press (100382, ref 411).
+# At 0.3 s the deflect can be left (100383, ref 412) and the script raises the guard from the press it kept, with no new
+# one: a guard-raise animation that follows the layer within REPRESS_KEPT is the same press, and opens its window too.
+REPRESS = 299060
+REPRESS_KEPT = 0.3
+PRESSES = {50203000: 0.2, 50203002: 0.2, 50203005: 0.1, 50203006: 0.0667, 50203007: 0.0, 50203001: 0.4, 50203300: 0.2,
+           REPRESS: 0.3}
 RELEASES = {50203010, 50203012}                     # DeflectGuardToStand, ...MoveRun: the guard let go
 PRESS_LOOKBACK = 10.0           # a press longer ago than this is not read as the guard behind a hit
 FRAME = 1 / 60
@@ -321,17 +329,22 @@ def doing(timeline, times, start, end):
 def press_before(timeline, times, t):
     """Wolf's guard behind a hit at t (its contact, or its window's opening): the latest press up to PRESS_LOOKBACK
     before t that was not let go before t, and the press before it. ((animation, start, window open at t) or None,
-    the earlier press's (animation, start) or None). The window counts a frame later: Wolf's contact shows up to a
-    frame after the game resolved it."""
-    near = timeline[bisect_right(times, t - PRESS_LOOKBACK):bisect_right(times, t + FRAME / 2)]
-    for j in range(len(near) - 1, -1, -1):
-        ts, a = near[j]
+    the earlier press's (animation, start) or None). timeline: his starts with the layers (REPRESS is one). The guard
+    raised from a kept REPRESS is that press: it gives the animation and the start, the guard raised after it the window.
+    The window counts a frame later: Wolf's contact shows up to a frame after the game resolved it."""
+    first = bisect_right(times, t - PRESS_LOOKBACK)
+    for j in range(bisect_right(times, t + FRAME / 2) - 1, first - 1, -1):
+        ts, a = timeline[j]
         if a in RELEASES:
             return None, None
         if a in PRESSES:
-            earlier = next(((tb, b) for tb, b in reversed(timeline[:bisect_right(times, ts) - 1]) if b in PRESSES), None)
             open_ = PRESSES[a] > 0 and t - ts <= PRESSES[a] + FRAME
-            return (a, ts, open_), (earlier[1], earlier[0]) if earlier else None
+            before = next((i for i in range(j - 1, -1, -1) if timeline[i][1] in PRESSES), None)
+            if a != REPRESS and before is not None and timeline[before][1] == REPRESS \
+                    and ts - timeline[before][0] <= REPRESS_KEPT + FRAME:
+                ts, a = timeline[before]
+                before = next((i for i in range(before - 1, -1, -1) if timeline[i][1] in PRESSES), None)
+            return (a, ts, open_), (timeline[before][1], timeline[before][0]) if before is not None else None
     return None, None
 
 
@@ -339,10 +352,10 @@ def repressed(press, t, physical_only):
     """A deflect that cost HP like a guard (owner, 2026-12-12): the guard was pressed in the very frame the hit landed,
     and the attack carries no damage a deflect lets through (non_physical()). The game took a guard's HP and posture and
     played its sound, but Wolf's animation and the sparks were a deflect's (the 12-09 test video at 7:40.9 and 18:43.1;
-    the HP and posture it cost equal a guard's of the same attack). The HP loss is what tells it: of the 66 deflects
-    and guards in the local logs whose press came in the hit's frame, 49 deflects cost nothing (perfect), 15 deflects
-    and 2 guards cost a guard's HP; how long before the earlier press was, and whether he let go in between, made no
-    difference (review of 2026-12-12)."""
+    the HP and posture it cost equal a guard's of the same attack). The HP loss is what tells it: of the 14 deflects
+    and guards in the local logs whose press came in the hit's frame, 10 cost a guard's HP and 4 nothing (three of
+    castle Genichiro's 3044 shots, one of Owl's 3005). 27 more looked pressed in that frame until the guard raised from
+    a kept REPRESS was read as the press it is (2026-12-13); none of them cost HP."""
     return bool(press and abs(t - press[1]) <= FRAME + 0.005 and physical_only)
 
 
@@ -419,7 +432,7 @@ def read_hits(frames, ov, start, end, occs, events, rows):
         verdicts = [c for c in h["contacts"] if c["kind"] in RESPONDED]
         h["tool"], h["state"], h["flags"] = None, None, []
         ref = min((c["t"] for c in h["contacts"]), default=h["t0"])
-        press, earlier = press_before(timeline, times, ref)
+        press, _ = press_before(everything, every_t, ref)
         h["press"] = (press[0], ref - press[1], press[2]) if press else None
         if len({c["kind"] for c in verdicts}) > 1:
             h["response"] = "unclear"

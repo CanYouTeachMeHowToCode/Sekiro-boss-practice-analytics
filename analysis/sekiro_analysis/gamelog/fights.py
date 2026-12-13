@@ -473,8 +473,9 @@ class Hit:
     events: tuple[tuple[str, float], ...]           # Wolf's events that fall to it: (type, seconds into the fight)
     failure: int | None                             # index into Fight.failures
     # Wolf's guard behind it (responses.press_before): the guard-raise animation of his latest press (50203000 the first,
-    # 50203005-50203007 pressed again soon after), seconds from that press to the contact (or the window's opening), and
-    # whether its perfect-deflect window was still open then; None when he was not guarding
+    # 50203005-50203007 pressed again soon after, 299060 pressed within 0.3 s of a deflect or a guard), seconds from that
+    # press to the contact (or the window's opening), and whether a perfect-deflect window it opened was open then (the
+    # guard raised from a 299060 opens a second one); None when he was not guarding
     press: int | None = None
     press_s: float | None = None
     press_window: bool | None = None

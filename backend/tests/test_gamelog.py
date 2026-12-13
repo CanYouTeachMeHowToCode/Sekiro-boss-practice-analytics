@@ -308,6 +308,26 @@ def test_a_deflect_pressed_again_in_the_frame_of_the_hit_is_a_guard():
     assert responses.wolf_classes()[50130300][:2] == ("HardDeflectDmgLarge", "deflect")
 
 
+def test_a_press_right_after_a_deflect_is_the_layer_and_the_guard_raised_from_it():
+    """Pressed within 0.3 s of a deflect, guard plays AddHardDeflectGuard (299060) over it; 0.3 s into the deflect the game
+    raises the guard (50203002) from that press, with no new one (c0000_transition.hks, owner 2026-12-13). The layer is
+    the press; each of the two opens a perfect-deflect window."""
+    from sekiro_analysis.gamelog import responses
+
+    def read(timeline, t):
+        return responses.press_before(timeline, [x for x, _ in timeline], t)
+
+    chain = [(10.0, 50203000), (10.1, 50130102), (10.2, 299060), (10.417, 50203002)]
+    assert read(chain[:3], 10.4) == ((299060, 10.2, True), (50203000, 10.0))            # 0.2 s, in the layer's 0.3 s
+    press, earlier = read(chain, 10.417)                                    # the guard raised in the frame of the hit
+    assert press == (299060, 10.2, True) and earlier == (50203000, 10.0)
+    assert not responses.repressed(press, 10.417, True)                     # ... is no press in that frame
+    assert read(chain, 10.6)[0] == (299060, 10.2, True)                     # the window of the guard raised after it
+    assert read(chain, 10.7)[0] == (299060, 10.2, False)
+    assert read([(10.0, 299060), (11.0, 50203000)], 11.05)[0] == (50203000, 11.0, True)         # later: a new press
+    assert responses.is_layer(299060)                                       # evidence of the press, no action of his
+
+
 def test_a_guard_raised_without_a_verdict_is_guard_up():
     """The 12-09 test video at 5:58.0 (owner, 2026-12-12): Wolf pressed guard 0.14 s before Isshin's 3011 and let go
     0.17 s after its window opened; it did not reach him. Letting go before the window opened is no guard."""
