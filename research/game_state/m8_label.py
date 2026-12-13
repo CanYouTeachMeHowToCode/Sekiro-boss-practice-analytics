@@ -121,7 +121,7 @@ function checks(name,L,vals){return '<div class="opts">'+L.map(([c,z])=>`<label>
 function picked(sel){return [...document.querySelectorAll(sel)].filter(x=>x.checked).map(x=>x.value)}
 async function post(url,body){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json();if(!j.ok)alert(j.error);return j}
 function renderSegs(){
-  document.getElementById('segs').innerHTML = '<p class="muted"><b>两遍</b>：① 点"点按"，录像从段开头 0.25 倍慢放，Boss 的攻击每碰到（或该碰到）你一次就按一下 <b>J</b>，时刻自动记下，不用停、不用逐帧（差个零点几秒没关系，按先后顺序配对）；按错了按<b>退格键</b>撤销最后一个。② 播完后逐个点"标"，它会从前 1.5 秒慢放重播，选应对和结果（类型默认是刀，飞行物才要改）。拿不准有没有这一下的，勾"不确定有没有"。这一页不显示程序的任何结果。</p>' +
+  document.getElementById('segs').innerHTML = '<p class="muted"><b>两遍</b>：① 点"点按"，录像从段开头 0.25 倍慢放，Boss 主动出招的<b>每一下</b>（每一刀、突刺、射击、抓、雷；被弹开、格挡、识破、躲开、离你太远挥空的都算；连段每一刀分开算；刀和剑气同时出来的算一下）都按一下 <b>J</b>，按在刀挥到你所在位置、飞行物飞到或飞过你的那一刻。他弹开你的刀、走动、出招中途被打断都不算。时刻自动记下，不用停、不用逐帧（差个零点几秒没关系，按先后顺序配对）；按错了按<b>退格键</b>撤销最后一个。② 播完后逐个点"标"，它会从前 1.5 秒慢放重播，选应对和结果（类型默认是刀，飞行物才要改）。拿不准有没有这一下的，勾"不确定有没有"。这一页不显示程序的任何结果。</p>' +
   SEG.map(s=>{const ms=MARKS.filter(m=>m.segment==s.id).sort((a,b)=>a.video_t-b.video_t);
    return `<div class="card ${seg&&seg.id==s.id?'sel':''}" id="seg${s.id}"><h3>段 ${s.id}：${s.boss_zh}第 ${s.fight} 场，录像 ${fmt(s.video_start)}–${fmt(s.video_end)}</h3>
    <div class="bar"><button data-tap="${s.id}">▶ 点按（从段开头 0.25×）</button><button data-go="${s.id}">跳到段开头</button><button data-add="${s.id}">在当前时刻加一下</button>
