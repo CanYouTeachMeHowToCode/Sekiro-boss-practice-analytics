@@ -16,8 +16,8 @@ the owner's table, tables/wolf_classes.csv, 2026-12-12):
   his HP               a drop (fights.wolf_events, and the HP a lightning reversal costs)
 Contacts within MOMENT of each other are one moment (a guard and the HP it cost). The moments are given to the hits
 (assign()):
-  1. attack windows: a moment from PRE before a window to LAG after it (in the local logs 99% of Wolf's verdicts start
-     within 0.02 s of a window's end, 95% of the HP drops within 0.05 s); the nearest hit takes it, one verdict per hit;
+  1. attack windows: a moment from PRE before a window to LAG after it (in the local logs 97% of the moments come within
+     0.02 s of a window's end, 99.9% within 0.05 s); the nearest hit takes it, one verdict per hit;
      an HP drop only goes to a hit of the animation the failure attribution named for it (attribution.answer())
   2. shots: the shots of one play take the moments up to BULLET_FLIGHT after them, in order, choosing the shots that
      leave the flight times most alike and then shortest (three shots of Isshin's volley deflected and the fourth
@@ -69,7 +69,7 @@ from . import fights
 
 TABLES = Path(__file__).resolve().parent / "tables"
 PRE, POST = fa.HIT_LOOKBACK, fa.HIT_LOOKBACK + fa.WINDOW_SLACK
-LAG = 0.1       # Wolf's verdict, reaction or HP drop shows this long after an attack window at most (99% within 0.02 s)
+LAG = 0.1       # Wolf's verdict, reaction or HP drop shows this long after an attack window at most (99.9% within 0.05 s)
 BULLET_FLIGHT = fa.BULLET_FLIGHT
 STEP_LEAD, JUMP_LEAD, TOOL_LEAD, ATTACK_LEAD, GUARD_LEAD = 0.4, 1.2, 1.0, 1.0, 1.0
 ATTACKS = ("own_attack", "own_attack_deflected")    # his own attack, or his attack the boss just deflected
@@ -333,6 +333,7 @@ def press_before(timeline, times, t):
     before t that was not let go before t, and the press before it. ((animation, start, window open at t) or None,
     the earlier press's (animation, start) or None). timeline: his starts with the layers (REPRESS is one). The guard
     raised from a kept REPRESS is that press: it gives the animation and the start, the guard raised after it the window.
+    Let go in between, the guard raised after it is a press of its own.
     The window counts a frame later: Wolf's contact shows up to a frame after the game resolved it."""
     first = bisect_right(times, t - PRESS_LOOKBACK)
     for j in range(bisect_right(times, t + FRAME / 2) - 1, first - 1, -1):
@@ -343,7 +344,8 @@ def press_before(timeline, times, t):
             open_ = PRESSES[a] > 0 and t - ts <= PRESSES[a] + FRAME
             before = next((i for i in range(j - 1, -1, -1) if timeline[i][1] in PRESSES), None)
             if a != REPRESS and before is not None and timeline[before][1] == REPRESS \
-                    and ts - timeline[before][0] <= REPRESS_KEPT + FRAME:
+                    and ts - timeline[before][0] <= REPRESS_KEPT + FRAME \
+                    and not any(x in RELEASES for _, x in timeline[before + 1:j]):
                 ts, a = timeline[before]
                 before = next((i for i in range(before - 1, -1, -1) if timeline[i][1] in PRESSES), None)
             return (a, ts, open_), (timeline[before][1], timeline[before][0]) if before is not None else None

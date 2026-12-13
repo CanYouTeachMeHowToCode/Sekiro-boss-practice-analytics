@@ -361,6 +361,10 @@ def test_a_press_right_after_a_deflect_is_the_layer_and_the_guard_raised_from_it
     assert read(chain, 10.6)[0] == (299060, 10.2, True)                     # the window of the guard raised after it
     assert read(chain, 10.7)[0] == (299060, 10.2, False)
     assert read([(10.0, 299060), (11.0, 50203000)], 11.05)[0] == (50203000, 11.0, True)         # later: a new press
+    let_go = [(9.0, 50203000), (9.8, 299060), (9.9, 50203010), (10.0, 50203000)]    # let go in between: a new press too
+    press, earlier = read(let_go, 10.0)
+    assert press == (50203000, 10.0, True) and earlier == (299060, 9.8)
+    assert responses.repressed(press, 10.0, True)                           # ... in the frame of the hit
     assert responses.is_layer(299060)                                       # evidence of the press, no action of his
 
 
