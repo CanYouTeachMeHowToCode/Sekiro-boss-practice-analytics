@@ -38,6 +38,10 @@ What Wolf did (response):
                                       press from GUARD_LEAD before it not let go before the window opened (doing())
   none                                no response observed
   unclear                             verdicts of two kinds fell to one hit
+A hit that killed Wolf while his guard was up and its perfect-deflect window open, by an attack without a 危 window,
+is a deflect, flagged died: his death animation replaced the deflect's (owner, 2026-12-12: the 12-09 test video at
+23:29.9, the Mortal Blade deflected, its magic damage killing him; the posture it cost equals a deflected Mortal Blade's,
+121, a hit's is 236).
 A deflect that cost HP like a guard is a guard, flagged repress (owner, 2026-12-12; repressed()): pressed again in the
 very frame the hit landed, after the earlier press's window had lapsed. A deflect that costs HP for another reason stays
 a deflect: the Mortal Blade's slashes (judges 420, 421 of the Way of Tomoe) carry magic damage (AtkMag 128 beside
@@ -328,6 +332,8 @@ def read_hits(frames, ov, start, end, occs, events, rows):
     by_key = {e["key"]: e for e in events}
     throws = {a for src in (ov, *ov.partners) for (_, a), wins in fa.tables(src.boss).windows.items()
               if any(w[0] == "throw" for w in wins)}
+    perils = {key for src in (ov, *ov.partners) for key, wins in fa.tables(src.boss).windows.items()
+              if any(w[0] == "peril" for w in wins)}
     for e in events:
         if e["type"] == "damage":
             contacts.append({"t": e["t"], "kind": "damage", "event": e, "anims": {int(a) for a in e["ans"]["anims"]},
@@ -389,6 +395,10 @@ def read_hits(frames, ov, start, end, occs, events, rows):
         if h["response"] == "deflect" and cost_hp and repressed(press, earlier, ref):
             h["response"] = "guard"
             h["flags"].append("repress")
+        guarded_in_time = bool(press and press[2] and ref - press[1] > FRAME / 2)
+        if not verdicts and "death" in kinds and guarded_in_time and (h["char"], h["anim"]) not in perils:
+            h["response"] = "deflect"
+            h["flags"].append("died")
         out = [x for x in ("damage", "posture_break", "death") if x in types]
         if "damage" not in out and any("reversal" in c for c in h["contacts"]):
             out.insert(0, "damage")

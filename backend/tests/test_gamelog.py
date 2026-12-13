@@ -302,6 +302,8 @@ def test_a_deflect_pressed_again_in_the_frame_of_the_hit_is_a_guard():
     assert not read([(10.0, 50203000)], 10.15)[2]                            # one press, in its window
     assert read([(10.0, 50203000), (10.05, 50203010)], 10.15)[:2] == (None, None)   # let go before the hit
     assert read([(10.0, 50203000), (10.1, 50203005), (10.15, 50203006), (10.2, 50203007)], 10.21)[0][2] is False
+    # the deflect with damage the game plays then (12-09 test video 18:43.1, owner 2026-12-12) is a deflect's animation
+    assert responses.wolf_classes()[50130300][:2] == ("HardDeflectDmgLarge", "deflect")
 
 
 def test_a_guard_raised_without_a_verdict_is_guard_up():

@@ -198,7 +198,7 @@ anim,state,class,tool
 50130200,StandDeflectHardMiddle_F,deflect,
 50130201,StandDeflectHardMiddle_L,deflect,
 50130202,StandDeflectHardMiddle_R,deflect,
-50130300,HardDeflectDmgLarge,own_attack_deflected,
+50130300,HardDeflectDmgLarge,deflect,
 50130301,StandDeflectHardLarge_L,deflect,
 50130302,StandDeflectHardLarge_R,deflect,
 50130700,StandDeflectHardExLarge,deflect,
