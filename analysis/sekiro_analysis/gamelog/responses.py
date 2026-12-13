@@ -75,6 +75,9 @@ VERDICTS = ("deflect", "guard", "mikiri")           # Wolf's classes that are th
 RESPONDED = VERDICTS + ("lightning",)               # ... and catching a lightning
 MOMENT = 0.1                                        # contacts this close are one moment
 STRUCK = ("hit", "posture_break", "grabbed", "death")
+# his guard broken by a hit he guarded (DeflectGuardBreak, AirDeflectGuardBreak): the game's verdict is a guard, and the
+# posture break is its outcome
+GUARD_BREAKS = {50190100, 50190150}
 SHOCK = {192920, 193020}                            # the lightning shock on the ground: struck, not caught
 REPARTITION = {50139900, 50139910, 50139930, 50129910, 50129930}
 # Wolf's guard-raise animations, one per press of the guard button, and the perfect-deflect window each opens: SpEffect
@@ -262,6 +265,8 @@ def doing(timeline, times, start, end):
     for j in range(len(near) - 1, -1, -1):
         ts, a = near[j]
         cls = wolf_class(a)
+        if cls in STRUCK:
+            break               # struck by an earlier hit: what he was doing before it is over
         if cls == "step" and ts >= start - STEP_LEAD:
             return "dodge", None, (a, ts)
         if cls in ("jump", "jump_kick") and not is_landing(a) and ts >= start - JUMP_LEAD and \
@@ -316,6 +321,8 @@ def read_hits(frames, ov, start, end, occs, events, rows):
             contacts.append({"t": t, "kind": "lightning", "anim": a})
         elif a in SHOCK:
             contacts.append({"t": t, "kind": "hit", "anim": a})
+        elif a in GUARD_BREAKS:
+            contacts.append({"t": t, "kind": "guard", "anim": a})
         elif cls in VERDICTS or cls in STRUCK:
             contacts.append({"t": t, "kind": cls, "anim": a})
     by_key = {e["key"]: e for e in events}
@@ -369,7 +376,7 @@ def read_hits(frames, ov, start, end, occs, events, rows):
             h["response"] = verdicts[0]["kind"]
         else:
             if h["contacts"]:
-                until = min(c["t"] for c in h["contacts"])
+                until = min(c["t"] for c in h["contacts"]) - FRAME / 2       # what starts with the hit came too late
             elif h["kind"] == "bullet":
                 seen = sorted(flights[(h["occ"], h["anim"], h["play_t"])])
                 until = h["t0"] + (seen[len(seen) // 2] if seen else BULLET_REACH)

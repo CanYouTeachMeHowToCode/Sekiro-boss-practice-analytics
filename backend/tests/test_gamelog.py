@@ -316,6 +316,10 @@ def test_a_guard_raised_without_a_verdict_is_guard_up():
     assert doing([(9.5, 50203000), (9.9, 50203010)], 10.0, 10.13) is None              # let go before
     assert doing([(9.5, 50203000), (9.8, 213304)], 10.0, 10.13) == "dodge"             # the latest action counts
     assert doing([(8.5, 50203000)], 10.0, 10.13) is None                               # longer ago than GUARD_LEAD
+    assert doing([(9.5, 50203000), (9.7, 100202)], 10.0, 10.13) is None                 # struck since: guard down
+    # contact with a raised guard draws the game's verdict (owner, 2026-12-12): a broken guard is a guard
+    assert {responses.wolf_classes()[a][0] for a in responses.GUARD_BREAKS if a in responses.wolf_classes()} == {
+        "DeflectGuardBreak"}
 
 
 def test_a_hit_is_timed_by_the_frames_of_its_play():
