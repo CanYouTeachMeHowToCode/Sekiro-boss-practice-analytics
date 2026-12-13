@@ -24,7 +24,15 @@ and gives each, with the previous one, a verdict:
                     84xx-87xx reaction played in between
     主动选招 / 弹刀 / 被打中后   this starts an Act, Parry / ShootReaction or Damaged option
     事件播放        an event script plays it (Owl's 3035), or the logic script on an event's command (his bird's 3030)
+    回生后后跳       a back step (5201 / 5211) that starts within REVIVAL_SPAN of Wolf getting up from a death (`revivals`,
+                    fights.REVIVALS): the common AI (common_func_NTC) steps back once while its target has SpEffect
+                    110015, which Wolf's revival animations add at 0-0.1 s for 0.25 s. Every boss does it; in the local
+                    logs 38 of 39 revivals were followed by it 0.01-0.05 s later (owner, 2026-12-13: Isshin's had no
+                    explanation, the others' were taken for an Act or a Parry option)
     对不上          none of the above
+A phase in Boss.carryover starts while the boss still runs the previous phase's AI: until his first animation from
+another set, the animations listed there are looked up in the previous phase's chains (Isshin's a000 deflect 3100 at the
+start of phase 2, before 3015 brings the spear and the a100 set; owner, 2026-12-13).
 For a new option, the previous chain is "打完了" when the previous animation can end some chain, "被打断" when a
 reaction (hit_reaction class) played in between or the new option is a Parry, ShootReaction or Damaged one, and
 otherwise "中途停下" (an AI condition such as distance may have stopped it).
@@ -38,6 +46,8 @@ from pathlib import Path
 from . import bosses
 
 TABLES = Path(__file__).resolve().parent / "tables"
+REVIVAL_BACKSTEPS = {5201, 5211}        # the common AI's back steps (common_func_NTC), in any animation set
+REVIVAL_SPAN = 0.35                     # SpEffect 110015 lasts from 0-0.1 s into Wolf's revival, then 0.25 s
 FIELDS = ["recording", "time", "phase", "character", "prev", "anim", "gap_s", "between", "verdict", "chain", "detail",
           "entries"]
 
@@ -227,11 +237,12 @@ def mmss(t):
     return f"{int(t // 60)}:{t % 60:04.1f}"
 
 
-def transitions(name, occ, seen_steps=None, reactions=None, confirmed=None, boss=bosses.GENICHIRO):
+def transitions(name, occ, seen_steps=None, reactions=None, confirmed=None, boss=bosses.GENICHIRO, revivals=()):
     """The chain verdict of every animation of one recording or fight (`occ`: rows with the columns of the overlay
     readings' occurrences.csv), in order. Adds the chain steps seen to `seen_steps` and the reactions of
     Boss.reactions (Genichiro's 8604 / 8704) to `reactions`. `confirmed`: (name, m:ss) -> what the owner confirmed
-    happened, for off-screen interrupt triggers."""
+    happened, for off-screen interrupt triggers. `revivals`: when Wolf started getting up from a death, in the time of
+    the rows (a game-state log has them; the dev-menu overlay does not)."""
     c = chains_of(boss)
     seen_steps = set() if seen_steps is None else seen_steps
     reactions = [] if reactions is None else reactions
@@ -248,22 +259,28 @@ def transitions(name, occ, seen_steps=None, reactions=None, confirmed=None, boss
             before = [x for x in atk if x["sf"] < o["sf"]][-1:]
             after = [x for x in atk if x["sf"] > o["sf"]][:1]
             reactions.append((name, mmss(o["st"]), o["phase"], o["id"], before, after))
+    switch = {}                          # (character, phase) -> the frame of its first animation from another set
+    for o in occ:
+        if int(o["id"]) >= 1_000_000:
+            switch.setdefault((o["ch"], o["phase"]), o["sf"])
     prev = None
     for o in occ:
         ch, ph, b = o["ch"], o["phase"], o["id"]
         if b not in c.members.get(ch, ()):
             continue
+        carry = boss.carryover.get(ph)          # the phase whose chains it is looked up in
+        o["look"] = carry[0] if carry and b in carry[1] and o["sf"] < switch.get((ch, ph), float("inf")) else ph
         if prev is None or prev["phase"] != ph:
             rows.append({"recording": name, "time": mmss(o["st"]), "phase": ph, "character": ch, "prev": "",
                          "anim": b, "gap_s": "", "between": "", "verdict": "阶段开始", "chain": "",
                          "detail": f"第一次读到时已经播到 {o['t_first']} 秒" if float(o["t_first"]) > 0.3 else "",
-                         "entries": " ".join(sorted({e for e, _ in c.start.get((ch, ph, b), ())}))})
+                         "entries": " ".join(sorted({e for e, _ in c.start.get((ch, o["look"], b), ())}))})
             prev = o
             continue
         a = prev["id"]
         between = [x["id"] for x in occ if prev["sf"] < x["sf"] < o["sf"] and x["id"] not in c.members[ch]]
         reaction = [x for x in between if c.klass.get((ch, x)) == "hit_reaction"]
-        starts = c.start.get((ch, ph, b), set())
+        starts = c.start.get((ch, o["look"], b), set())
         kinds = {k for _, k in starts}
         verdict, detail, entries, chain = "", "", set(), ""
         if c.step.get((ch, ph, a, b)):
@@ -271,7 +288,12 @@ def transitions(name, occ, seen_steps=None, reactions=None, confirmed=None, boss
             seen_steps.add((ch, ph, a, b))
         else:
             rule = boss.interrupts.get((ch, b)) if "Interrupt" in kinds else None
-            if rule and (a in rule[0] or set(between) & rule[1]):
+            backstep = int(b) % 1_000_000 in REVIVAL_BACKSTEPS
+            revived = next((r for r in revivals if 0 <= o["st"] - r <= REVIVAL_SPAN), None) if backstep else None
+            if revived is not None:
+                verdict = "回生后后跳"
+                detail = f"狼回生后 {o['st'] - revived:.2f} 秒(通用 AI:目标身上有特效 110015 时后跳一次)"
+            elif rule and (a in rule[0] or set(between) & rule[1]):
                 verdict = "打断衔接"
                 detail = f"前面是 {a}" if a in rule[0] else "中间有 " + " ".join(sorted(set(between) & rule[1]))
             elif "Kengeki" in kinds and clash(a, between, boss):
@@ -291,8 +313,10 @@ def transitions(name, occ, seen_steps=None, reactions=None, confirmed=None, boss
             else:
                 verdict, detail = "对不上", "不是任何链的起手,也不是上一个动画的后续"
             entries = {e for e, k in starts}
+            if verdict != "对不上" and o["look"] != ph:
+                detail = "; ".join(x for x in (f"换动画套之前,仍是第 {o['look']} 阶段的 AI", detail) if x)
             if verdict != "对不上":
-                if c.end.get((ch, ph, a)):
+                if c.end.get((ch, prev["look"], a)):
                     chain = "打完了"
                 elif reaction or kinds & {"Parry", "ShootReaction", "Damaged"} and verdict in ("弹刀", "被打中后"):
                     chain = "被打断"

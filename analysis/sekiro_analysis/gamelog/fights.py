@@ -86,6 +86,10 @@ BREAK_BLOW_ANIMS = {
     102800: "AirDamageBreakSpecialLargeBlowStart_F", 102801: "AirDamageBreakSpecialLargeBlowStart_B",
 }
 NOT_A_BREAK = {50190500: "HardDeflectStagger_F", 50190501: "HardDeflectStagger_L", 50190502: "HardDeflectStagger_R"}
+# Wolf getting up from a death: the animations that give him SpEffect 110015 (their TAE, or the TAE they import: LandRevival
+# after a death in the air plays GroundRevival's), after which the common AI steps back once (chains.transitions: 回生后后跳)
+REVIVALS = {110030: "GroundRevival_F", 110031: "GroundRevival_B", 111030: "CrouchRevival_F", 111031: "CrouchRevival_B",
+            112050: "LandRevival_F", 112051: "LandRevival_B", 113030: "SwimRevival_F", 114030: "DiveRevival_F"}
 # Lightning: Wolf's states for it (behavior graph). Genichiro's lightning used the Weak pair in the 2026-11-30 log.
 CHARGE_ANIMS = {102900: "AirDamageElectroChargeStart", 102930: "AirDamageElectroChargeWeakStart"}
 SEND_ANIMS = {50308900: "AirElectroReceiveAttack", 50308910: "AirWeakElectroReceiveAttack"}
@@ -207,7 +211,9 @@ class LogOverlay(fa.Animations):
         self.occ = defaultdict(list)
         for p in self.plays:
             self.occ[p["id"]].append((p["sf"], p["ef"], p["st"]))
-        self.chain_rows = chains.transitions(name, [self._occ_row(p) for p in self.plays], boss=boss)
+        self.revivals = [frames[k][0] for k, _ in wolf_starts(frames, 0, len(frames), REVIVALS)]
+        self.chain_rows = chains.transitions(name, [self._occ_row(p) for p in self.plays], boss=boss,
+                                             revivals=self.revivals)
         self.set_chain([dict(r) for r in self.chain_rows])
         self.partners = tuple(LogOverlay(f"{name}-{b.attempt}", frames, b) for b in boss.companions)
 
