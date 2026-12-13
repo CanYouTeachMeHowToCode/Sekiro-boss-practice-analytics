@@ -156,15 +156,15 @@ V4 answers:
 
 > **What happened during the fight without requiring the player to manually enter everything?**
 
-V4 Milestone 1, the failure attribution prototype on local Genichiro recordings, is done (owner confirmed, 2026-10-16). Its code and tools are in `research/failure_attribution/`, its results in `research/failure_attribution/results.md`: an owner-checked answer set of 7 castle recordings, all HUD failure events correct, and the move behind a failure the top candidate in 88% and among the top three in 93% of the failures in recordings whose parameters were never tuned on them (two rules were added after looking at one of them, so these numbers are optimistic). V4 Milestone 2, reliability validation, is done (owner confirmed, 2026-10-25; `research/failure_attribution/results_m2.md`): on 9 held-out fights labelled blind, failure precision 97% and recall 100%, 81% of the move answers sure and 93% of those right. V4 Milestone 3, video upload and failure report, is done (owner confirmed, 2026-11-18; PR #31; `research/failure_attribution/plan_m3.md`): a user uploads a castle Genichiro recording, the Compose worker checks it and runs the pipeline, and the report lists every failure with its move, how sure, and a clip; end to end, the report equals the research tools'. V4 Milestone 4 is the private test (section 33; `deploy/plan_m4.md`): at most 20 testers on one Google Cloud VM, with visual style B, until 2027-02-17, when the Google Cloud trial ends. The public launch is deferred (owner decision, 2026-11-28): the private test runs the whole flow, and its feedback is about how well moves are recognised, so the product comes first. V4 Milestone 5, whole-fight move detection, is done for castle Genichiro from the game state instead of the video (owner decision, 2026-11-29; owner confirmed done, 2026-12-01; section 38): a standalone companion app (`companion/app`; 0.2.1, one window with the site inside) reads the fight from the game's memory while the player fights, and video upload stays as the fallback. V4 Milestone 6, per-move counts, is done (owner confirmed, 2026-12-01): each fight report and the summary of all fights say how often each move came, how often it hit and its hit rate. Current: boss expansion, starting with Owl (Father) (owner decision, 2026-12-01; section 34). Player-response detection (M8) and then recommendations (M7) follow. Before M3's report was designed, the next version of the attribution classifies a failure by the action that hit the player and the response it needs, not by the AI chain (owner decision, 2026-10-25): an arrow that opens a combo is its own move, and the perilous thrusts countered by Mikiri are one move; the owner approves the action-to-move table. That version 2 passed (owner confirmed, 2026-11-13; `research/failure_attribution/results_v2.md`): frozen at 6c590d1 and run once on 9 new fights labelled blind, failure precision and recall 100%, 86% of the move answers sure and 93% of those right (100% after the owner rechecked the four disagreements and found them labelling slips). Every new version keeps the M2 protocol (`plan_m2.md`): frozen, then measured on new recordings without the overlay, labelled blind, and never changed because of a test recording's errors. The V3.1 research in `research/ground_truth/` remains the input: the owner-approved move catalog, the AI chains, and the dev-menu recordings, which double as labelled reference data.
+V4 Milestone 1, the failure attribution prototype on local Genichiro recordings, is done (owner confirmed, 2026-10-16). Its code and tools are in `research/failure_attribution/`, its results in `research/failure_attribution/results.md`: an owner-checked answer set of 7 castle recordings, all HUD failure events correct, and the move behind a failure the top candidate in 88% and among the top three in 93% of the failures in recordings whose parameters were never tuned on them (two rules were added after looking at one of them, so these numbers are optimistic). V4 Milestone 2, reliability validation, is done (owner confirmed, 2026-10-25; `research/failure_attribution/results_m2.md`): on 9 held-out fights labelled blind, failure precision 97% and recall 100%, 81% of the move answers sure and 93% of those right. V4 Milestone 3, video upload and failure report, is done (owner confirmed, 2026-11-18; PR #31; `research/failure_attribution/plan_m3.md`): a user uploads a castle Genichiro recording, the Compose worker checks it and runs the pipeline, and the report lists every failure with its move, how sure, and a clip; end to end, the report equals the research tools'. V4 Milestone 4 is the private test (section 33; `deploy/plan_m4.md`): at most 20 testers on one Google Cloud VM, with visual style B, until 2027-02-17, when the Google Cloud trial ends. The public launch is deferred (owner decision, 2026-11-28): the private test runs the whole flow, and its feedback is about how well moves are recognised, so the product comes first. V4 Milestone 5, whole-fight move detection, is done for castle Genichiro from the game state instead of the video (owner decision, 2026-11-29; owner confirmed done, 2026-12-01; section 38): a standalone companion app (`companion/app`; now 0.4.0, one window with the site inside) reads the fight from the game's memory while the player fights, and video upload stays as the fallback. V4 Milestone 6, per-move counts, is done (owner confirmed, 2026-12-01): each fight report and the summary of all fights say how often each move came, how often it hit and its hit rate. Boss expansion then added Owl (Father) (deployed 2026-12-04, companion 0.3.0) and Sword Saint Isshin with the Way of Tomoe Genichiro, a boss of his own (deployed 2026-12-10, companion 0.4.0), each measured blind before the site took its fights (section 34). Current: player-response detection (M8), read from Wolf's own animations in the companion log (owner decision, 2026-12-10; `research/failure_attribution/plan_m8.md`). Recommendations (M7) follow, then more bosses. Before M3's report was designed, the next version of the attribution classifies a failure by the action that hit the player and the response it needs, not by the AI chain (owner decision, 2026-10-25): an arrow that opens a combo is its own move, and the perilous thrusts countered by Mikiri are one move; the owner approves the action-to-move table. That version 2 passed (owner confirmed, 2026-11-13; `research/failure_attribution/results_v2.md`): frozen at 6c590d1 and run once on 9 new fights labelled blind, failure precision and recall 100%, 86% of the move answers sure and 93% of those right (100% after the owner rechecked the four disagreements and found them labelling slips). Every new version keeps the M2 protocol (`plan_m2.md`): frozen, then measured on new recordings without the overlay, labelled blind, and never changed because of a test recording's errors. The V3.1 research in `research/ground_truth/` remains the input: the owner-approved move catalog, the AI chains, and the dev-menu recordings, which double as labelled reference data.
 
 **Numbering.** The combat ground-truth stage was first planned as V4. It mainly added a research foundation and a Genichiro content update to the V3 product, so it became V3.1 and shipped as `v3.1.0` (owner decision, 2026-10-15). The later stages moved down by one: automated gameplay analysis is V4 and the multi-game platform V5. Commits, PR #23 and research notes written before that date use the old names.
 
 V3 and V3.1 are released. Sections 7–17 remain the reference for how the current product is built; their product rules (lightweight attempt recording, honest analytics, per-user isolation, one language per page) still apply. Sections 18–36 remain the reference for the ground-truth pipeline, which every later boss goes through (section 34).
 
-V4 Milestone 4 is the private test: a user can upload a recording and see which moves caused their failures (M3), on a test server with visual style B. The public launch is deferred (section 33).
+V4 Milestone 4 is the private test: testers record their fights with the companion app (castle Genichiro, Owl (Father), the Way of Tomoe Genichiro, Sword Saint Isshin) or upload a castle Genichiro recording, on a test server with visual style B. The public launch is deferred (section 33).
 
-Resurrection mod work is deferred (section 35). Boss expansion has started, with Owl (Father) (section 34).
+Resurrection mod work is deferred (section 35). Boss expansion has done Owl (Father), the Way of Tomoe Genichiro and Sword Saint Isshin; the next boss comes after M8 and M7 (section 34).
 
 Practice recommendations are part of V4.
 
@@ -172,25 +172,30 @@ Practice recommendations are part of V4.
 
 # 4. Current Architecture
 
-The production application follows:
+The product (updated 2026-12-12):
 
 ```text
-Browser
-   ↓
-React + TypeScript
-   ↓
-HTTP / JSON
-   ↓
-FastAPI
-   ↓
-Service Layer
-   ↓
-SQLAlchemy
-   ↓
-PostgreSQL
+Browser ──────────────┐
+Companion app ────────┤   Windows; reads the game's memory, read-only; the site in a WebView2 window
+                      ↓
+React + TypeScript    (same-origin)
+                      ↓   HTTP / JSON
+FastAPI routers → services → SQLAlchemy → PostgreSQL
+                      ↓   files under RECORDINGS_DIR: uploaded videos, fight logs, clips, app logs
+Analysis worker       (Docker Compose service, polls PostgreSQL)
+                      ↓
+analysis/sekiro_analysis   gamelog/: the companion app's logs · the video pipeline: uploaded recordings
 ```
 
-Docker Compose provides the local application stack.
+- **Frontend** (`frontend/`): React + TypeScript; it knows the API, never the database.
+- **Backend** (`backend/app/`): routers `auth`, `bosses`, `attempts`, `sekiro` (dashboard), `recordings`, `fights`, `companion`, `admin`; each delegates to a service.
+- **Worker** (`backend/app/worker/`): claims queued recordings (format and content checks, then the video pipeline), queued fight logs (the game-state analysis) and recordings attached to fights (clips); writes failures, move occurrences and results with the analysis version; `scripts.reanalyze` puts a recording or a fight back in the queue.
+- **Analysis package** (`analysis/sekiro_analysis`): shared by the worker and the research scripts. `gamelog/` analyses the companion logs from per-boss data (`bosses.py`, `tables/`); the video pipeline reads a data folder mounted read-only, never baked into the image, with OpenCV pinned (section 38).
+- **Companion app** (`companion/app`, C# on .NET 10, Windows Forms with WebView2): writes one gzip CSV log per fight and uploads it with a revocable token; it never writes to the game (section 38).
+- **Files** stay on disk under `RECORDINGS_DIR` (a Docker volume), never in database columns (section 39).
+- **Private test** (`deploy/`): one Google Cloud VM, Docker Compose, Caddy with HTTPS and a shared password, database backups (section 33).
+
+Docker Compose provides the local stack: `postgres`, `backend`, `worker`, `frontend`.
 
 The frontend must not depend directly on PostgreSQL or raw persistence details.
 
@@ -203,17 +208,17 @@ database access
 domain / API models
 ```
 
-Do not place substantial database or analytics logic directly inside route handlers.
+Do not place substantial database or analytics logic directly inside route handlers. Analysis logic belongs in `analysis/sekiro_analysis`, which the worker calls; the API does not run analyses.
 
 ---
 
 # 5. Current Core Domain Model
 
-The current product model is conceptually:
+Boss content (global, from `backend/seed/bosses.json`):
 
 ```text
 Game
- └── Boss
+ └── Boss            position (list order), crest
       ├── BossPhase
       └── Move
 
@@ -224,26 +229,23 @@ PhaseMove
 Move
 ```
 
-Player data:
+Player data (every row owned by its user):
 
 ```text
-User
- └── Attempt
-      ├── Boss
-      ├── Result
-      ├── Phase Reached
-      ├── Failure Move
-      ├── Failure Category
-      ├── Notes
-      └── Timestamp
+User                  preferred_language, is_admin
+ ├── UserSession      server-side session, only a hash of the token stored
+ ├── Attempt          manual: result, phase reached, failure move / Other / Not Sure, notes
+ ├── Recording        an uploaded video (castle Genichiro)
+ │    └── RecordingFailure    a failure: type, phase, move or candidates, how sure, clip
+ ├── CompanionToken   the app's upload token: hash only, revocable
+ ├── Fight            one fight from the companion app: boss, log file, analysis version, phase reached, won,
+ │    │               cut plays, lightning reversals, chain mismatches; optionally a recording attached for clips
+ │    ├── FightOccurrence     one play of a product move (M5): time, phase, move or candidates, animations, hit
+ │    └── FightFailure        a failure merged by the M1 rules: type, phase, move or candidates, events, clip
+ └── CompanionLog     the app's own log, sent for the administrator
 ```
 
-Authentication:
-
-```text
-User
- └── UserSession
-```
+Every query on player data is scoped to the authenticated user (section 7.3); only the read-only admin view crosses users. Boss content stays global. M8 adds per-hit data (the hits of an occurrence, the player's response and the outcome, linked to the merged failures; `research/failure_attribution/plan_m8.md`), defined in the analysis layer before any table.
 
 ---
 
@@ -1209,7 +1211,9 @@ Do not introduce Kubernetes by default.
 
 # 34. Boss Expansion
 
-Not part of V3.1 (owner decision, 2026-10-13). It was to start once the whole Genichiro sequence of section 38 works end to end; the public launch no longer gates it (owner decision, 2026-11-28). It starts now, with Owl (Father), ahead of M8 and M7 (owner decision, 2026-12-01): through the companion app, M5 and M6 work for castle Genichiro, and a new boss needs no video references, only its ground truth and its action-to-move table. The target is every boss the game lets the player fight again, 17 by the owner's count (2026-11-18); per-boss product features such as the style B crest are stored as boss data, not hard-coded for the current eight.
+Not part of V3.1 (owner decision, 2026-10-13). It was to start once the whole Genichiro sequence of section 38 works end to end; the public launch no longer gates it (owner decision, 2026-11-28). It starts now, with Owl (Father), ahead of M8 and M7 (owner decision, 2026-12-01): through the companion app, M5 and M6 work for castle Genichiro, and a new boss needs no video references, only its ground truth and its action-to-move table. The target is every boss the game lets the player fight again, 17 by the owner's count (2026-11-18); per-boss product features such as the style B crest are stored as boss data, not hard-coded for the current nine.
+
+**Done so far**, each through the steps of its plan (`research/ground_truth/plan_owl_father.md`, `plan_sword_saint_isshin.md`): Owl (Father), measured 2026-12-03 and deployed 2026-12-04 (companion 0.3.0); Sword Saint Isshin and the Way of Tomoe Genichiro, a boss of his own since 2026-12-07, measured 2026-12-09 (passed on the rechecked numbers, owner decision) and deployed 2026-12-10 (companion 0.4.0), with a patch the same day (3075 is 弱弹竖砍; the phase 2-3 counter slash is 拼刀反斩（剑）). The final fight is uploaded as two fights; that split and Tomoe's win at 1 HP wait for the first real final-fight log. The owner put M8 and M7 before the next boss (2026-12-10).
 
 Each new boss then goes through the whole pipeline once: the ground truth (V3.1 tooling) and the data that V4's recognition needs, such as reference clips and labels. Expanding earlier would mean redoing those bosses once V4 shows what it needs.
 
@@ -1333,11 +1337,11 @@ Use:
 4. Private test (section 33): until 2027-02-17; the public launch is deferred
 5. Whole-fight move detection (short clips first, then temporal segmentation)
 6. Per-move counts: how often each move came and how often it hit
-7. Recommendations from those counts
-8. Player-response detection (deflect, block, dodge, jump, Mikiri)
+7. Player-response detection (V4 Milestone 8: deflect, guard, dodge, jump, Mikiri)
+8. Recommendations from the counts and the responses (V4 Milestone 7)
 ```
 
-The order of 6–8 changed (owner decision, 2026-11-28). Counting occurrences and hits needs only milestone 5: a failure is a hit, so "came 12 times, hit you 5" is valid once occurrences are observed (section 40). Recommendations can build on those counts (section 41). Player responses are the hardest step, because the overlay shows only the boss's animations, so they come last and refine the counts into handled versus failed. The aim is a fuller product for the second tester batch. Milestone 5 (owner decisions, 2026-11-29; `research/failure_attribution/plan_m5.md`):
+The order of 6–8 changed (owner decision, 2026-11-28). Counting occurrences and hits needs only milestone 5: a failure is a hit, so "came 12 times, hit you 5" is valid once occurrences are observed (section 40). Recommendations can build on those counts (section 41). Player responses were planned as the hardest step, because the overlay shows only the boss's animations, so they came last and refine the counts into handled versus failed. Then the order of 7 and 8 changed again (owner decisions, 2026-11-30 and 2026-12-10): the companion log holds Wolf's own animations, so responses are read rather than guessed, and recommendations need how each move was handled; responses come first. The milestone numbers stay (M8 responses, M7 recommendations). The aim is a fuller product for the second tester batch. Milestone 5 (owner decisions, 2026-11-29; `research/failure_attribution/plan_m5.md`):
 
 - **An occurrence** is one play of a product move under the version-2 rules: an action the version-2 table counts apart counts as its own occurrence.
 - **The bar**: occurrence recall and precision of at least 90%, and sure answers right at least 90%.
@@ -1352,9 +1356,12 @@ The order of 6–8 changed (owner decision, 2026-11-28). Counting occurrences an
 - **Game version 1.06 only**, checked against the `sekiro.exe` hash in `research/ground_truth/rulesets/vanilla.json`.
 - **Sources**: the HP, posture, position, enemy-list and lock-on offsets come from GrigLog's SekiroNumbersMod, which has no license file: use those facts and credit it, never copy its code. The project found the boss's animation itself (`research/game_state/README.md`).
 - **Feasibility passed** (2026-11-29; branch `feature/game-state-spike`). In a 13.8-minute dev-menu fight, the boss's newest-started animation agreed with the overlay in 94.7% of the frames once the overlay's own misreads (3 read as 8) were left out; 10 hand-checked frames all matched, within 1–2 frames of animation time. The remaining frames are the overlay's blend display: during a blend its line 1 is the outgoing animation. Without the debug menu a whole fight read the same: every ID is in Genichiro's TAE lists, c7100's in phases 1–2 and c7110's in phase 3.
-- **Not found yet**: Wolf's animation, and the full list of animations playing during a blend (the boss's record keeps only the last five frames).
+- **Wolf's animation** is read the same way, from his own animation record; it judges posture breaks, lightning reversals and, in M8, the player's responses. His behavior-graph state names come from c0000 and the graph stays local (section 22).
+- **Not found yet**: the full list of animations playing during a blend (the boss's record keeps only the last five frames).
 
-The app's plan is `companion/plan.md` (approved by the owner, 2026-11-29, every decision as recommended): reader completion, analysis from the log, a frozen measurement under the M2 protocol, the site's part, the app, then the second tester batch. Steps 1–3 are done; the measurement passed (owner confirmed, 2026-11-30; `research/game_state/README.md`): the analysis frozen at cbb688c, run once on 4 new fights without the overlay, found all 28 failures with no false ones, sure of every move and right on 26 as labelled blind (28 after the owner rechecked the two disagreements and found them labelling slips), and 40 of 40 sampled move occurrences right. The rules it adds to the overlay answers (a posture break and a lightning reversal are judged by Wolf's own animation, read from his behavior graph) are owner-approved. Steps 4 (the site) and 5 (the app) are current.
+The app's plan is `companion/plan.md` (approved by the owner, 2026-11-29, every decision as recommended): reader completion, analysis from the log, a frozen measurement under the M2 protocol, the site's part, the app, then the second tester batch. Steps 1–3 are done; the measurement passed (owner confirmed, 2026-11-30; `research/game_state/README.md`): the analysis frozen at cbb688c, run once on 4 new fights without the overlay, found all 28 failures with no false ones, sure of every move and right on 26 as labelled blind (28 after the owner rechecked the two disagreements and found them labelling slips), and 40 of 40 sampled move occurrences right. The rules it adds to the overlay answers (a posture break and a lightning reversal are judged by Wolf's own animation, read from his behavior graph) are owner-approved. Steps 4 (the site) and 5 (the app) are done (2026-11-30); the app is at 0.4.0 (2026-12-10).
+
+Milestone 8 (owner decisions, 2026-12-10; `research/failure_attribution/plan_m8.md`): responses are read from Wolf's animations in the companion log, for companion fights only (uploaded videos keep failure counts). The categories: deflect, guard without HP loss, Mikiri, jump, dodge, Lightning Reversal, hit (today's failures), no contact, and unclear. A response is counted per hit, with a summary per occurrence; for now every hit that is no failure counts as handled, and judging the right response per move is left to M7. The frozen version is measured on 2 new castle Genichiro fights and 1 Isshin fight: 100 hits labelled blind from the video, bar 90%. Step 1, Wolf's animation table, is drafted on `feature/m8-responses` for the owner's review.
 
 At first the system proposes move candidates and a person confirms them. Recordings made with the dev-menu overlay are labelled reference data; mask the overlay when training or evaluating.
 
@@ -1704,12 +1711,13 @@ V3 and V3.1 are released. V4 order (section 38):
 5. Rendered-reference experiment — done (2026-11-29): grey renders do not work as references (research/ground_truth/scripts/render/README.md)
 6. Whole-fight move detection (V4 Milestone 5) — done for castle Genichiro from the game state through the companion app (owner confirmed, 2026-12-01; section 38; companion/plan.md); the video-based detection is paused (research/failure_attribution/plan_m5.md); skeleton comparison was tried and stopped (2026-11-29)
 7. Per-move counts in the report (V4 Milestone 6) — done (owner confirmed, 2026-12-01): came, hit and hit rate per move, in each fight report and in the summary of all fights
-8. Boss expansion, starting with Owl (Father) — current (owner, 2026-12-01; section 34)
-9. Player-response detection (V4 Milestone 8) — before recommendations (owner, 2026-11-30)
+8. Boss expansion: Owl (Father), the Way of Tomoe Genichiro and Sword Saint Isshin — done (deployed 2026-12-04 and 2026-12-10; section 34)
+9. Player-response detection (V4 Milestone 8) — current (owner, 2026-12-10; research/failure_attribution/plan_m8.md)
 10. Recommendations (V4 Milestone 7)
+11. More bosses (section 34)
 ```
 
-Rendering moves from the game files works (section 29). Boss expansion starts with Owl (Father), with the per-boss data refactor first (section 34). Resurrection is deferred (section 35).
+Rendering moves from the game files works (section 29). The next boss comes after M8 and M7 (section 34). Resurrection is deferred (section 35).
 
 Keep the released product working: fix product bugs on `dev` as they appear.
 
