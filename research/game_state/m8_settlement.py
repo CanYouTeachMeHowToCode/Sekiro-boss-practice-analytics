@@ -13,7 +13,7 @@ re-press from the HP it cost. The settlement shows in three other places of the 
                  what a deflect does. The worth of one AtkStam is the save's; it is calibrated in each log from the hits
                  with a deflect's boss_posture or reaction
 Each hit gets "deflect", "guard", "none" (no trace) or "conflict" (traces of both). A melee attack with posture to take
-that took none from the boss is a guard's trace too, unless his HP changed then (a deathblow refills it and his posture);
+that took none from the boss is a guard's trace too, unless he had none left or his HP changed then (a deathblow refills both);
 shots never cost him any, and attacks of AtkStam 0 cost nobody any.
 
 reverse() looks the other way: traces with no hit of the recognition behind them, which a missed hit would leave.
@@ -117,6 +117,12 @@ class Log:
                     self.wolf_drops.append((self.t[k], max(0, post0 - post), max(0, hp0 - hp), post))
 
 
+    def can_lose(self, t):
+        """Whether a deflect at t would show in the boss's posture: he had some left, and his HP did not change then."""
+        before = self.chars[max(0, bisect_left(self.t, t - BEFORE) - 1)]
+        return any(post > DROP for _, post in before.values()) and not any(near(self.boss_hp, t, BEFORE, AFTER))
+
+
 def near(items, t, before, after):
     i = bisect_left(items, (t - before,))
     while i < len(items) and items[i][0] <= t + after:
@@ -133,7 +139,7 @@ def traces(log, hit, start, scale):
     if drop:
         found.add("deflect")
         seen["boss_posture"] = drop
-    elif hit.kind == "attack" and stam and 0 not in stam and not any(near(log.boss_hp, t, BEFORE, AFTER)):
+    elif hit.kind == "attack" and stam and 0 not in stam and log.can_lose(t):
         found.add("guard")
         seen["boss_posture"] = 0
     kinds = {k for _, k, _ in near(log.reactions, t, REACT_BEFORE, REACT_AFTER)}
