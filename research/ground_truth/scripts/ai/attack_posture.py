@@ -1,7 +1,9 @@
 """How much posture each attack of the supported bosses is worth (AtkParam_Npc AtkStam), for the settlement check of the M8
 measurement (research/game_state/m8_settlement.py, research/failure_attribution/plan_m8.md item 16): in the local logs a
 deflect costs Wolf AtkStam times a number that is the same for a whole save (about 4.04 on the owner's, 3.78 for the
-shots), a guard twice that, and an attack with AtkStam 0 costs nobody any posture.
+shots), a guard twice that, and an attack with AtkStam 0 costs nobody any posture. And how fast each projectile flies
+(speed_min and speed_max, m/s, from the Bullet row's initial and maximum velocity), for telling which shot of a volley
+met Wolf; blank for one that does not fly straight at him (a bomb, a fire, a lightning: no speed, or it hits by a child).
 
 Usage: python -I attack_posture.py <out.csv>
 
@@ -53,9 +55,14 @@ def main():
             if r["character"] not in npcs or r["kind"] not in ("attack", "bullet") or bid not in beh:
                 continue
             stams = sorted({L_ATK.read(atk[a])["AtkStam"] for a in attacks(L_BEH.read(beh[bid]))})
+            b = L_BEH.read(beh[bid])
+            d = L_BUL.read(bul[b["refId"]]) if b["refType"] == 1 and b["refId"] in bul else None
+            speeds = sorted((d["initVellocity"], d["maxVellocity"])) if d and d["hitBulletId"] in (-1, 0) else (0, 0)
+            speeds = speeds if speeds[0] >= 20 else ("", "")
             if stams:
                 out.append({"boss": slug, "character": r["character"], "anim": r["anim"], "kind": r["kind"], "judge": r["judge"],
-                            "hit": r["hit"], "start_s": r["start_s"], "atk_stam": " ".join(map(str, stams))})
+                            "hit": r["hit"], "start_s": r["start_s"], "atk_stam": " ".join(map(str, stams)),
+                            "speed_min": speeds[0], "speed_max": speeds[1]})
     with open(sys.argv[1], "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=list(out[0]), lineterminator="\n")
         w.writeheader()

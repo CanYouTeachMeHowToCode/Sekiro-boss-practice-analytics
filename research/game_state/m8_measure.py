@@ -5,14 +5,18 @@ Usage: python -I m8_measure.py prepare <config.json> <out dir>
        python -I m8_measure.py seal <out dir>                   (the labelling page's button does the same)
        python -I m8_measure.py score <out dir>
 
-Three questions, each with its own answer:
-  1. the responses the game gave a verdict on (GIVEN: deflect, guard, Mikiri, lightning) are checked by the traces of the
-     game's settlement (m8_settlement.py), all of them; the owner is shown the ones the traces do not confirm, and every
-     lightning, which leaves no trace
-  2. the responses inferred from what Wolf was doing (INFERRED) are labelled by the owner, blind: `inferred` of them drawn
-     at random from all in the fights
+What is told apart, each with its own answer:
+  1. the responses the game gave a verdict on (GIVEN: deflect, guard, Mikiri, lightning): what else the log says of them
+     (m8_settlement.py), graded, all of them. No accuracy and no pass mark: the log agreeing with itself is not a person
+     having seen it
+     (the ones it has nothing for, or something against, are cards too, and one it supports per fight, at random: so few
+     that they only keep the owner from knowing what a card is)
+  2. the responses inferred from what Wolf was doing (INFERRED), labelled by the owner, blind: `inferred` of them drawn at
+     random from all in the fights. This has the pass mark
   3. whether hits are missing or too many: in a short segment of each fight the page shows the hits the program found, not
      its answers, and the owner says which are missing or not there
+  4. what is left open (m8_settlement.scan() and the owner's own differences): all listed by what it would change, at most
+     REVIEW clips of it shown to the owner after the score, and the rest reported as not looked at, never as right
 
 config.json:
     {"mode": "formal", "commit": "<the frozen commit>", "seed": 20261213, "segment_s": 20, "inferred": 50,
@@ -29,16 +33,17 @@ config.json:
 prepare writes a new <out dir> (never into an existing one):
     manifest.json   the versions, the mode, the config, the numbers drawn and the SHA-256 of the files below and the logs
     units.json      every measurement unit with the program's answer (never served to the labelling page)
-    key.json        which unit and which group (check / inferred) each card is (never served)
-    settlement.json how the game settled the units, and traces with no hit behind them (never served)
+    key.json        which unit and which group (inferred / check / control) each card is (never served)
+    evidence.json   the evidence of each unit, and everything left open (never served before the score)
     segments.json   the segments with the hits found in them: when, which move, which hit (served)
-    samples.json    the cards, both groups mixed and shuffled, without the group or any answer (served)
+    samples.json    the cards, mixed and shuffled, without the group or any answer (served once the segments are done)
 m8_label.py serves the page; the owner's labels go to segments_truth.csv and samples_truth.csv in <out dir>.
 
 seal checks that every segment is done and every card filled in ("can't tell" is an answer, blank is not), then keeps both
 tables and the hashes as one batch in <out dir>/sealed/, once. Nothing is scored, and no answer of the program's is shown,
-before that. score reads the sealed labels, writes report.md and the differences for the owner to recheck (recheck.json,
-shown by the page); the labels changed in the recheck are scored apart and never change the verdict.
+before that. score reads the sealed labels, writes report.md and the clips for the owner to look at (review.json, shown by
+the page). What the owner says of them goes to review_truth.csv, and another score puts it in the report; the sealed labels
+and the verdict stay.
 
 A measurement unit is one hit of the program (Fight.hits), or several of one occurrence and animation whose windows open
 within UNIT_S of each other (a blade and the shockwave it throws two frames later), which the video cannot tell apart.
@@ -71,7 +76,8 @@ UNIT_S = 0.1                    # hits of one occurrence and animation opening t
 EDGE_S = 0.25                   # a missing hit this close to a segment's edge is left out
 JUDGEABLE_MIN = 45              # fewer judgeable ones of the inferred 50 and the result is "evidence insufficient"
 BAR = 0.90
-PAUSE_S = 120                   # a longer gap between two saves is a break, not labelling time
+REVIEW = 7                      # at most this many clips are shown after the score
+ONE_CLIP_S = 1.5                # what is open this close together is looked at in one clip
 REAL = ("damage", "posture_break", "death", "both_recoil")
 RESPONSES = ["deflect", "guard", "mikiri", "lightning", "dodge", "jump", "prosthetic", "attack", "guard_up", "none",
              "unclear"]
@@ -83,12 +89,22 @@ ZH = {"deflect": "弹开", "guard": "格挡", "mikiri": "识破", "lightning": "
       "contact": "碰到没掉血", "no_contact": "没接触"}
 BOSS_ZH = {"genichiro-ashina": "天守阁弦一郎", "isshin-sword-saint": "一心", "genichiro-way-of-tomoe": "巴流弦一郎",
            "owl-father": "义父"}
-SETTLED_ZH = {"deflect": "按弹开", "guard": "按格挡", "none": "没有痕迹", "conflict": "痕迹互相矛盾"}
+GRADES = {"strong": "强证据", "weak": "弱证据", "none": "没有痕迹", "conflict": "矛盾"}
+# what the owner's own labels leave open, beside m8_settlement.KINDS: code -> (priority, name, question, what it changes)
+OWN_KINDS = {
+    "missing": (1, "你说漏了一下", "再看一次：Boss 真的打了这一下吗？", "程序可能漏了一下"),
+    "blind": (2, "你和程序不同", "再看一次：程序说得对吗？", "影响推断部分的准确率"),
+    "extra": (2, "你说没有这一下", "再看一次：Boss 真的没有打这一下吗？", "程序可能多算了一下"),
+    "against": (4, "你和有强证据的判定不同", "再看一次：程序说得对吗？", "日志里两种以上的记录都支持程序"),
+}
+REVIEW_ANSWERS = {"right": "程序对", "wrong": "程序不对", "unsure": "看不出来"}
 # the labels
 LABEL_RESPONSES = (*(r for r in RESPONSES if r != "unclear"), "unsure")
 SEGMENT_ANSWERS = {"missing": "程序漏了一下", "extra": "没有这一下", "unsure": "有没有这一下看不清"}
 SEG_FIELDS = ["segment", "row", "video_t", "hit", "answer", "note", "updated"]     # hit: a listed one's number, or blank
 SAMPLE_FIELDS = ["sample", "response", "note", "updated"]
+REVIEW_FIELDS = ["item", "answer", "note", "updated"]
+TIMING_FIELDS = ["time", "stage", "id", "seconds", "plays", "slow", "unsure"]
 TABLES = {"segments_truth": SEG_FIELDS, "samples_truth": SAMPLE_FIELDS}
 
 
@@ -167,57 +183,65 @@ def group_hits(hits):
 
 
 def build_units(config):
-    """(units, fights, settlement, the fights of the same bosses that were not chosen) of the config's recordings."""
+    """(units, fights, evidence, the fights of the same bosses that were not chosen) of the config's recordings. evidence:
+    {"units": {unit: its members' evidence}, "open": what is left open, with the units it is about}."""
     import m8_settlement as st
-    units, fight_list, settled, back, passed = [], [], {}, [], []
+    units, fight_list, members_of, left_open, passed = [], [], {}, [], []
     for rec in config["recordings"]:
         shift = shift_of(rec)
         all_bosses = {slug: [] for slug in PLAN_FIGHTS} if config["mode"] == "formal" else {}      # to see a fight left out
         for slug, wanted in {**all_bosses, **rec["fights"]}.items():
             boss = bosses.get(slug)
             zh = {m["slug"]: m["zh"] for m in fa.tables(boss).moves}
-            result, log, scale = st.settle(rec["log"], boss)
+            result, log, scale = st.read(rec["log"], boss)
             if bad := [n for n in wanted if not 1 <= n <= len(result)]:
                 raise SystemExit(f"{rec['name']}: {slug} has {len(result)} fights, no number {bad}")
-            for n, (f, _) in enumerate(result, 1):
+            for n, (f, _, _) in enumerate(result, 1):
                 if n not in wanted:
                     start = f.start_s + shift + rec["offset"]
                     passed.append({"recording": rec["name"], "boss": slug, "fight": n, "unix_start": start,
                                    "unix_end": start + f.duration_s, "reason": rec.get("skipped", {}).get(slug, {}).get(str(n))})
             for fi in wanted:
-                f, got = result[fi - 1]
+                f, found, anomalies = result[fi - 1]
                 at = f.start_s + shift                                    # the fight's start in the video
-                fight_list.append({"recording": rec["name"], "boss": slug, "fight": fi, "video_start": at,
-                                   "video_end": at + f.duration_s, "posture_scale": scale, "unix_start": at + rec["offset"],
-                                   "unix_end": at + f.duration_s + rec["offset"]})
-                back += [{"recording": rec["name"], "boss": slug, "fight": fi, "video_t": t + at, "what": what}
-                         for t, what in st.reverse(log, f)]
+                place = {"recording": rec["name"], "boss": slug, "fight": fi}
+                fight_list.append({**place, "video_start": at, "video_end": at + f.duration_s, "posture_scale": scale,
+                                   "unix_start": at + rec["offset"], "unix_end": at + f.duration_s + rec["offset"]})
                 volley = Counter((h.occurrence, h.animation) for h in f.hits if h.kind == "bullet")
+                last, unit_of = st.last_actions(log, f), {}
                 for members in group_hits(f.hits):
                     g = [h for _, h in members]
                     o = f.occurrences[g[0].occurrence]
                     response, outcomes = unit_answer(g)
                     uid = len(units)
+                    unit_of.update({i: uid for i, _ in members})
+                    blades = [h for h in g if h.kind != "bullet"]
+                    span = None if blades else st.flight(log, f, g[0])
+                    what, age, _ = last.get(members[0][0], (None, None, None))
                     units.append({
-                        "id": uid, "recording": rec["name"], "boss": slug, "fight": fi, "animation": g[0].animation,
+                        "id": uid, **place, "occurrence": g[0].occurrence, "animation": g[0].animation,
                         "numbers": [h.number for h in g], "kinds": [h.kind for h in g],
-                        "volley": volley[(g[0].occurrence, g[0].animation)] if any(h.kind == "bullet" for h in g) else 0,
-                        "video_t0": min(h.time_s for h in g) + at, "video_t1": max(h.end_s for h in g) + at,
+                        "volley": volley[(g[0].occurrence, g[0].animation)] if len(blades) < len(g) else 0,
+                        "video_t0": min(h.time_s for h in blades or g) + at, "video_t1": max(h.end_s for h in blades or g) + at,
+                        "fired": not blades, "arrives": g[0].time_s + at + span[1] if span else None,
                         "move": "、".join(zh.get(m, m) for m in o.moves), "response": response, "outcomes": outcomes,
-                        "flags": sorted({x for h in g for x in h.flags})})
-                    mine = [{"number": h.number, "kind": h.kind, "response": h.response, "flags": list(h.flags),
-                             "video_t": h.contact_s + at, "settled": got[i][0], "traces": got[i][1],
-                             "agrees": st.agrees(h, got[i][0])} for i, h in members if i in got]
-                    if mine:
-                        settled[str(uid)] = mine
-    return units, fight_list, {"units": settled, "reverse": back}, passed
+                        # the program says none because the last action was too long ago: the log tells that, not the eye
+                        "expired": what if response == "none" and what and age > st.responses.LEADS[what] - st.FRAME else None,
+                        "facts": st.facts(log, f, g[0]), "flags": sorted({x for h in g for x in h.flags})})
+                    members_of[str(uid)] = [{**found[i], "number": f.hits[i].number} for i, _ in members if i in found]
+                left_open += [{"code": a["code"], **place, "video_t": a["t"] + at, "what": a["what"],
+                               "units": sorted({unit_of[i] for i in a["hits"]})} for a in anomalies]
+    return units, fight_list, {"units": members_of, "open": left_open}, passed
 
 
-def confirmed(unit, settlement):
-    """Whether the traces of the game's settlement confirm a unit with the game's verdict: one does, and none says
-    otherwise."""
-    got = [x["agrees"] for x in settlement["units"].get(str(unit["id"]), [])]
-    return unit["response"] in GIVEN and "same" in got and "different" not in got
+def grade_of(unit, evidence):
+    """The evidence's grade of a unit with the game's verdict: against it when anything is, otherwise its best member's."""
+    got = {x["grade"] for x in evidence["units"].get(str(unit["id"]), [])}
+    return next((g for g in ("conflict", "strong", "weak") if g in got), "none")
+
+
+def supported(unit, evidence):
+    return grade_of(unit, evidence) in ("strong", "weak")
 
 
 def describe(u):
@@ -252,6 +276,11 @@ def plan_problems(config):
     return wrong
 
 
+def unsupported(units, evidence):
+    """The game's verdicts the log has nothing for, or something against: every one becomes a card."""
+    return [u["id"] for u in units if u["response"] in GIVEN and not supported(u, evidence)]
+
+
 def checkout_problems(commit):
     """Whether the code that runs is the frozen commit, plan included, with nothing changed."""
     wrong = []
@@ -281,9 +310,9 @@ def fight_problems(fight_list, passed, frozen_at):
     return wrong
 
 
-def drawn_problems(config, fight_list, units, settlement, segments, key, samples):
+def drawn_problems(config, fight_list, units, evidence, segments, key, samples):
     """What of a formal draw is not the plan's: three fights with a segment and all its hits each, the inferred units drawn,
-    and every unit of the game's verdict that the settlement does not confirm."""
+    every verdict of the game the log does not support, and one it does per fight."""
     by_id = {u["id"]: u for u in units}
     wrong = []
     if dict(Counter(f["boss"] for f in fight_list)) != PLAN_FIGHTS or len({where(f) for f in fight_list}) != len(fight_list):
@@ -297,14 +326,17 @@ def drawn_problems(config, fight_list, units, settlement, segments, key, samples
             wrong.append(f"segment {s['id']} is not {config['segment_s']} s of its fight")
         elif s["hits"] != listed(units, s):
             wrong.append(f"segment {s['id']} does not list the hits found in it")
-    drawn = {g: [k["unit"] for k in key if k["group"] == g] for g in ("check", "inferred")}
-    both = drawn["check"] + drawn["inferred"]
+    drawn = {g: [k["unit"] for k in key if k["group"] == g] for g in ("inferred", "check", "control")}
+    both = sum(drawn.values(), [])
     if len(drawn["inferred"]) != config["inferred"] or len(set(both)) != len(both) or len(both) != len(key) or \
             any(by_id.get(i, {}).get("response") not in INFERRED for i in drawn["inferred"]):
         wrong.append(f"{len(set(drawn['inferred']))} different inferred units in {len(drawn['inferred'])} cards, the plan draws "
                      f"{config['inferred']}")
-    if set(drawn["check"]) != {u["id"] for u in units if u["response"] in GIVEN and not confirmed(u, settlement)}:
-        wrong.append("the cards are not the units the settlement does not confirm")
+    if sorted(drawn["check"]) != unsupported(units, evidence):
+        wrong.append("the cards are not every verdict of the game the log does not support")
+    if sorted(where(by_id[i]) for i in drawn["control"] if i in by_id and supported(by_id[i], evidence)) != sorted(
+            where(f) for f in fight_list if any(where(u) == where(f) and u["response"] in GIVEN and supported(u, evidence) for u in units)):
+        wrong.append("the cards are not one supported verdict of the game per fight")
     if sorted(k["sample"] for k in key) != sorted(s["id"] for s in samples) or len({s["id"] for s in samples}) != len(samples):
         wrong.append("the sample cards are not the key's")
     return wrong
@@ -321,7 +353,7 @@ def check_formal(out, manifest):
         wrong.append("the samples were not drawn by the frozen commit")
     if manifest["plan_commit"] != git("log", "-1", "--format=%H", "--", PLAN_FILE):
         wrong.append("the plan is not the one the samples were drawn under")
-    wrong += drawn_problems(config, manifest["fights"], *(load(out, n) for n in ("units", "settlement", "segments", "key", "samples")))
+    wrong += drawn_problems(config, manifest["fights"], *(load(out, n) for n in ("units", "evidence", "segments", "key", "samples")))
     if wrong:
         raise SystemExit("和冻结的正式测量对不上，已停下，什么都没有改：\n  " + "\n  ".join(wrong))
 
@@ -352,13 +384,19 @@ def listed(units, segment):
     """The hits found in a segment, as the page shows them: when and which, no answer."""
     found = sorted((u for u in units if where(u) == where(segment) and segment["video_start"] <= u["video_t0"] < segment["video_end"]),
                    key=lambda u: u["video_t0"])
-    return [{"n": n, "video_t0": round(u["video_t0"], 3), "video_t1": round(u["video_t1"], 3), "move": u["move"],
-             "hit": describe(u)} for n, u in enumerate(found, 1)]
+    return [{"n": n, **shown(u)} for n, u in enumerate(found, 1)]
 
 
-def draw(config, units, fight_list, settlement):
+def shown(u):
+    """What the page may say of a hit: which one it is and when its blade is out, or when it was fired and, by distance and
+    speed, when it arrives (whether it met Wolf or not)."""
+    return {"video_t0": round(u["video_t0"], 3), "video_t1": round(u["video_t1"], 3), "fired": u["fired"],
+            "arrives": u["arrives"] and round(u["arrives"], 3), "move": u["move"], "hit": describe(u)}
+
+
+def draw(config, units, fight_list, evidence):
     """The segments and the cards' key, by the seed: one segment per fight (a rehearsal may take fewer), the inferred units
-    drawn from all of them, and every unit of the game's verdict the settlement does not confirm."""
+    drawn from all of them, every verdict of the game the log does not support, and one it does per fight."""
     rng = random.Random(config["seed"])
     length, formal = config["segment_s"], config["mode"] == "formal"
     chosen = [f for f in fight_list if f["video_end"] - f["video_start"] > length]
@@ -376,7 +414,9 @@ def draw(config, units, fight_list, settlement):
     if formal and len(pool) < config["inferred"]:
         raise SystemExit(f"only {len(pool)} inferred units, the plan draws {config['inferred']}: nothing was written")
     key = [{"unit": u["id"], "group": "inferred"} for u in rng.sample(pool, min(config["inferred"], len(pool)))]
-    key += [{"unit": u["id"], "group": "check"} for u in units if u["response"] in GIVEN and not confirmed(u, settlement)]
+    key += [{"unit": i, "group": "check"} for i in unsupported(units, evidence)]
+    pools = [[u["id"] for u in units if where(u) == where(f) and u["response"] in GIVEN and supported(u, evidence)] for f in fight_list]
+    key += [{"unit": rng.choice(pool), "group": "control"} for pool in pools if pool]
     rng.shuffle(key)
     for i, k in enumerate(key, 1):
         k["sample"] = f"S{i:03d}"
@@ -389,26 +429,25 @@ def prepare(config_path, out):
     if out.exists():
         raise SystemExit(f"{out} is there already; prepare only writes a new folder")
     check_config(config)
-    units, fight_list, settlement, passed = build_units(config)
+    units, fight_list, evidence, passed = build_units(config)
     if config["mode"] == "formal":
         frozen_at = int(git("show", "-s", "--format=%ct", config["commit"]))
         if wrong := fight_problems(fight_list, passed, frozen_at):
             raise SystemExit(NOT_THE_PLAN + "\n  ".join(wrong))
-    segments, key = draw(config, units, fight_list, settlement)
+    segments, key = draw(config, units, fight_list, evidence)
     by_id = {u["id"]: u for u in units}
     samples = []
     for k in key:
         u = by_id[k["unit"]]
         samples.append({"id": k["sample"], "recording": u["recording"], "boss_zh": BOSS_ZH[u["boss"]], "fight": u["fight"],
-                        "video_t0": round(u["video_t0"], 3), "video_t1": round(u["video_t1"], 3), "move": u["move"],
-                        "hit": describe(u)})
-    if config["mode"] == "formal" and (wrong := drawn_problems(config, fight_list, units, settlement, segments, key, samples)):
+                        **shown(u)})
+    if config["mode"] == "formal" and (wrong := drawn_problems(config, fight_list, units, evidence, segments, key, samples)):
         raise SystemExit(NOT_THE_PLAN + "\n  ".join(wrong))
     tmp = Path(f"{out}.tmp")
     if tmp.exists():
         shutil.rmtree(tmp)
     tmp.mkdir(parents=True)
-    files = {"units": units, "key": key, "settlement": settlement, "segments": segments, "samples": samples}
+    files = {"units": units, "key": key, "evidence": evidence, "segments": segments, "samples": samples}
     for name, data in files.items():
         save(tmp / f"{name}.json", data)
     save(tmp / "manifest.json", {
@@ -420,7 +459,8 @@ def prepare(config_path, out):
         "logs_sha256": {r["name"]: sha256(r["log"]) for r in config["recordings"]}})
     os.replace(tmp, out)
     print(f"{config['mode']}: {len(units)} units in {len(fight_list)} fights; {len(segments)} segments of "
-          f"{config['segment_s']} s; {len(samples)} cards; commit {git('rev-parse', 'HEAD')[:7]}")
+          f"{config['segment_s']} s; {len(samples)} cards ({config['inferred']} inferred and {len(samples) - config['inferred']} "
+          f"others), and at most {REVIEW} clips after the score; commit {git('rev-parse', 'HEAD')[:7]}")
 
 
 # ------------------------------------------------------------------------------------------------- labels and the seal
@@ -487,7 +527,7 @@ def seal(out):
             shutil.copyfile(src, tmp / src.name)
         else:                                           # segments with nothing missing or too many
             (tmp / src.name).write_text(",".join(fields) + "\n", encoding="utf-8")
-    for name in ("segments_state.json", "manifest.json", "activity.csv"):
+    for name in ("segments_state.json", "manifest.json", "timing.csv"):
         if (out / name).exists():
             shutil.copyfile(out / name, tmp / name)
     save(tmp / "seal.json", {"sealed": datetime.now().isoformat(timespec="seconds"),
@@ -535,64 +575,69 @@ def verdict(mode, drawn, labelled, judged, right):
     return "达标" if right / judged >= BAR else "未达标"
 
 
-def given_verdict(mode, right, checked):
-    if mode != "formal":
-        return "演练，不下结论"
-    return "达标" if checked and right / checked >= BAR else "未达标"
-
-
-def score_given(manifest, units, key, settlement, labels, lines, blind):
-    """The units with the game's verdict: confirmed by the settlement, or looked at by the owner. (right, checked)."""
-    by_id = {u["id"]: u for u in units}
-    rows = {c: Counter() for c in GIVEN}
+def score_given(units, key, evidence, labels, lines):
+    """The units with the game's verdict: how much the log has for each besides Wolf's animation, and what the owner said of
+    the few that were cards. No accuracy, no pass mark."""
+    rows, cards, by_id = {c: Counter() for c in GIVEN}, Counter(), {u["id"]: u for u in units}
     for u in units:
         if u["response"] in GIVEN:
-            rows[u["response"]]["all"] += 1
-            rows[u["response"]]["confirmed"] += confirmed(u, settlement)
+            rows[u["response"]][grade_of(u, evidence)] += 1
     for k in key:
-        if k["group"] == "check":
-            u, label = by_id[k["unit"]], labels.get(k["sample"], {}).get("response", "unsure")
-            rows[u["response"]]["unsure" if label == "unsure" else "right" if label == u["response"] else "wrong"] += 1
-    total = sum(rows.values(), Counter())
-    right, checked = total["confirmed"] + total["right"], total["confirmed"] + total["right"] + total["wrong"]
-    lines += ["### 1. 游戏有判定的应对：自动核对", "",
-              f"- 三场里一共 {total['all']} 个单位。结算痕迹证实 {total['confirmed']} 个；证实不了的 {total['all'] - total['confirmed']} 个给你看了。",
-              f"- 准确率 {right}/{checked} = {right / max(1, checked):.4f}。" +
-              (f"**{given_verdict(manifest['mode'], right, checked)}**。" if blind else "复核不改变结论，以上面的盲标为准。"), "",
-              "| 程序说是 | 一共 | 结算痕迹证实 | 你看了：对 | 你看了：不对 | 你看不清 |", "|---|---|---|---|---|---|"]
-    lines += [f"| {ZH[c]} | " + " | ".join(str(rows[c][x]) for x in ("all", "confirmed", "right", "wrong", "unsure")) + " |" for c in GIVEN]
-    return right, checked
+        if k["group"] != "inferred":
+            label, u = labels.get(k["sample"], {}).get("response"), by_id[k["unit"]]
+            cards["unsure" if label == "unsure" else "same" if label == u["response"] else "other"] += 1
+    total = sum((sum(r.values()) for r in rows.values()))
+    lines += ["### 1. 游戏有判定的应对：日志里的旁证", "",
+              "不算准确率，也不下达标结论：旁证和识别来自同一份日志，一致只说明日志自己说得通，不等于有人看过。", "",
+              "| 程序说是 | 一共 | " + " | ".join(GRADES.values()) + " |", "|---|---|---|---|---|---|"]
+    lines += [f"| {ZH[c]} | {sum(rows[c].values())} | " + " | ".join(str(rows[c][g]) for g in GRADES) + " |" for c in GIVEN]
+    seen = sum(cards.values())
+    lines += ["", "强证据：两种以上独立的记录都只支持这个应对。弱证据：只有一种记录，或者分不清是它还是另一种。", "",
+              f"人工看了 {seen} 个：一致 {cards['same']}，不一致 {cards['other']}，看不清 {cards['unsure']}。其余 {total - seen} 个没有人看过。"]
 
 
-def score_inferred(manifest, units, key, labels, lines, blind):
-    """The inferred units the owner labelled. (right, judged)."""
+def agrees(label, unit):
+    """Whether the owner's answer is the program's. "None" because the last action was too long ago agrees with naming that
+    action: how long ago it was is the log's to tell, not the eye's."""
+    return label == unit["response"] or (unit["expired"] is not None and label == unit["expired"])
+
+
+def score_inferred(manifest, units, key, labels, lines, reviewed):
+    """The inferred units the owner labelled. reviewed: the units of which the owner said afterwards that the program was
+    right: told beside, never in the verdict."""
     by_id = {u["id"]: u for u in units}
     cards = [(labels.get(k["sample"], {}).get("response"), by_id[k["unit"]]) for k in key if k["group"] == "inferred"]
     judged = [(r, u) for r, u in cards if r not in (None, "unsure")]
-    right = sum(r == u["response"] for r, u in judged)
+    right = sum(agrees(r, u) for r, u in judged)
+    late = sum(agrees(r, u) and r != u["response"] for r, u in judged)
     lo, hi = wilson(right, len(judged))
-    pool = sum(u["response"] in INFERRED for u in units)
+    pool, fights_n = sum(u["response"] in INFERRED for u in units), len(manifest["fights"])
+    unsure = sum(r == "unsure" for r, _ in cards)
     lines += ["", "### 2. 程序推断的应对：你盲标", "",
-              f"- 三场里一共 {pool} 个单位，随机抽了 {len(cards)} 个。你能判断 {len(judged)} 个，看不清 {sum(r == 'unsure' for r, _ in cards)} 个。",
-              f"- 准确率 {right}/{len(judged)} = {right / max(1, len(judged)):.4f}（不四舍五入看是否 ≥ {BAR}），Wilson 95% 区间 {lo:.3f}–{hi:.3f}。" +
-              (f"**{verdict(manifest['mode'], len(cards), sum(r is not None for r, _ in cards), len(judged), right)}**。" if blind else
-               "复核不改变结论，以上面的盲标为准。"), "",
-              "| 程序说是 | 三场里一共 | 抽到 | 你也这么标 | 你标成别的 | 看不清 |", "|---|---|---|---|---|---|"]
+              f"- {fights_n} 场里一共 {pool} 个单位，随机抽了 {len(cards)} 个：一致 {right}，不同 {len(judged) - right}，看不清 {unsure}。",
+              f"- 一致率 {right}/{len(judged)} = {right / max(1, len(judged)):.4f}（不四舍五入看是否 ≥ {BAR}），Wilson 95% 区间 {lo:.3f}–{hi:.3f}，"
+              "只描述这几场，不能推到别的玩家或 Boss。"
+              f"**{verdict(manifest['mode'], len(cards), sum(r is not None for r, _ in cards), len(judged), right)}**。",
+              f"- 一致里有 {late} 个，你标的是那个动作，程序因为隔得太久记成“没观察到应对”：隔了多久由日志算，算一致。"]
+    wrong_then = sum(u["id"] in reviewed for r, u in judged if not agrees(r, u))
+    if wrong_then:
+        lines.append(f"- 复核后你说 {wrong_then} 个是当时标错了，那样是 {right + wrong_then}/{len(judged)}。上面的结论不变。")
+    lines += ["", "| 程序说是 | 一共 | 抽到 | 一致 | 你标成别的 | 看不清 |", "|---|---|---|---|---|---|"]
     for c in INFERRED:                                  # every class, the ones with no card too
-        mine = [r for r, u in cards if u["response"] == c]
-        other = Counter(r for r in mine if r not in (None, "unsure", c))
-        lines.append(f"| {ZH[c]} | {sum(u['response'] == c for u in units)} | {len(mine)} | {mine.count(c)} | "
-                     f"{'、'.join(f'{ZH[r]} {n}' for r, n in other.most_common()) or 0} | {mine.count('unsure')} |")
+        mine = [(r, u) for r, u in cards if u["response"] == c]
+        other = Counter(r for r, u in mine if r not in (None, "unsure") and not agrees(r, u))
+        lines.append(f"| {ZH[c]} | {sum(u['response'] == c for u in units)} | {len(mine)} | "
+                     f"{sum(r is not None and agrees(r, u) for r, u in mine)} | "
+                     f"{'、'.join(f'{ZH[r]} {n}' for r, n in other.most_common()) or 0} | {sum(r == 'unsure' for r, _ in mine)} |")
     for f in manifest["fights"]:
         here = [(r, u) for r, u in judged if where(u) == where(f)]
         lines.append(("\n" if f is manifest["fights"][0] else "") +
-                     f"- {f['recording']} {BOSS_ZH[f['boss']]}第 {f['fight']} 场：{sum(r == u['response'] for r, u in here)}/{len(here)}")
-    return right, len(judged)
+                     f"- {f['recording']} {BOSS_ZH[f['boss']]}第 {f['fight']} 场：{sum(agrees(r, u) for r, u in here)}/{len(here)}")
 
 
-def score_segments(segments, rows, settlement, lines):
-    """Missing hits and hits that are not there, in the segments; and the traces with no hit behind them, in every fight."""
-    lines += ["", "### 3. 有没有漏掉或多出来", "", "| 段 | 程序找到 | 你说漏了 | 你说没有这一下 | 看不清 | 边界不计 |", "|---|---|---|---|---|---|"]
+def score_segments(segments, rows, lines):
+    """Missing hits and hits that are not there, in the segments. One the owner was not sure of is not counted as there."""
+    lines += ["", "### 3. 有没有漏掉或多出来", "", "| 段 | 程序找到 | 你确认有 | 你说没有 | 看不清 | 你说漏了 | 边界不计 |", "|---|---|---|---|---|---|---|"]
     total = Counter()
     for s in segments:
         mine = [r for r in rows if r["segment"] == str(s["id"])]
@@ -600,71 +645,119 @@ def score_segments(segments, rows, settlement, lines):
                 min(float(r["video_t"]) - s["video_start"], s["video_end"] - float(r["video_t"])) < EDGE_S]
         c = Counter(r["answer"] for r in mine)
         c["missing"] -= len(edge)
-        total.update(found=len(s["hits"]), missing=c["missing"], extra=c["extra"], unsure=c["unsure"])
-        lines.append(f"| {s['id']} | {len(s['hits'])} | {c['missing']} | {c['extra']} | {c['unsure']} | {len(edge)} |")
-    real = total["found"] - total["extra"] + total["missing"]
-    lo, hi = wilson(total["missing"], real)
-    lines += ["", f"- 漏掉 {total['missing']}/{real}，Wilson 95% 区间 {lo:.1%}–{hi:.1%}；多出来 {total['extra']}/{total['found']}。"
-              "不作达标条件：段短，而且你看得到程序找到了哪些，只能发现明显的问题。",
-              f"- 用结算痕迹在三场里反过来查：有痕迹、但程序那里没有对应的一下，{len(settlement['reverse'])} 处" +
-              ("（可能是程序漏了，也可能是忍杀、忍具造成的，已放进复核）。" if settlement["reverse"] else "。")]
+        c["there"] = len(s["hits"]) - c["extra"] - c["unsure"]
+        total.update(c)
+        lines.append(f"| {s['id']} | {len(s['hits'])} | {c['there']} | {c['extra']} | {c['unsure']} | {c['missing']} | {len(edge)} |")
+    real = total["there"] + total["missing"]
+    if real:
+        lo, hi = wilson(total["missing"], real)
+        lines += ["", f"- 漏掉 {total['missing']}/{real}（确认有的加上漏掉的，看不清的 {total['unsure']} 下不算在内），Wilson 95% 区间 {lo:.1%}–{hi:.1%}。"]
+    else:
+        lines += ["", "- 没有一下能确认，证据不足。"]
+    lines.append("- 辅助发现，不作达标条件：段短，金框又有提示作用，没发现问题，也不能说明整场没有漏。")
 
 
-def differences(units, key, segments, settlement, seg_rows, labels):
-    """What is to be looked at again after the score: [{kind, where it is, the two answers}]."""
-    by_id, out = {u["id"]: u for u in units}, []
+def items(units, key, segments, evidence, seg_rows, labels):
+    """Everything left open, the gravest first: [{"item" (a name that does not change), "code", "priority", "name",
+    "question", "effect", where and when, "hit", "yours", "program", "facts"}]."""
+    import m8_settlement as st
+    kinds, by_id, out = {**st.KINDS, **OWN_KINDS}, {u["id"]: u for u in units}, []
 
-    def note(kind, at, t, hit, yours, program, **ids):
-        out.append({"kind": kind, "recording": at["recording"], "boss_zh": BOSS_ZH[at["boss"]], "fight": at["fight"],
-                    "video_t": round(t, 3), "hit": hit, "yours": yours, "program": program, **ids})
+    def add(item, code, at, t, about, what="", yours=""):
+        p, name, question, effect = kinds[code]
+        first = about[0] if about else None
+        out.append({
+            "item": item, "code": code, "priority": p, "name": name, "question": question, "effect": effect,
+            "recording": at["recording"], "boss": at["boss"], "boss_zh": BOSS_ZH[at["boss"]], "fight": at["fight"],
+            "video_t": round(t, 3), "units": [u["id"] for u in about], "occurrence": first["occurrence"] if first else None,
+            "hit": "；".join(f"{u['move']} {describe(u)}" for u in about) or "—", "what": what, "yours": yours,
+            "program": "；".join(f"{ZH[u['response']]}（{'、'.join(ZH[x] for x in u['outcomes'])}）" for u in about) or "没有这一下",
+            "facts": first["facts"] if first else ""})
+    for n, a in enumerate(evidence["open"], 1):
+        add(f"A{n}", a["code"], a, a["video_t"], [by_id[i] for i in a["units"]], a["what"])
     for k in key:
         label, u = labels.get(k["sample"], {}).get("response"), by_id[k["unit"]]
-        if label == u["response"]:
-            continue
-        got = settlement["units"].get(str(u["id"]), [])
-        trace = "；结算痕迹：" + "、".join(dict.fromkeys(SETTLED_ZH[x["settled"]] for x in got)) if got else ""
-        note("应对看不清" if label == "unsure" else "应对不同", u, u["video_t0"], f"{u['move']} {describe(u)}", ZH.get(label, "没标"),
-             f"{ZH[u['response']]}（{'、'.join(ZH[x] for x in u['outcomes'])}）{trace}", sample=k["sample"])
+        if label not in (None, "unsure") and not agrees(label, u):
+            sure = u["response"] in GIVEN and grade_of(u, evidence) == "strong"
+            add(k["sample"], "against" if sure else "blind", u, u["video_t0"], [u], yours=ZH[label])
     for r in seg_rows:
-        s = next(s for s in segments if str(s["id"]) == r["segment"])
-        h = next((h for h in s["hits"] if str(h["n"]) == r["hit"]), None)
-        note({"missing": "程序漏报", "extra": "程序多报", "unsure": "有没有看不清"}[r["answer"]], s, float(r["video_t"]),
-             f"{h['move']} {h['hit']}" if h else "—", SEGMENT_ANSWERS[r["answer"]], "有这一下" if h else "没有这一下",
-             segment=s["id"], row=r["row"])
-    for x in settlement["reverse"]:
-        note("痕迹对不上", x, x["video_t"], "—", "—", f"日志里有：{x['what']}；程序那里没有对应的一下")
+        if r["answer"] in ("missing", "extra"):
+            s = next(s for s in segments if str(s["id"]) == r["segment"])
+            h = next((h for h in s["hits"] if str(h["n"]) == r["hit"]), None)
+            about = [u for u in units if h and where(u) == where(s) and round(u["video_t0"], 3) == h["video_t0"]][:1]
+            t = float(r["video_t"])
+            by = min(s["hits"], key=lambda h: abs(h["video_t0"] - t), default=None) if not h else None
+            add(f"P{r['segment']}-{r['row']}", r["answer"], s, t, about, yours=SEGMENT_ANSWERS[r["answer"]],
+                what=f"程序离这里最近的是第 {by['n']} 下，{by['video_t0'] - t:+.2f} 秒" if by else "")
+    return sorted(out, key=lambda x: (x["priority"], list(kinds).index(x["code"]), x["recording"], x["video_t"]))
+
+
+def clips(found):
+    """The open items worth a person's look, in clips: those of one play, or close together, share one replay. At most
+    REVIEW clips, the gravest first; an item without a question is the log's to answer, not a person's."""
+    out = []
+    for x in found:
+        if not x["question"] or x["priority"] > 4:
+            continue
+        near = next((c for c in out if where(c) == where(x) and (
+            abs(c["items"][0]["video_t"] - x["video_t"]) <= ONE_CLIP_S or
+            (x["occurrence"] is not None and any(y["occurrence"] == x["occurrence"] for y in c["items"])))), None)
+        if near:
+            near["items"].append(x)
+        elif len(out) < REVIEW:
+            out.append({"id": f"R{len(out) + 1}", "recording": x["recording"], "boss": x["boss"], "fight": x["fight"], "items": [x]})
+    for c in out:
+        ts = [x["video_t"] for x in c["items"]]
+        c.update(video_start=min(ts) - 2, video_end=max(ts) + 1.2)
     return out
 
 
-def score_once(manifest, units, key, segments, settlement, seg_rows, sample_rows, title, blind=True):
-    """The report's section for one set of labels, and what differs from the program's answers."""
-    labels = {r["sample"]: r for r in sample_rows}
-    lines = [f"## {title}", ""]
-    given = score_given(manifest, units, key, settlement, labels, lines, blind)
-    inferred = score_inferred(manifest, units, key, labels, lines, blind)
-    if given[1] and inferred[1]:
-        share = sum(u["response"] in GIVEN for u in units) / len(units)
-        lines += ["", f"按三场里的比例（有判定的占 {share:.0%}）合起来，估计 {share * given[0] / given[1] + (1 - share) * inferred[0] / inferred[1]:.1%}。"
-                  "一部分是自动核对，一部分是抽样，只作参考，不作达标条件。"]
-    score_segments(segments, seg_rows, settlement, lines)
-    differ = differences(units, key, segments, settlement, seg_rows, labels)
-    lines.append("")
-    if differ:
-        lines += ["### 要复核的", "", "| 类型 | 哪里 | 录像 | 这一下 | 你标的 | 程序的 |", "|---|---|---|---|---|---|"]
-        lines += [f"| {d['kind']} | {d.get('sample') or ('段 ' + str(d['segment']) if 'segment' in d else '整场')} | {d['recording']} "
-                  f"{mmss(d['video_t'])} | {d['hit']} | {d['yours']} | {d['program']} |" for d in differ] + [""]
-    return lines, differ
+def score_open(found, shown_clips, answers, lines):
+    """Everything left open, by kind: how much of it was looked at, and what the rest could change."""
+    import m8_settlement as st
+    kinds = {**st.KINDS, **OWN_KINDS}
+    asked = {x["item"] for c in shown_clips for x in c["items"]}
+    lines += ["", "### 4. 还没有定论的地方", "", "全部由程序扫出来。没看过的就是没核实，不算对。", "",
+              "| 优先级 | 是什么 | 一共 | 程序对 | 程序不对 | 看不出来 | 没看过 | 会影响什么 |", "|---|---|---|---|---|---|---|---|"]
+    open_high = Counter()
+    for code in sorted({x["code"] for x in found}, key=lambda c: (kinds[c][0], list(kinds).index(c))):
+        mine = [x for x in found if x["code"] == code]
+        c = Counter(answers.get(x["item"], {}).get("answer") for x in mine)
+        p, name, _, effect = kinds[code]
+        lines.append(f"| {p} | {name} | {len(mine)} | {c['right']} | {c['wrong']} | {c['unsure']} | {c[None]} | {effect} |")
+        if p <= 3 and c[None] + c["unsure"]:
+            open_high[name] += c[None] + c["unsure"]
+    if not found:
+        lines.append("| — | 没有 | 0 | 0 | 0 | 0 | 0 | — |")
+    lines += ["", f"给你看的 {len(shown_clips)} 段里有 {len(asked)} 处，其余 {len(found) - len(asked)} 处只记录。"]
+    if open_high:
+        lines.append(f"**优先级 1–3 还有 {sum(open_high.values())} 处没有核实**（{'、'.join(f'{k} {n}' for k, n in open_high.items())}）："
+                     "相关的那几下，M8 的应对和 M7 的建议都只能记成未知。")
+    else:
+        lines.append("优先级 1–3 的都核实过了，或者没有。")
+    if found:
+        lines += ["", "| 编号 | 优先级 | 是什么 | 录像 | 这一下 | 程序的 | 你说的 | 日志里（秒，相对这一下） | 复核 |", "|---|---|---|---|---|---|---|---|---|"]
+        lines += [f"| {x['item']} | {x['priority']} | {x['name']}{'：' + x['what'] if x['what'] else ''} | {x['recording']} {mmss(x['video_t'])} | "
+                  f"{x['hit']} | {x['program']} | {x['yours'] or '—'} | {x['facts'] or '—'} | "
+                  f"{REVIEW_ANSWERS.get(answers.get(x['item'], {}).get('answer'), '没看过')} |" for x in found]
 
 
-def spent(rows):
-    """Minutes of labelling per stage: the gaps between saves, breaks left out."""
-    out, prev = Counter(), None
+def score_time(rows, lines):
+    """How long the owner took, by the page's own clock, for planning the formal run."""
+    if not rows:
+        return
+    took = {"segment": Counter(), "card": Counter()}        # one looked at twice took both times
     for r in rows:
-        t = datetime.fromisoformat(r["time"])
-        if prev is not None and (t - prev).total_seconds() <= PAUSE_S:
-            out[r["stage"]] += (t - prev).total_seconds() / 60
-        prev = t
-    return out
+        took[r["stage"]][r["id"]] += float(r["seconds"])
+    lines += ["", "### 5. 用时", ""]
+    if took["segment"]:
+        lines.append(f"- 录像段 {len(took['segment'])} 段，共 {sum(took['segment'].values()):.0f} 秒。")
+    if took["card"]:
+        each, cards = sorted(took["card"].values()), [r for r in rows if r["stage"] == "card"]
+        lines.append(f"- 样本 {len(each)} 张，共 {sum(each):.0f} 秒，中位数 {each[len(each) // 2]:.0f} 秒；"
+                     f"最慢的是 {'、'.join(f'{i}（{t:.0f} 秒）' for i, t in took['card'].most_common(2))}。")
+        lines.append(f"- 慢放 {sum(int(r['slow']) for r in cards)} 次，重播 {sum(max(0, int(r['plays']) - 1) for r in cards)} 次，"
+                     f"看不清 {len({r['id'] for r in cards if r['unsure'] == '1'})} 张。")
 
 
 def score(out):
@@ -673,7 +766,7 @@ def score(out):
     check_files(out, manifest)
     info = check_seal(out)
     check_formal(out, manifest)
-    units, key, segments, settlement = (load(out, n) for n in ("units", "key", "segments", "settlement"))
+    units, key, segments, evidence = (load(out, n) for n in ("units", "key", "segments", "evidence"))
     here, dirty = git("rev-parse", "HEAD"), git("status", "--porcelain")
     lines = ["# M8 测量结果" + ("" if manifest["mode"] == "formal" else "（演练，成绩不算数）"), "",
              f"代码 `{manifest['repository_commit'][:10]}`，测量规则 `{manifest['plan_commit'][:10]}`，种子 {manifest['config']['seed']}；"
@@ -682,20 +775,20 @@ def score(out):
     if here != manifest["repository_commit"] or dirty or not manifest["repository_clean"]:
         lines += [f"**注意：计分时的代码是 `{here[:10]}`{'（有未提交的改动）' if dirty else ''}，抽样时是 "
                   f"`{manifest['repository_commit'][:10]}`{'' if manifest['repository_clean'] else '（有未提交的改动）'}。**", ""]
-    minutes = spent(read_csv(out / "sealed" / "activity.csv"))
-    if minutes:
-        lines += [f"标注用时（间隔超过 {PAUSE_S // 60} 分钟的不算）：连续段 {minutes['segments']:.0f} 分钟，样本 {minutes['samples']:.0f} 分钟。", ""]
-    blind = [read_csv(out / "sealed" / f"{n}.csv") for n in TABLES]
-    part, differ = score_once(manifest, units, key, segments, settlement, *blind, "盲标")
-    lines += part
-    now = [read_csv(out / f"{n}.csv") for n in TABLES]
-    if [[dict(r, updated="") for r in t] for t in now] != [[dict(r, updated="") for r in t] for t in blind]:
-        lines += score_once(manifest, units, key, segments, settlement, *now, "复核后", blind=False)[0]
-    flags = Counter(f for u in units for f in u["flags"])
-    lines += [f"带“未知动画”标记的单位 {flags['unknown']} 个，共 {len(units)} 个单位。", ""]
-    (out / "report.md").write_text("\n".join(lines), encoding="utf-8")
-    save(out / "recheck.json", differ)
-    print(f"wrote {out / 'report.md'}; {len(differ)} to recheck")
+    seg_rows, sample_rows = (read_csv(out / "sealed" / f"{n}.csv") for n in TABLES)
+    labels = {r["sample"]: r for r in sample_rows}
+    found = items(units, key, segments, evidence, seg_rows, labels)
+    chosen = clips(found)
+    answers = {r["item"]: r for r in read_csv(out / "review_truth.csv")}
+    reviewed = {x["units"][0] for x in found if x["code"] in ("blind", "against") and answers.get(x["item"], {}).get("answer") == "right"}
+    score_given(units, key, evidence, labels, lines)
+    score_inferred(manifest, units, key, labels, lines, reviewed)
+    score_segments(segments, seg_rows, lines)
+    score_open(found, chosen, answers, lines)
+    score_time(read_csv(out / "sealed" / "timing.csv"), lines)
+    (out / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    save(out / "review.json", chosen)
+    print(f"wrote {out / 'report.md'}; {len(found)} open, {len(chosen)} clips to look at")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
-"""The M8 measurement's tools on made-up units (m8_measure.py, m8_label.py) and on the excerpts of backend/tests/data
-(m8_settlement.py). Run: python -m pytest research/game_state/tests"""
+"""The M8 measurement's sampling, sealing and report on made-up units (m8_measure.py, m8_label.py).
+Run: python -m pytest research/game_state/tests"""
 import json
 import os
 import sys
@@ -13,7 +13,6 @@ import m8_label  # noqa: E402
 import m8_measure as mm  # noqa: E402
 import m8_settlement as st  # noqa: E402
 
-DATA = REPO / "backend/tests/data"
 FROZEN, PLAN_COMMIT, FROZEN_AT = "a" * 40, "b" * 40, 1_000
 
 
@@ -25,22 +24,24 @@ def checkout(monkeypatch):
     return state
 
 
-def unit(uid, t, response="deflect", where=("v", "genichiro-ashina", 1)):
-    return {"id": uid, "recording": where[0], "boss": where[1], "fight": where[2], "animation": 3000, "numbers": [1],
-            "kinds": ["attack"], "volley": 0, "video_t0": t, "video_t1": t + 0.1, "move": "招", "response": response,
-            "outcomes": ["contact" if response in mm.GIVEN else "no_contact"], "flags": []}
+def unit(uid, t, response="deflect", where=("v", "genichiro-ashina", 1), **more):
+    return {"id": uid, "recording": where[0], "boss": where[1], "fight": where[2], "occurrence": uid, "animation": 3000,
+            "numbers": [1], "kinds": ["attack"], "volley": 0, "video_t0": t, "video_t1": t + 0.1, "fired": False, "arrives": None,
+            "move": "招", "response": response, "outcomes": ["contact" if response in mm.GIVEN else "no_contact"],
+            "expired": None, "facts": "-0.10 垫步", "flags": [], **more}
 
 
 # the plan's three fights, each 260 s long
 FIGHTS = [("v", "genichiro-ashina", 1), ("v", "genichiro-ashina", 2), ("w", "isshin-sword-saint", 1)]
+GRADE = {"says": {}, "values": {}, "number": 1}
 
 
-def folder(tmp_path, mode="formal", inferred=50):
+def folder(tmp_path, mode="formal", inferred=50, left_open=()):
     """A folder drawn as prepare draws it, from made-up fights: in each 100 hits, 2.5 s apart, every third of them inferred.
-    Of the others the settlement confirms all but two (no trace, and one that says otherwise) and the lightning."""
+    The log supports the others but two: unit 1 (nothing for it) and unit 2 (something against it)."""
     out = tmp_path / "run"
     out.mkdir()
-    units, settled, fights = [], {}, []
+    units, found, fights = [], {}, []
     for n, w in enumerate(FIGHTS):
         at = n * 2000.0
         fights.append({"recording": w[0], "boss": w[1], "fight": w[2], "video_start": at, "video_end": at + 260.0})
@@ -48,20 +49,18 @@ def folder(tmp_path, mode="formal", inferred=50):
             u = unit(len(units), at + 5 + i * 2.5, "dodge" if i % 3 == 0 else "deflect", w)
             units.append(u)
             if u["response"] == "deflect":
-                settled[str(u["id"])] = [{"settled": "deflect", "agrees": "same", "flags": [], "response": "deflect"}]
-    settled["1"][0].update(settled="none", agrees="none")
-    settled["2"][0].update(settled="guard", agrees="different")
+                found[str(u["id"])] = [{**GRADE, "grade": "strong"}]
     units[4]["response"] = "lightning"
-    del settled["4"]
+    found["1"], found["2"], found["4"] = [{**GRADE, "grade": "none"}], [{**GRADE, "grade": "conflict"}], [{**GRADE, "grade": "weak"}]
     config = {"mode": mode, **mm.PLAN, "inferred": inferred, "commit": FROZEN,
               "recordings": [{"name": "v", "video": "none.mp4", "fights": {"genichiro-ashina": [1, 2]}},
                              {"name": "w", "video": "none.mp4", "fights": {"isshin-sword-saint": [1]}}]}
-    settlement = {"units": settled, "reverse": []}
-    segments, key = mm.draw(config, units, fights, settlement)
+    evidence = {"units": found, "open": [{"recording": "v", "boss": "genichiro-ashina", "fight": 1, "what": "", **a} for a in left_open]}
+    segments, key = mm.draw(config, units, fights, evidence)
     by_id = {u["id"]: u for u in units}
-    samples = [{"id": k["sample"], "recording": by_id[k["unit"]]["recording"], "boss_zh": "", "fight": 1, "move": "招", "hit": "",
-                "video_t0": by_id[k["unit"]]["video_t0"], "video_t1": by_id[k["unit"]]["video_t1"]} for k in key]
-    files = {"units": units, "key": key, "settlement": settlement, "segments": segments, "samples": samples}
+    samples = [{"id": k["sample"], "recording": by_id[k["unit"]]["recording"], "boss_zh": "", "fight": 1,
+                **mm.shown(by_id[k["unit"]])} for k in key]
+    files = {"units": units, "key": key, "evidence": evidence, "segments": segments, "samples": samples}
     for name, data in files.items():
         mm.save(out / f"{name}.json", data)
     mm.save(out / "manifest.json", {
@@ -75,16 +74,21 @@ def cards(labels, group="inferred"):
     return [k["sample"] for k in mm.load(labels.out, "key") if k["group"] == group]
 
 
-def fill(labels, unsure=0, wrong=0, skip=0):
-    """Say what the program says, but of the inferred cards: the first `skip` not at all, then `unsure`, then `wrong`."""
+def unit_of(labels, sample):
+    return next(k["unit"] for k in mm.load(labels.out, "key") if k["sample"] == sample)
+
+
+def fill(labels, unsure=0, wrong=0, skip=0, answers=None):
+    """Say what the program says, but of the inferred cards: the first `skip` not at all, then `unsure`, then `wrong`.
+    answers: {unit: another answer} for the other cards."""
     for s in labels.segments:
-        labels.finish({"segment": s["id"], "done": True})
+        labels.finish({"segment": s["id"], "done": True, "timing": {"seconds": 40, "plays": 1, "slow": 1}})
     units, mine = {u["id"]: u for u in mm.load(labels.out, "units")}, cards(labels)
     for k in mm.load(labels.out, "key"):
         n = mine.index(k["sample"]) - skip if k["sample"] in mine else 10_000
         if n >= 0:
             labels.sample({"sample": k["sample"], "response": "unsure" if n < unsure else "jump" if n < unsure + wrong else
-                           units[k["unit"]]["response"]})
+                           (answers or {}).get(k["unit"], units[k["unit"]]["response"]), "timing": {"seconds": 10 + n % 3, "plays": 1}})
 
 
 def report(labels):
@@ -106,22 +110,18 @@ def rewrite(labels, name, change):
 # -------------------------------------------------------------------------------------------------- what is drawn
 
 
-def test_the_owner_sees_the_inferred_ones_and_what_the_settlement_does_not_confirm(tmp_path):
+def test_the_cards_are_fifty_inferred_all_the_log_does_not_support_and_one_it_does_per_fight(tmp_path):
     labels = folder(tmp_path)
-    units = {u["id"]: u for u in mm.load(labels.out, "units")}
-    key = mm.load(labels.out, "key")
-    drawn = {g: [units[k["unit"]] for k in key if k["group"] == g] for g in ("inferred", "check")}
-    assert len(drawn["inferred"]) == 50 and {u["response"] for u in drawn["inferred"]} == {"dodge"}
-    assert {u["id"] for u in drawn["check"]} == {1, 2, 4}               # no trace, another settlement, a lightning
-    assert len({k["unit"] for k in key}) == len(key) == len(labels.samples)
-    for s in labels.segments:                                           # 20 s of each fight, with every hit found in it
+    units, evidence = {u["id"]: u for u in mm.load(labels.out, "units")}, mm.load(labels.out, "evidence")
+    inferred, check, control = ({unit_of(labels, c) for c in cards(labels, g)} for g in ("inferred", "check", "control"))
+    assert len(inferred) == 50 and {units[i]["response"] for i in inferred} == {"dodge"} and check == {1, 2}
+    assert sorted(mm.where(units[i]) for i in control) == sorted(FIGHTS)
+    assert all(units[i]["response"] in mm.GIVEN and mm.supported(units[i], evidence) for i in control)
+    assert len(labels.samples) == 55
+    config, fights = (mm.load(labels.out, "manifest")[k] for k in ("config", "fights"))
+    assert mm.draw(config, list(units.values()), fights, evidence) == (labels.segments, mm.load(labels.out, "key"))      # the seed decides
+    for s in labels.segments:                                            # 20 s of each fight, with every hit found in it
         assert abs(s["video_end"] - s["video_start"] - 20) < 0.002 and len(s["hits"]) in (7, 8)
-    assert folder_draw(labels) == (labels.segments, key)                # the seed decides
-
-
-def folder_draw(labels):
-    config = mm.load(labels.out, "manifest")["config"]
-    return mm.draw(config, mm.load(labels.out, "units"), mm.load(labels.out, "manifest")["fights"], mm.load(labels.out, "settlement"))
 
 
 def test_too_few_to_draw_stops(tmp_path):
@@ -129,19 +129,25 @@ def test_too_few_to_draw_stops(tmp_path):
     config, fights = mm.load(labels.out, "manifest")["config"], mm.load(labels.out, "manifest")["fights"]
     few = [u for u in mm.load(labels.out, "units") if u["id"] < 120]
     with pytest.raises(SystemExit, match="only 41 inferred units, the plan draws 50: nothing was written"):
-        mm.draw(config, few, fights, {"units": {}, "reverse": []})
+        mm.draw(config, few, fights, {"units": {}, "open": []})
     with pytest.raises(SystemExit, match="shorter than the 20 s segment"):
-        mm.draw(config, few, [dict(fights[0], video_end=15.0), *fights[1:]], {"units": {}, "reverse": []})
+        mm.draw(config, few, [dict(fights[0], video_end=15.0), *fights[1:]], {"units": {}, "open": []})
 
 
-def test_the_page_is_not_sent_the_programs_answers(tmp_path):
-    labels = folder(tmp_path)
-    fill(labels)
+def test_the_page_is_sent_no_answer_and_no_card_before_its_time(tmp_path):
+    labels = folder(tmp_path, left_open=[{"code": "conflict", "video_t": 10.0, "units": [2]}])
+    for s in labels.segments[:-1]:
+        labels.finish({"segment": s["id"], "done": True})
     page = labels.page()
-    sent = json.dumps({k: page[k] for k in ("segments", "samples")}, ensure_ascii=False)
-    assert page["recheck"] is None
-    for word in ("response", "outcomes", "settle", "group", "unit", "flags", *mm.RESPONSES):
+    assert page["samples"] == [] and page["cards"] == 55 and page["clips"] is None
+    with pytest.raises(m8_label.Refused, match="先把录像段看完"):
+        labels.sample({"sample": "S001", "response": "dodge"})
+    assert len(labels.finish({"segment": labels.segments[-1]["id"], "done": True})["samples"]) == 55
+    sent = json.dumps({k: v for k, v in labels.page().items() if k != "cards"}, ensure_ascii=False)
+    for word in ("response", "outcomes", "evidence", "grade", "group", "control", "conflict", "facts", "expired", *mm.RESPONSES, *mm.GRADES.values()):
         assert word not in sent, word
+    with pytest.raises(m8_label.Refused, match="没有要复核的"):
+        labels.review({"item": "A1", "answer": "right"})                # nothing open is told before the seal and the score
 
 
 # ---------------------------------------------------------------------------------------------------- the result
@@ -149,75 +155,131 @@ def test_the_page_is_not_sent_the_programs_answers(tmp_path):
 
 def test_only_the_whole_filled_fifty_gives_a_verdict(tmp_path):
     for name, args, filled, expected in (
-            ("pass", {}, {"wrong": 5}, "**达标**"), ("fail", {}, {"wrong": 6}, "**未达标**"), ("five", {}, {"unsure": 5}, "**达标**"),
-            ("six", {}, {"unsure": 6}, "**证据不足（能判断的不够）**"),
+            ("pass", {}, {"wrong": 5}, "**达标**"), ("fail", {}, {"wrong": 6}, "**未达标**"),
+            ("45", {}, {"unsure": 5, "wrong": 4}, "**达标**"), ("44", {}, {"unsure": 6}, "**证据不足（能判断的不够）**"),
             ("rehearsal", {"mode": "rehearsal", "inferred": 8}, {}, "**演练，不下结论**")):
         (tmp_path / name).mkdir()
         labels = folder(tmp_path / name, **args)
         fill(labels, **filled)
-        assert expected in report(labels).split("### 2.")[1].split("### 3.")[0], name
+        text = report(labels)
+        assert expected in text.split("### 2.")[1].split("### 3.")[0], name
+        assert text.count("达标**") == (expected in ("**达标**", "**未达标**"))       # the only verdict in the report
+    assert "一致 41，不同 4，看不清 5" in (tmp_path / "45/run/report.md").read_text(encoding="utf-8")
     assert mm.verdict("formal", 40, 40, 40, 40) == mm.verdict("formal", 50, 45, 45, 45) == "样本不合规，不下结论"
 
 
-def test_the_two_parts_are_counted_apart(tmp_path):
+def test_the_games_verdicts_are_counted_by_evidence_and_never_pass(tmp_path):
+    """The owner may disagree with every card of them and the report has no accuracy to hide it in."""
     labels = folder(tmp_path)
-    fill(labels, wrong=5)
-    one, two, three = cards(labels, "check")
-    by_card = {k["sample"]: k["unit"] for k in mm.load(labels.out, "key")}
-    answers = {1: "guard", 2: "deflect", 4: "unsure"}                   # wrong, right after all, cannot tell
-    for c in (one, two, three):
-        labels.sample({"sample": c, "response": answers[by_card[c]]})
+    fill(labels, answers={1: "guard", 2: "unsure"})
     text = report(labels)
-    given = sum(u["response"] in mm.GIVEN for u in mm.load(labels.out, "units"))
-    assert given == 198 and "一共 198 个单位。结算痕迹证实 195 个；证实不了的 3 个给你看了" in text
-    assert "准确率 196/197 = 0.9949" in text and "准确率 45/50 = 0.9000" in text
-    assert "| 弹开 | 197 | 195 | 1 | 1 | 0 |" in text and "| 雷反 | 1 | 0 | 0 | 0 | 1 |" in text
-    assert "| 垫步 | 102 | 50 | 45 | 跳 5 | 0 |" in text and "| 跳 | 0 | 0 | 0 | 0 | 0 |" in text
-    assert "估计 96.3%" in text                                          # 0.66 of 196/197 and 0.34 of 45/50
+    part = text.split("### 2.")[0]
+    assert "| 弹开 | 197 | 195 | 0 | 1 | 1 |" in part and "| 雷反 | 1 | 0 | 1 | 0 | 0 |" in part
+    assert "人工看了 5 个：一致 3，不一致 1，看不清 1。其余 193 个没有人看过" in part
+    assert "%" not in part and "达标**" not in part and "合起来" not in text
 
 
-def test_the_segments_tell_what_is_missing_and_what_is_not_there(tmp_path):
+def test_naming_the_action_the_log_calls_too_old_agrees(tmp_path):
+    labels = folder(tmp_path)
+    first, second = cards(labels)[:2]
+    ids = {unit_of(labels, first), unit_of(labels, second)}
+    rewrite(labels, "units", lambda us: [dict(u, response="none", expired="dodge") if u["id"] in ids else u for u in us])
+    fill(labels)                                                    # says "none" of both
+    labels.sample({"sample": first, "response": "dodge"})           # he saw the step; 0.43 s ago is the log's to tell
+    text = report(labels)
+    assert "一致 50，不同 0" in text and "一致里有 1 个，你标的是那个动作" in text
+    assert "| 没观察到应对 | 2 | 2 | 2 | 0 | 0 |" in text
+
+
+def test_a_hit_the_owner_could_not_see_is_not_counted_as_there(tmp_path):
     labels = folder(tmp_path)
     fill(labels)
     s = labels.segments[0]
-    lo = s["video_start"]
-    for t in (lo + 5.0, lo + 0.1):                                       # the second one is the edge's
-        labels.mark({"segment": s["id"], "video_t": t, "answer": "missing"})
     for h, a in ((s["hits"][0], "extra"), (s["hits"][1], "unsure")):
         labels.mark({"segment": s["id"], "hit": h["n"], "video_t": h["video_t0"], "answer": a})
-    rewrite(labels, "settlement", lambda x: {**x, "reverse": [{"recording": "v", "boss": "genichiro-ashina", "fight": 1,
-                                                               "video_t": 50.0, "what": "狼掉血 30"}]})
+    for t in (5.0, 0.1):                                                # the second one is the edge's
+        labels.mark({"segment": s["id"], "video_t": s["video_start"] + t, "answer": "missing"})
     text = report(labels)
-    found = sum(len(x["hits"]) for x in labels.segments)
-    assert f"| {s['id']} | {len(s['hits'])} | 1 | 1 | 1 | 1 |" in text
-    assert f"漏掉 1/{found}，" in text and f"多出来 1/{found}。" in text
-    kinds = sorted(d["kind"] for d in mm.load(labels.out, "recheck"))
-    assert kinds == sorted(["程序漏报", "程序漏报", "程序多报", "有没有看不清", "痕迹对不上"])
+    n, found = len(s["hits"]), sum(len(x["hits"]) for x in labels.segments)
+    assert f"| {s['id']} | {n} | {n - 2} | 1 | 1 | 1 | 1 |" in text
+    assert f"漏掉 1/{found - 1}（确认有的加上漏掉的，看不清的 1 下不算在内）" in text
+    lines = []
+    mm.score_segments([dict(s, hits=s["hits"][:1])], [{"segment": "1", "row": "1", "video_t": "0", "hit": "1", "answer": "unsure"}], lines)
+    assert "证据不足" in "".join(lines)                                  # nothing to divide by
 
 
-def test_what_differs_is_listed_and_the_recheck_never_changes_the_verdict(tmp_path):
-    labels = folder(tmp_path)
-    fill(labels, unsure=1, wrong=6)
-    assert "## 复核后" not in report(labels)
-    listed = mm.load(labels.out, "recheck")
-    assert sorted(d["kind"] for d in listed) == ["应对不同"] * 6 + ["应对看不清"]
-    assert set(d["kind"] for d in listed) | {"程序漏报", "程序多报", "痕迹对不上", "有没有看不清"} == set(json.loads(
-        m8_label.PAGE.split("const KINDS=")[1].split(";")[0].replace("'", '"')))
-    sealed = (labels.out / "sealed/samples_truth.csv").read_bytes()
-    with pytest.raises(m8_label.Refused, match="封存"):
-        labels.sample({"sample": cards(labels)[0], "response": "dodge"})            # a page opened before the seal
-    for c in cards(labels)[:7]:
-        labels.sample({"sample": c, "response": "dodge", "note": "标错了", "recheck": True})
-    assert (labels.out / "sealed/samples_truth.csv").read_bytes() == sealed
+# ------------------------------------------------------------------------------------------------- what is left open
+
+
+def test_evidence_against_an_answer_is_open_even_when_the_owner_agrees_with_it(tmp_path):
+    labels = folder(tmp_path, left_open=[{"code": "conflict", "video_t": 10.0, "units": [2], "what": "Boss 的反应 9700（格挡）"}])
+    fill(labels)                                                        # the owner says deflect, as the program does
+    text = report(labels)
+    assert [x["item"] for c in mm.load(labels.out, "review") for x in c["items"]] == ["A1"]
+    assert "**优先级 1–3 还有 1 处没有核实**（痕迹和识别矛盾 1）" in text and "只能记成未知" in text
+    labels.review({"item": "A1", "answer": "unsure"})
     mm.score(labels.out)
-    blind, after = (labels.out / "report.md").read_text(encoding="utf-8").split("## 复核后")
-    assert "准确率 43/49" in blind and "**未达标**" in blind
-    assert "准确率 50/50" in after and "达标**" not in after
-    with pytest.raises(SystemExit, match="已经封存过了"):
-        mm.seal(labels.out)
-    (labels.out / "sealed/samples_truth.csv").write_bytes(sealed + b"\n")
-    with pytest.raises(SystemExit, match="封存的文件被改过"):
-        mm.score(labels.out)
+    assert "还有 1 处没有核实" in (labels.out / "report.md").read_text(encoding="utf-8")        # not telling settles nothing
+    labels.review({"item": "A1", "answer": "right"})
+    mm.score(labels.out)
+    assert "优先级 1–3 的都核实过了" in (labels.out / "report.md").read_text(encoding="utf-8")
+
+
+def test_at_most_seven_clips_the_gravest_first_and_the_rest_not_settled(tmp_path):
+    units_at = {i: 5 + i * 2.5 for i in range(100)}
+    far = [{"code": "unknown", "video_t": units_at[i], "units": [i]} for i in range(9, 69, 6)]              # ten, priority 4
+    grave = [{"code": "event", "video_t": 200.0, "units": []}, {"code": "volley", "video_t": 150.0, "units": [58]},
+             {"code": "conflict", "video_t": 150.9, "units": [58]}]                                         # two in one play
+    quiet = [{"code": "none", "video_t": 7.5, "units": [1]}, {"code": "limit", "video_t": 12.5, "units": [3]}]
+    labels = folder(tmp_path, left_open=far + grave + quiet)
+    fill(labels)
+    text = report(labels)
+    shown = mm.load(labels.out, "review")
+    assert len(shown) == 7 and [x["code"] for x in shown[0]["items"]] == ["event"]
+    assert [x["code"] for x in shown[1]["items"]] == ["conflict", "volley"]         # one replay, each with its own time and answer
+    assert {x["code"] for c in shown[2:] for x in c["items"]} == {"unknown"}
+    assert shown[1]["video_start"] == pytest.approx(148.0) and shown[1]["video_end"] == pytest.approx(152.1)
+    assert "| 4 | 没见过的狼动画 | 10 | 0 | 0 | 0 | 10 |" in text and "| 5 | 没有任何痕迹 | 1 |" in text
+    assert "给你看的 7 段里有 8 处，其余 7 处只记录" in text
+
+
+def test_the_owners_own_differences_are_open_and_the_verdict_stays_the_blind_one(tmp_path):
+    labels = folder(tmp_path)
+    fill(labels, wrong=6)
+    labels.mark({"segment": 1, "video_t": labels.segments[0]["video_start"] + 5, "answer": "missing"})
+    assert "**未达标**" in report(labels)
+    codes = [x["code"] for c in mm.load(labels.out, "review") for x in c["items"]]
+    assert codes[0] == "missing" and set(codes[1:]) == {"blind"}        # a missing hit first
+    assert "程序离这里最近的是第" in mm.load(labels.out, "review")[0]["items"][0]["what"]
+    sealed = {p.name: p.read_bytes() for p in (labels.out / "sealed").iterdir()}
+    for c in mm.load(labels.out, "review"):
+        for x in c["items"]:
+            labels.review({"item": x["item"], "answer": "right"})
+    with pytest.raises(m8_label.Refused, match="封存"):
+        labels.sample({"sample": cards(labels)[0], "response": "dodge"})
+    with pytest.raises(m8_label.Refused, match="封存"):
+        labels.mark({"segment": 1, "video_t": 10.0, "answer": "missing"})
+    mm.score(labels.out)
+    text = (labels.out / "report.md").read_text(encoding="utf-8")
+    assert "一致率 44/50 = 0.8800" in text and "**未达标**" in text and "是当时标错了，那样是 50/50。上面的结论不变" in text
+    assert {p.name: p.read_bytes() for p in (labels.out / "sealed").iterdir()} == sealed
+
+
+def test_a_difference_the_log_answers_twice_over_waits_behind_the_others(tmp_path):
+    labels = folder(tmp_path, mode="rehearsal", inferred=8)
+    one = unit_of(labels, cards(labels, "control")[0])
+    fill(labels, wrong=1, answers={one: "jump"})
+    report(labels)
+    assert [x["code"] for c in mm.load(labels.out, "review") for x in c["items"]] == ["blind", "against"]
+
+
+def test_the_report_tells_how_long_it_took(tmp_path):
+    labels = folder(tmp_path, mode="rehearsal", inferred=8)
+    fill(labels, unsure=1)
+    labels.sample({"sample": cards(labels)[1], "response": "dodge", "timing": {"seconds": 90, "plays": 3, "slow": 2}})
+    text = report(labels)
+    assert "录像段 3 段，共 120 秒" in text and "样本 13 张" in text
+    assert f"最慢的是 {cards(labels)[1]}（101 秒）" in text and "慢放 2 次，重播 2 次，看不清 1 张" in text
 
 
 # ------------------------------------------------------------------------------------- the seal and the versions
@@ -235,6 +297,11 @@ def test_nothing_is_sealed_or_scored_until_every_label_is_filled_in(tmp_path):
     labels.finish({"segment": 2, "done": True})
     labels.sample({"sample": cards(labels)[0], "response": "unsure"})        # "can't tell" is an answer
     mm.seal(labels.out)
+    with pytest.raises(SystemExit, match="已经封存过了"):
+        mm.seal(labels.out)
+    (labels.out / "sealed/samples_truth.csv").write_bytes(b"")
+    with pytest.raises(SystemExit, match="封存的文件被改过"):
+        mm.score(labels.out)
 
 
 def test_a_row_in_the_tables_twice_is_not_sealed(tmp_path):
@@ -247,14 +314,14 @@ def test_a_row_in_the_tables_twice_is_not_sealed(tmp_path):
     assert [r["row"] for r in rows] == ["1", "2"]
     hit = dict(rows[0], row="3", hit="1", answer="extra")
     for twice, why in (([rows[0], rows[0]], "的 1 在表里有 2 行"), ([hit, dict(hit, row="4", answer="unsure")], "的 hit 1 在表里有 2 行")):
-        labels.write("segments_truth", twice)
+        labels.write("segments_truth", mm.SEG_FIELDS, twice)
         with pytest.raises(SystemExit, match=why):
             mm.seal(labels.out)
-    labels.write("segments_truth", [rows[0], dict(rows[0], row="2")])       # two missing at the same moment are two
-    labels.write("samples_truth", samples + [samples[0]])
+    labels.write("segments_truth", mm.SEG_FIELDS, [rows[0], dict(rows[0], row="2")])       # two missing at one moment are two
+    labels.write("samples_truth", mm.SAMPLE_FIELDS, samples + [samples[0]])
     with pytest.raises(SystemExit, match="重复的或不认识的样本"):
         mm.seal(labels.out)
-    labels.write("samples_truth", samples)
+    labels.write("samples_truth", mm.SAMPLE_FIELDS, samples)
     mm.seal(labels.out)
 
 
@@ -275,7 +342,7 @@ def test_a_seal_that_was_interrupted_can_be_done_again(tmp_path, monkeypatch):
         with pytest.raises(SystemExit, match="还没封存"):
             mm.score(labels.out)
     mm.seal(labels.out)
-    assert mm.check_seal(labels.out)["sha256"].keys() >= {"segments_truth.csv", "samples_truth.csv", "manifest.json"}
+    assert mm.check_seal(labels.out)["sha256"].keys() >= {"segments_truth.csv", "samples_truth.csv", "manifest.json", "timing.csv"}
 
 
 @pytest.mark.parametrize("change, why", [
@@ -309,8 +376,9 @@ def test_a_rehearsal_may_be_scored_by_other_code(tmp_path, checkout):
     ("key", lambda k: [x for x in k if x["group"] == "check"] + [x for x in k if x["group"] == "inferred"][:49], "in 49 cards"),
     ("key", lambda k: [dict(x, unit=next(y["unit"] for y in k if y["group"] == "inferred")) if x["group"] == "inferred" else x for x in k],
      "1 different inferred units"),
-    ("key", lambda k: [x for x in k if x["unit"] != 2], "the settlement does not confirm"),
-    ("settlement", lambda s: {**s, "units": {k: v for k, v in s["units"].items() if k != "5"}}, "the settlement does not confirm"),
+    ("key", lambda k: [x for x in k if x["unit"] != 2], "the log does not support"),
+    ("key", lambda k: [x for x in k if x["group"] != "control"], "one supported verdict of the game per fight"),
+    ("evidence", lambda e: {**e, "units": {k: v for k, v in e["units"].items() if k != "5"}}, "the log does not support"),
     ("segments", lambda s: s[:2], "not one segment per fight"),
     ("segments", lambda s: [dict(s[0], video_end=s[0]["video_end"] + 40)] + s[1:], "segment 1 is not 20 s"),
     ("segments", lambda s: [dict(x, hits=x["hits"][1:]) for x in s], "does not list the hits"),
@@ -373,12 +441,15 @@ def test_a_label_that_cannot_be_right_is_refused(tmp_path):
                         ({"hit": 99, "answer": "extra"}, "没有第 99 下"), ({"hit": h["n"]}, "没有第"), ({"answer": "extra"}, "没有第 ？ 下")):
         with pytest.raises(m8_label.Refused, match=why):
             labels.mark({**good, **change})
+    with pytest.raises(m8_label.Refused, match="没有段 9"):
+        labels.finish({"segment": 9, "done": True})
+    assert labels.rows("segments_truth") == [] and labels.done() == []
+    for x in labels.segments:
+        labels.finish({"segment": x["id"], "done": True})
     for b, why in (({"sample": "S001"}, "没选应对"), ({"sample": "S001", "response": "unclear"}, "没选应对"), ({"sample": "S999"}, "没有样本")):
         with pytest.raises(m8_label.Refused, match=why):
             labels.sample(b)
-    with pytest.raises(m8_label.Refused, match="没有段 9"):
-        labels.finish({"segment": 9, "done": True})
-    assert labels.rows("segments_truth") == labels.rows("samples_truth") == [] and labels.done() == []
+    assert labels.rows("samples_truth") == []
 
 
 def test_a_listed_hit_has_one_answer_and_a_moment_one_row(tmp_path):
@@ -397,14 +468,6 @@ def test_a_listed_hit_has_one_answer_and_a_moment_one_row(tmp_path):
         labels.mark({"segment": s["id"], "row": first["row"], "delete": True})
 
 
-# ------------------------------------------------------------------------------------------------ the settlement
-
-
-@pytest.mark.parametrize("log, slug, same, none", [
-    ("companion_phase3_lightning", "genichiro-ashina", 5, 2), ("isshin_phases_lightning", "isshin-sword-saint", 39, 0),
-    ("tomoe_mortal_blade", "genichiro-way-of-tomoe", 7, 0), ("owl_father_phase_change", "owl-father", 10, 0)])
-def test_the_settlement_agrees_with_wolfs_animations_in_the_excerpts(log, slug, same, none):
-    """Without a trace: shots in an excerpt too short to calibrate Wolf's posture."""
-    result, _, _ = st.settle(DATA / f"{log}.csv.gz", st.bosses.get(slug))
-    got = [st.agrees(f.hits[i], s) for f, settled in result for i, (s, _) in settled.items()]
-    assert (got.count("same"), got.count("none"), got.count("different")) == (same, none, 0)
+def test_every_kind_of_open_item_has_its_words():
+    for code, (priority, name, question, effect) in {**st.KINDS, **mm.OWN_KINDS}.items():
+        assert 1 <= priority <= 5 and name and effect and (question or priority == 5), code
