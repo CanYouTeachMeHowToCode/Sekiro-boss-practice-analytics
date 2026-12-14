@@ -310,6 +310,27 @@ def test_a_shot_dodged_in_a_volley_takes_no_contact():
     assert responses.doing(timeline, [t for t, _ in timeline], 10.7, 10.75) == (None, None, None)
 
 
+def test_shots_of_two_plays_are_matched_by_when_they_can_have_arrived():
+    """A shot that flies straight is there within 0.35 s in every local log; only a thrown bomb takes a second. Castle
+    Genichiro's arrow 3034, then 3036 a second later (2026-11-30 test, fight 2 at 70.93 s): hit 0.02 s after the second, the
+    damage was the first one's, whose play came first. Owl's bomb 3010, then his shuriken 3018 (2026-12-03, fight 3): the
+    shuriken deflected 0.09 s after it was thrown was the bomb's, 1.42 s before."""
+    from sekiro_analysis.gamelog import responses
+
+    def given(shots, *moments):
+        hits = [{"kind": "bullet", "t0": t, "t1": t, "anim": anim, "occ": play, "play_t": float(play), "moves": set(), "contacts": []}
+                for play, anim, t in shots]
+        assert responses.assign(hits, [{"t": t, "kind": "damage", "anims": {a for _, a, _ in shots}} for t in moments]) == []
+        return [[c["t"] for c in h["contacts"]] for h in hits]
+
+    assert given([(1, 3034, 10.0), (2, 3036, 11.0)], 11.02) == [[], [11.02]]
+    assert given([(1, 3010, 10.0), (2, 3018, 11.33)], 11.42) == [[], [11.42]]
+    assert given([(1, 3034, 10.0), (2, 3036, 11.0), (2, 3036, 11.27)], 10.05, 11.1, 11.37) == [[10.05], [11.1], [11.37]]
+    assert given([(1, 3010, 10.0), (2, 3018, 10.5)], 11.15) == [[11.15], []]       # no shuriken flies 0.65 s
+    assert given([(1, 3010, 10.0)], 11.15) == [[11.15]]                     # the bomb alone: as before
+    assert given([(1, 3010, 10.0), (2, 3018, 11.0)], 11.08, 11.2) == [[11.2], [11.08]]      # each its own
+
+
 def test_each_hit_keeps_the_guard_press_behind_it():
     """Wolf's guard-raise animation tells which press it was; the window it opens is in his TAE (0.2 s for the first press,
     0.1 s when pressed again soon after). The Isshin excerpt's quad shots: the last shot guarded at a cost came 0.13 and

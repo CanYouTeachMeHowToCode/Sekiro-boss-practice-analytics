@@ -21,7 +21,9 @@ Contacts within MOMENT of each other are one moment (a guard and the HP it cost)
      an HP drop only goes to a hit of the animation the failure attribution named for it (attribution.answer())
   2. shots: the shots of one play take the moments up to BULLET_FLIGHT after them, in order, choosing the shots that
      leave the flight times most alike and then shortest (three shots of Isshin's volley deflected and the fourth
-     guarded at a cost: the cost is the fourth's, not the first's)
+     guarded at a cost: the cost is the fourth's, not the first's). First those that flew STRAIGHT_FLIGHT at most, the
+     play fired last before the others, then what is left as far as BULLET_FLIGHT, the plays in order: a moment an arrow
+     fired just now explains is not the arrow's of a second before (owner, 2026-12-14)
   3. attack windows again, up to POST after them, as far as the failures look (attribution.answer())
   4. a lightning he caught and did not send back shocks him when he lands (castle 2026-11-30, 0.95 s later): the shot's;
      a throw's damage: the latest hit of the same move up to THROW_SPAN before it (the catch)
@@ -77,6 +79,8 @@ BULLET_FLIGHT = fa.BULLET_FLIGHT
 STEP_LEAD, JUMP_LEAD, TOOL_LEAD, ATTACK_LEAD, GUARD_LEAD = 0.4, 1.2, 1.0, 1.0, 1.0
 ATTACKS = ("own_attack", "own_attack_deflected")    # his own attack, or his attack the boss just deflected
 THROW_SPAN = 4.0                # a catch's throw damages Wolf this long after the catch's window opened at most
+STRAIGHT_FLIGHT = 0.4           # a shot that flies straight reached Wolf within 0.35 s in every local log; only a bomb
+#                                 thrown on the ground (Owl's 3010, 3064) takes longer, 1.07 to 1.28 s
 BULLET_REACH = 0.3              # when no shot of a volley met Wolf: how long after the shot it may have reached him
 VERDICTS = ("deflect", "guard", "mikiri")           # Wolf's classes that are the game's verdict on a hit
 RESPONDED = VERDICTS + ("lightning",)               # ... and catching a lightning
@@ -248,13 +252,18 @@ def assign(hits, contacts):
     for hi, h in enumerate(hits):
         if h["kind"] == "bullet":
             volleys[(h["occ"], h["anim"], h["play_t"])].append(hi)
-    for shots in volleys.values():
-        free = [mi for mi, m in enumerate(ms) if mi not in taken and any(allowed(m, hi) for hi in shots)]
+    late = sorted(volleys.values(), key=lambda shots: -hits[shots[0]]["t0"])
+    for shots, reach in [(s, STRAIGHT_FLIGHT) for s in late] + [(s, BULLET_FLIGHT) for s in volleys.values()]:
+        shots = [hi for hi in shots if hi not in taken.values()]
+
+        def can(m, hi):
+            return allowed(m, hi) and m["t"] - hits[hi]["t0"] <= reach
+        free = [mi for mi, m in enumerate(ms) if mi not in taken and any(can(m, hi) for hi in shots)]
         best = None
         for k in range(min(len(free), len(shots)), 0, -1):       # as many moments as can be matched
             for mine in combinations(free, k):
                 for chosen in combinations(shots, k):
-                    if all(allowed(ms[mi], hi) for mi, hi in zip(mine, chosen)):
+                    if all(can(ms[mi], hi) for mi, hi in zip(mine, chosen)):
                         flights = [ms[mi]["t"] - hits[hi]["t0"] for mi, hi in zip(mine, chosen)]
                         key = (max(flights) - min(flights), sum(flights))
                         if best is None or key < best[0]:
