@@ -23,7 +23,7 @@ The events come from Wolf's state in the log (the owner approved these rules, 20
     his behavior graph, research/ground_truth/scripts/engine/beh_states.py). A break that knocks him away
     (BREAK_BLOW_ANIMS) shares its animation with the plain knock-back, so it counts only when his posture value also
     jumps back to its maximum (from BREAK_FROM or less) within BREAK_ANIM. HardDeflectStagger (NOT_A_BREAK) is no
-    break. The move: an attack that can hit at the break frame, as for a hit; when there is none, the hit in the
+    break: Wolf's perfect deflect emptied the boss's posture (responses.py). The move: an attack that can hit at the break frame, as for a hit; when there is none, the hit in the
     BREAK_AFTER_HIT before it that took Wolf's posture to BREAK_FROM or less (a break while knocked down plays when he
     gets up).
   - lightning reversal (the owner's rule of 2026-11-13; castle Genichiro, Boss.reversal): an HP loss is a reversal, not a failure, when Wolf starts one
@@ -486,7 +486,7 @@ class Hit:
     press_s: float | None = None
     press_window: bool | None = None
     # repress: a deflect's animation, a guard's cost (responses.repressed); died: his death hid his deflect; art: a
-    # lightning sent back by a combat art (the Sakura Dance); unknown: an animation of his the class table does not know
+    # lightning sent back by a combat art (the Sakura Dance); broke: his deflect emptied the boss's posture; unknown: an animation of his the class table does not know
     flags: tuple[str, ...] = ()
 
 

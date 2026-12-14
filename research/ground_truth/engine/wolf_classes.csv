@@ -211,7 +211,7 @@ anim,state,class,tool
 50150000,HardDeflectedR,own_attack_deflected,
 50150001,HardDeflectedL,own_attack_deflected,
 50190100,DeflectGuardBreak,posture_break,
-50190501,HardDeflectStagger_L,own_attack_deflected,
+50190501,HardDeflectStagger_L,deflect,
 50203000,StandToDeflectGuard,guard_input,
 50203001,SprintToDeflectGuard,guard_input,
 50203002,StandToDeflectGuard1Reverse,guard_input,

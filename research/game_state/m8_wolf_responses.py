@@ -57,9 +57,12 @@ def main():
           "这一段结束时，游戏凭这次按键自动举刀（多为 50203002），不是又按了一次，所以按键时刻算叠加层开始的时刻。"
           "它只作按键证据，不算\"举刀\"这个应对（你定，2026-12-13）。", ""]
     md += ["## 弹开（游戏判定）", "", "完美弹开。Repartition（拼刀演出）也是弹开，结果多记\"双方震开\"；`StandDeflectHardMinimum` 是弹开飞行物；"
-           "`HardDeflectDmgLarge` 是补按时的带伤害弹开（按补按规则记格挡）。", ""]
+           "`HardDeflectDmgLarge` 是补按时的带伤害弹开（按补按规则记格挡）。", "",
+           "完美弹开正好打空 Boss 的架势时，播的不是上面这些：`HardDeflectStagger`，或者直接接忍杀的 `…510100`（它仍是忍杀动画）。"
+           "`…510100` 只在三个条件都满足时，算它对上的那一下的弹开：完美弹开窗口开着、正好对上一下已经到达的近身攻击、那一下还没有别的判定也没打中你。"
+           "两种都注明“打空架势”（`broke`）（你定，2026-12-13）。", ""]
     md += table(by_class["deflect"], lambda a: "Repartition，双方震开" if a in R.REPARTITION else
-                ("补按时出现，记格挡" if a == 50130300 else ("弹开飞行物" if a == 50130000 else "")))
+                ("补按时出现，记格挡" if a == 50130300 else ("弹开飞行物" if a == 50130000 else "打空 Boss 架势" if a in R.STAGGERS else "")))
     md += ["## 格挡（游戏判定）", "", "没弹准：交了护身符会掉血。举着刀被打崩也算格挡。", ""]
     md += table(by_class["guard"] + sorted(R.GUARD_BREAKS), lambda a: "防御被打崩，结果加被打崩" if a in R.GUARD_BREAKS else
                 ("Repartition 的格挡版，双方震开" if a in R.REPARTITION else ""))

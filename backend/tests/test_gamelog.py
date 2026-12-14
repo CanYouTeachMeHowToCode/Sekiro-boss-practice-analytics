@@ -368,6 +368,46 @@ def test_a_press_right_after_a_deflect_is_the_layer_and_the_guard_raised_from_it
     assert responses.is_layer(299060)                                       # evidence of the press, no action of his
 
 
+def test_a_deflect_that_empties_the_bosss_posture_is_a_deflect():
+    """Owner, 2026-12-13 (plan_m8.md item 17). The Isshin excerpt's first hit: guard raised 0.13 s before 3003 met him at
+    3.23 s, Isshin's posture 25 -> 0, Wolf's 310 -> 250 (a deflect of it costs 60, a guard 120), then 242510100 and, as the
+    same deathblow, 242510110. The deathblow at 121 s follows an attack of his and is no contact."""
+    from sekiro_analysis.gamelog import bosses, responses
+
+    (fight,) = fights.analyze(ISSHIN_LOG, bosses.ISSHIN)
+    first = fight.hits[0]
+    assert (first.animation, first.number, first.response, first.outcomes) == (3003, 1, "deflect", ("contact",))
+    assert first.flags == ("broke",) and [a for a, _ in first.wolf] == [242510100] and first.press_window
+    assert sum("broke" in h.flags for h in fight.hits) == 1
+    assert responses.wolf_class(242510100) == "deathblow"                   # it stays one
+    assert {responses.wolf_class(a) for a in (50190500, 50190501, 50190502)} == {"deflect"}
+
+
+def test_a_deathblow_is_read_as_a_deflect_only_where_nothing_else_fits():
+    from sekiro_analysis.gamelog import responses
+
+    def read(timeline, *windows, contacts=()):
+        hits = [{"kind": kind, "t0": a, "t1": b, "contacts": [{"kind": c, "t": a} for c in contacts]} for kind, a, b in windows]
+        before = len(contacts)
+        responses.deflect_deathblows(hits, timeline, [t for t, _ in timeline])
+        return [len(h["contacts"]) - before for h in hits]
+
+    slash, deathblow = ("attack", 10.0, 10.07), (10.08, 242510100)
+    press = (9.95, 50203000)
+    assert read([press, deathblow, (10.7, 242510110)], slash) == [1]         # its second half is not counted again
+    assert read([deathblow], slash) == [0]                                   # no guard: an attack of his, say
+    assert read([(9.7, 50203000), deathblow], slash) == [0]                  # its window has closed
+    assert read([press, (10.0, 50203010), deathblow], slash) == [0]          # let go
+    assert read([press, (10.08, 242500000)], slash) == read([press, (10.08, 227511100)], slash) == [0]     # other deathblows
+    assert read([press, (10.08, 228511500)], slash) == [0]                   # after a kick
+    assert read([press, deathblow]) == [] and read([press, deathblow], ("attack", 10.4, 10.5)) == [0]      # no hit there
+    assert read([press, deathblow], ("bullet", 10.0, 10.0)) == [0]           # a shot costs the boss no posture
+    assert read([press, deathblow], slash, ("attack", 10.1, 10.2)) == [0, 0]         # two hits it could be
+    for already in ("deflect", "guard", "mikiri", "hit"):
+        assert read([press, deathblow], slash, contacts=[already]) == [0]    # counted already, or it struck him
+    assert read([press, deathblow], slash, contacts=["damage"]) == [1]       # an attack a deflect does not stop whole
+
+
 def test_a_guard_raised_without_a_verdict_is_guard_up():
     """The 12-09 test video at 5:58.0 (owner, 2026-12-12): Wolf pressed guard 0.14 s before Isshin's 3011 and let go
     0.17 s after its window opened; it did not reach him. Letting go before the window opened is no guard."""

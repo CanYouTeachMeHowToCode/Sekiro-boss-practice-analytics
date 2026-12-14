@@ -22,6 +22,8 @@
 
 完美弹开。Repartition（拼刀演出）也是弹开，结果多记"双方震开"；`StandDeflectHardMinimum` 是弹开飞行物；`HardDeflectDmgLarge` 是补按时的带伤害弹开（按补按规则记格挡）。
 
+完美弹开正好打空 Boss 的架势时，播的不是上面这些：`HardDeflectStagger`，或者直接接忍杀的 `…510100`（它仍是忍杀动画）。`…510100` 只在三个条件都满足时，算它对上的那一下的弹开：完美弹开窗口开着、正好对上一下已经到达的近身攻击、那一下还没有别的判定也没打中你。两种都注明“打空架势”（`broke`）（你定，2026-12-13）。
+
 | 动画 | 状态名 | 日志里开始次数 | 说明 |
 |---|---|---|---|
 | 50130102 | StandDeflectHardSmall_R | 745 |  |
@@ -38,6 +40,7 @@
 | 50130200 | StandDeflectHardMiddle_F | 2 |  |
 | 50130300 | HardDeflectDmgLarge | 2 | 补按时出现，记格挡 |
 | 50130100 | StandDeflectHardSmall_F | 2 |  |
+| 50190501 | HardDeflectStagger_L | 1 | 打空 Boss 架势 |
 
 ## 格挡（游戏判定）
 
@@ -208,7 +211,6 @@
 | 50304011 | HardDeflectAtkSmallL | 121 | 你的刀被弹开 / 挡住 |
 | 50304111 | HardDeflectAtkReleaseSmall_L | 91 | 你的刀被弹开 / 挡住 |
 | 50142000 | AirDeflectedAdd | 79 | 你的刀被弹开 / 挡住 |
-| 50190501 | HardDeflectStagger_L | 1 | 你的刀被弹开 / 挡住 |
 
 ## 举刀
 

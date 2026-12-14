@@ -381,7 +381,7 @@ def test_everything_that_differs_or_was_not_clear_is_listed_for_the_recheck(tmp_
 
 
 @pytest.mark.parametrize("log, slug, same, none", [
-    ("companion_phase3_lightning", "genichiro-ashina", 5, 2), ("isshin_phases_lightning", "isshin-sword-saint", 38, 0),
+    ("companion_phase3_lightning", "genichiro-ashina", 5, 2), ("isshin_phases_lightning", "isshin-sword-saint", 39, 0),
     ("tomoe_mortal_blade", "genichiro-way-of-tomoe", 7, 0), ("owl_father_phase_change", "owl-father", 10, 0)])
 def test_the_settlement_agrees_with_wolfs_animations_in_the_excerpts(log, slug, same, none):
     """Without a trace: shots in an excerpt too short to calibrate Wolf's posture."""

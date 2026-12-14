@@ -27,8 +27,8 @@ The events come from Wolf's HP in the log instead of the HUD:
     (StandDamageBreak_F 190000, StandDamageBreakDown_FaceDown 190011, StandDeflectBreak 50190100 in the logs; state
     names from his behavior graph). A break that knocks him away (BREAK_BLOW_ANIMS) shares its animation with the plain
     knock-back, so it counts only when his posture value also jumps back to its maximum (from BREAK_FROM or less)
-    within BREAK_ANIM. Not a break: HardDeflectStagger (50190500-50190502, the stagger when the boss knocks Wolf's
-    attack away; once in the 2026-11-28 log, posture unchanged). The posture value counts down from its maximum (420)
+    within BREAK_ANIM. Not a break: HardDeflectStagger (50190500-50190502, Wolf's perfect deflect emptied the
+    boss's posture, plan_m8.md item 17; once in the 2026-11-28 log, posture unchanged). The posture value counts down from its maximum (420)
     to 0; on every break in the logs it jumped back to the maximum at the animation's start, and every other jump was
     a resurrection or a deathblow. On the 2026-11-28 recording this finds the HUD's three breaks and one more (video
     394.4 s, a hit that broke the posture and took HP at once; the owner confirmed it, 2026-11-30: there the bar

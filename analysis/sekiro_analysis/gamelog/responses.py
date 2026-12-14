@@ -38,6 +38,9 @@ What Wolf did (response):
                                       press from GUARD_LEAD before it not let go before the window opened (doing())
   none                                no response observed
   unclear                             verdicts of two kinds fell to one hit
+A perfect deflect that empties the boss's posture plays no deflect animation (owner, 2026-12-13, plan_m8.md item 17): it is
+HardDeflectStagger (STAGGERS), or the paired deathblow that starts from it at once, ...510100, which counts as the deflect of
+one melee hit on the conditions of deflect_deathblows() and stays a deathblow animation. Both are flagged broke.
 A hit that killed Wolf while his guard was up and its perfect-deflect window open, by an attack without a 危 window,
 is a deflect, flagged died: his death animation replaced the deflect's (owner, 2026-12-12: the 12-09 test video at
 23:29.9, the Mortal Blade deflected, its magic damage killing him; the posture it cost equals a deflected Mortal Blade's,
@@ -83,6 +86,12 @@ STRUCK = ("hit", "posture_break", "grabbed", "death")
 # posture break is its outcome
 GUARD_BREAKS = {50190100, 50190150}
 SHOCK = {192920, 193020}                            # the lightning shock on the ground: struck, not caught
+# his perfect deflect emptied the boss's posture: c0000_transition.hks fires W_HardDeflectStagger where it picks a perfect
+# deflect's animation, when the attacker is out of stamina (DAMAGE_TYPE_GUARDATTACKER_STAMZERO). Two _L in the local logs;
+# _F and _R have not been seen. It is no posture break of Wolf's
+STAGGERS = frozenset(fights.NOT_A_BREAK)
+DEFLECT_DEATHBLOW = 510100                          # ... or this paired animation; the IDs' prefix is the enemy's
+DEATHBLOW_DELAY = 2 / 60                            # it starts two frames after the contact, where Wolf's posture falls
 REPARTITION = {50139900, 50139910, 50139930, 50129910, 50129930}
 # Wolf's guard-raise animations, one per press of the guard button, and the perfect-deflect window each opens: SpEffect
 # 105010 in their TAE events (c0000 a050_2030xx, read 2026-12-12). Pressing again soon after plays the next one with a
@@ -125,6 +134,8 @@ def non_physical():
 
 
 def wolf_class(anim):
+    if anim in STAGGERS:
+        return "deflect"
     return wolf_classes().get(anim, ("", "unknown", None))[1]
 
 
@@ -268,6 +279,22 @@ def assign(hits, contacts):
     return [c for mi, m in enumerate(ms) if mi not in taken for c in m["contacts"]]
 
 
+def deflect_deathblows(hits, everything, every_t):
+    """The deathblows that start from a perfect deflect (DEFLECT_DEATHBLOW), as that deflect's contact: with his guard's
+    window open at the contact (press_before()), exactly one reached melee hit there, and no verdict or blow on that hit
+    already. Otherwise nothing is read from it. In the local logs without copies every one in a fight meets this (25), and
+    none followed an attack, a Mikiri, a kick or a lightning that emptied the boss's posture: those play 500000, 511100,
+    511500 or nothing. Its second half, 510110, is the same deathblow and no contact."""
+    for t, a in everything:
+        if a < 200_000_000 or a % 1_000_000 != DEFLECT_DEATHBLOW:
+            continue
+        at = t - DEATHBLOW_DELAY
+        press, _ = press_before(everything, every_t, at)
+        near = [h for h in hits if h["kind"] != "bullet" and cost(h, at) is not None]
+        if press and press[2] and len(near) == 1 and not any(c["kind"] in RESPONDED + STRUCK for c in near[0]["contacts"]):
+            near[0]["contacts"].append({"t": at, "kind": "deflect", "anim": a, "broke": True})
+
+
 def wolf_timeline(frames, start, end, layers=False):
     """[(t, animation)] of every start of Wolf's in the fight; the additive layers too when `layers` (a layer can be
     evidence of a contact, AddDamageStart_F under the Sakura Dance, but it is no action of his)."""
@@ -382,7 +409,7 @@ def read_hits(frames, ov, start, end, occs, events, rows):
         elif a in GUARD_BREAKS:
             contacts.append({"t": t, "kind": "guard", "anim": a})
         elif cls in VERDICTS or cls in STRUCK:
-            contacts.append({"t": t, "kind": cls, "anim": a})
+            contacts.append({"t": t, "kind": cls, "anim": a, "broke": a in STAGGERS})
     by_key = {e["key"]: e for e in events}
     throws = {a for src in (ov, *ov.partners) for (_, a), wins in fa.tables(src.boss).windows.items()
               if any(w[0] == "throw" for w in wins)}
@@ -396,6 +423,8 @@ def read_hits(frames, ov, start, end, occs, events, rows):
         contacts.append({"t": t, "kind": "damage", "reversal": (before, after)})
     contacts.sort(key=lambda c: c["t"])
     stray = [(c["t"], c["anim"], c["kind"]) for c in assign(hits, contacts) if c["kind"] in RESPONDED]
+    times, every_t = [t for t, _ in timeline], [t for t, _ in everything]
+    deflect_deathblows(hits, everything, every_t)
     hit_of = {}
     for hi, h in enumerate(hits):
         for c in h["contacts"]:
@@ -418,8 +447,6 @@ def read_hits(frames, ov, start, end, occs, events, rows):
             hit_of[e["key"]] = hit_of[e["linked"]]
     for key, hi in hit_of.items():
         hits[hi]["events"].append(by_key[key])
-    times = [t for t, _ in timeline]
-    every_t = [t for t, _ in everything]
     claimed = set()                             # the reversed lightnings striking the boss, each to one hit
     for h in hits:
         for c in h["contacts"]:
@@ -458,6 +485,8 @@ def read_hits(frames, ov, start, end, occs, events, rows):
         if h["response"] == "deflect" and cost_hp and repressed(press, ref, physical_only):
             h["response"] = "guard"
             h["flags"].append("repress")
+        if any(c.get("broke") for c in verdicts):
+            h["flags"].append("broke")
         guarded_in_time = bool(press and press[2] and ref - press[1] > FRAME / 2)
         leaks = not physical_only and (h["char"], h["anim"]) not in perils
         if not verdicts and "death" in kinds and guarded_in_time and leaks:
