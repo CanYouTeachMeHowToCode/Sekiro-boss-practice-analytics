@@ -40,8 +40,8 @@ CALIBRATE = 5                       # at least this many deflects to calibrate a
 SETTLED = {"deflect": "deflect", "mikiri": "deflect", "guard": "guard"}     # what the game should have settled
 REVERSE_SLACK = 0.1
 OWN = ("own_attack", "own_attack_deflected", "prosthetic", "deathblow", "final_deathblow", "jump_kick")
-OWN_LEAD = 0.6                      # what Wolf started this long before a drop of the boss's posture can have caused it,
-#                                     and so can an attack of his the boss deflects as it drops
+OWN_LEAD = 0.6                      # an attack of Wolf's started this long before a drop of the boss's posture can have
+#                                     caused it, unless he raised his guard after it; so can one the boss deflects as it drops
 
 
 @lru_cache(maxsize=None)
@@ -216,7 +216,8 @@ def reverse(log, fight):
         if not start <= t <= end or behind(t, True):
             continue
         i, j, k = (bisect_left(times, x) for x in (t - OWN_LEAD, t, t + 0.1))
-        if any(responses.wolf_class(a) in OWN for _, a in log.timeline[i:j]) or \
+        doing = [a for _, a in log.timeline[i:j] if responses.wolf_class(a) in OWN or a in responses.PRESSES]
+        if (doing and responses.wolf_class(doing[-1]) in OWN) or \
                 any(responses.wolf_class(a) == "own_attack_deflected" for _, a in log.timeline[j:k]):
             continue
         out.append((t - start, f"Boss 的架势掉了 {lost}" + ("，打空" if left == 0 else "")))

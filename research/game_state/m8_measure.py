@@ -9,10 +9,14 @@ config.json:
     {"mode": "formal", "commit": "<the frozen commit>", "seed": 20261213, "segment_s": 20, "random": 100,
      "hard_total": 50,
      "recordings": [{"name": "...", "log": "<fights_*.csv>", "video": "<mp4>", "offset": <t_unix - video time, from
-                     measure_prep.py offset>, "fights": {"genichiro-ashina": [1, 2]}}]}
+                     measure_prep.py offset>, "fights": {"genichiro-ashina": [1, 2]},
+                     "skipped": {"genichiro-ashina": {"3": "why"}}}]}
     fights: the boss's fights in the log that are measured, by their number in it (measure_prep.py checks).
-    mode "formal" is held to the plan (PLAN) and to a clean checkout of `commit`; "rehearsal" may be smaller (a "segments"
-    count too), says so in the report and never gives a verdict.
+    skipped: earlier fights that are left out, each with its reason (a broken recording or log, shorter than a segment);
+    a formal run refuses to pass over one without it.
+    mode "formal" is held to the plan (PLAN, PLAN_FIGHTS: the first ones after the freeze, each once) and to a clean checkout
+    of `commit`, when it is prepared, sealed and scored; "rehearsal" may be smaller (a "segments" count too), says so in the
+    report and never gives a verdict.
 
 prepare writes a new <out dir> (never into an existing one):
     manifest.json   the versions, the mode, the config, the numbers drawn and the SHA-256 of the files below and the logs
@@ -27,7 +31,7 @@ m8_label.py serves the page; the owner's labels go to segments_truth.csv and sam
 seal checks that every segment is done and every mark and sample filled in ("can't tell" is an answer, blank is not), then
 keeps both tables and the hashes as one batch in <out dir>/sealed/, once. Nothing is scored, and nothing of the program's is
 shown, before that. score reads the sealed labels, writes report.md and the differences for the owner to recheck
-(recheck.json, shown by the page); the labels changed in the recheck are scored apart.
+(recheck.json, shown by the page); the labels changed in the recheck are scored apart and never change the verdict.
 
 A measurement unit is one hit of the program (Fight.hits), or several of one occurrence and animation whose windows open
 within UNIT_S of each other (a blade and the shockwave it throws two frames later), which the video cannot tell apart.
@@ -54,6 +58,8 @@ from sekiro_analysis.gamelog import attribution as fa, bosses, fights  # noqa: E
 # what the plan fixes for the formal measurement (owner, 2026-12-13)
 PLAN = {"seed": 20261213, "segment_s": 20, "random": 100, "hard_total": 50}
 PLAN_FIGHTS = {"genichiro-ashina": 2, "isshin-sword-saint": 1}
+PLAN_FILE = "research/failure_attribution/plan_m8.md"
+NOT_THE_PLAN = "not the formal measurement of the plan, nothing was written:\n  "
 UNIT_S = 0.1                    # hits of one occurrence and animation opening this close are one unit
 MELEE_SLACK = 0.25              # a mark matches a melee unit from this long before its window to this long after it
 SHOT_BEFORE, SHOT_AFTER = 0.1, fa.BULLET_FLIGHT     # ... a projectile unit from before its shot to after it
@@ -157,22 +163,29 @@ def group_hits(hits):
 
 
 def build_units(config):
-    """(units, fights, settlement) of the config's recordings."""
+    """(units, fights, settlement, the fights of the same bosses that were not chosen) of the config's recordings."""
     import m8_settlement as st
-    units, fight_list, settled, back = [], [], {}, []
+    units, fight_list, settled, back, passed = [], [], {}, [], []
     for rec in config["recordings"]:
         shift = shift_of(rec)
-        for slug, wanted in rec["fights"].items():
+        all_bosses = {slug: [] for slug in PLAN_FIGHTS} if config["mode"] == "formal" else {}      # to see a fight left out
+        for slug, wanted in {**all_bosses, **rec["fights"]}.items():
             boss = bosses.get(slug)
             zh = {m["slug"]: m["zh"] for m in fa.tables(boss).moves}
             result, log, scale = st.settle(rec["log"], boss)
             if bad := [n for n in wanted if not 1 <= n <= len(result)]:
                 raise SystemExit(f"{rec['name']}: {slug} has {len(result)} fights, no number {bad}")
+            for n, (f, _) in enumerate(result, 1):
+                if n not in wanted:
+                    start = f.start_s + shift + rec["offset"]
+                    passed.append({"recording": rec["name"], "boss": slug, "fight": n, "unix_start": start,
+                                   "unix_end": start + f.duration_s, "reason": rec.get("skipped", {}).get(slug, {}).get(str(n))})
             for fi in wanted:
                 f, got = result[fi - 1]
                 at = f.start_s + shift                                    # the fight's start in the video
                 fight_list.append({"recording": rec["name"], "boss": slug, "fight": fi, "video_start": at,
-                                   "video_end": at + f.duration_s, "posture_scale": scale})
+                                   "video_end": at + f.duration_s, "posture_scale": scale, "unix_start": at + rec["offset"],
+                                   "unix_end": at + f.duration_s + rec["offset"]})
                 back += [{"recording": rec["name"], "boss": slug, "fight": fi, "video_t": t + at, "what": what}
                          for t, what in st.reverse(log, f)]
                 volley = Counter((h.occurrence, h.animation) for h in f.hits if h.kind == "bullet")
@@ -196,7 +209,7 @@ def build_units(config):
                              "agrees": st.agrees(h, got[i][0])} for i, h in members if i in got]
                     if mine:
                         settled[str(uid)] = mine
-    return units, fight_list, {"units": settled, "reverse": back}
+    return units, fight_list, {"units": settled, "reverse": back}, passed
 
 
 def describe(u):
@@ -206,6 +219,98 @@ def describe(u):
     anim = f"a100_{u['animation'] % 100_000_000:06d}" if u["animation"] >= 100_000_000 else str(u["animation"])
     more = f"，这次出招一共射 {u['volley']} 下" if u.get("volley", 0) > 1 else ""
     return f"{anim} 第 {parts} 下（{kinds}{more}）"
+
+
+def plan_problems(config):
+    """What of a formal config is not the plan's."""
+    wrong = [f"{k} = {config.get(k)}, the plan says {v}" for k, v in PLAN.items() if config.get(k) != v]
+    count = Counter()
+    for r in config["recordings"]:
+        for slug, ns in r["fights"].items():
+            count[slug] += len(ns)
+            if len(set(ns)) != len(ns):
+                wrong.append(f"{r['name']}: a fight of {slug} is listed twice, {ns}")
+    if dict(count) != PLAN_FIGHTS:
+        wrong.append(f"fights {dict(count)}, the plan says {PLAN_FIGHTS}")
+    if "segments" in config:
+        wrong.append('every fight gets one segment; remove "segments"')
+    return wrong
+
+
+def checkout_problems(commit):
+    """Whether the code that runs is the frozen commit, plan included, with nothing changed."""
+    wrong = []
+    if git("rev-parse", "HEAD") != commit:
+        wrong.append(f"the checkout is at {git('rev-parse', 'HEAD')[:10]}, the frozen commit is {str(commit)[:10]}")
+    if git("status", "--porcelain"):
+        wrong.append("the checkout has changes that are not committed")
+    return wrong
+
+
+def overlap(a, b):
+    """Whether two fights are the same one, from two logs of it: they happened at the same time."""
+    return a["unix_start"] < b["unix_end"] and b["unix_start"] < a["unix_end"]
+
+
+def fight_problems(fight_list, passed, frozen_at):
+    """What is wrong with the fights of a formal run once the logs are read: each a battle of its own, after the freeze, and
+    the first ones of its boss, an earlier one left out only with its reason."""
+    name = lambda f: f"{f['recording']} {f['boss']} {f['fight']}"
+    wrong = [f"{name(a)} and {name(b)} are the same fight" for i, a in enumerate(fight_list) for b in fight_list[:i] if overlap(a, b)]
+    wrong += [f"{name(f)} was fought before the freeze" for f in fight_list if f["unix_start"] < frozen_at]
+    for p in passed:
+        mine = [f for f in fight_list if f["boss"] == p["boss"]]
+        if frozen_at <= p["unix_start"] < max((f["unix_start"] for f in mine), default=0) and not p["reason"] and \
+                not any(overlap(p, f) for f in mine):
+            wrong.append(f"{name(p)} came earlier and is left out without a reason (\"skipped\")")
+    return wrong
+
+
+def drawn_problems(config, fight_list, units, segments, key, samples):
+    """What of a formal draw is not the plan's: three fights with a segment each, 100 different random units outside them,
+    the hard ones topped up."""
+    by_id = {u["id"]: u for u in units}
+    where = lambda x: (x["recording"], x["boss"], x["fight"])
+    wrong = []
+    if dict(Counter(f["boss"] for f in fight_list)) != PLAN_FIGHTS or len({where(f) for f in fight_list}) != len(fight_list):
+        wrong.append(f"the fights are {[where(f) for f in fight_list]}, the plan says {PLAN_FIGHTS}")
+    if sorted(where(s) for s in segments) != sorted(where(f) for f in fight_list):
+        wrong.append("not one segment per fight")
+    for s in segments:
+        f = next((f for f in fight_list if where(f) == where(s)), None)
+        if abs(s["video_end"] - s["video_start"] - config["segment_s"]) > 0.002 or \
+                (f and not f["video_start"] - 0.001 <= s["video_start"] < s["video_end"] <= f["video_end"] + 0.001):
+            wrong.append(f"segment {s['id']} is not {config['segment_s']} s of its fight")
+    groups = {g: [k["unit"] for k in key if k["group"] == g] for g in ("random", "hard")}
+    picked = groups["random"] + groups["hard"]
+    if len(groups["random"]) != config["random"] or len(set(picked)) != len(picked) or len(picked) != len(key) or \
+            set(picked) - set(by_id):
+        wrong.append(f"{len(groups['random'])} random samples, {len(set(picked))} different units of {len(key)}; the plan draws "
+                     f"{config['random']} and each once")
+    elif any(by_id[i]["recording"] == s["recording"] and s["video_start"] <= by_id[i]["video_t0"] < s["video_end"]
+             for i in picked for s in segments):
+        wrong.append("a sample lies in a segment")
+    elif any(by_id[i]["response"] not in HARD for i in groups["hard"]):
+        wrong.append("a topped-up sample is not of a hard class")
+    if sorted(k["sample"] for k in key) != sorted(s["id"] for s in samples) or len({s["id"] for s in samples}) != len(samples):
+        wrong.append("the sample cards are not the key's")
+    return wrong
+
+
+def check_formal(out, manifest):
+    """Before a formal run is sealed or scored: still the frozen code and plan, and still the plan's draw. Stops and leaves
+    everything as it is; a rehearsal is not held to this."""
+    if manifest["mode"] != "formal":
+        return
+    config = manifest["config"]
+    wrong = plan_problems(config) + checkout_problems(config.get("commit"))
+    if manifest["repository_commit"] != config.get("commit") or not manifest["repository_clean"]:
+        wrong.append("the samples were not drawn by the frozen commit")
+    if manifest["plan_commit"] != git("log", "-1", "--format=%H", "--", PLAN_FILE):
+        wrong.append("the plan is not the one the samples were drawn under")
+    wrong += drawn_problems(config, manifest["fights"], *(load(out, n) for n in ("units", "segments", "key", "samples")))
+    if wrong:
+        raise SystemExit("和冻结的正式测量对不上，已停下，什么都没有改：\n  " + "\n  ".join(wrong))
 
 
 def check_config(config):
@@ -219,21 +324,12 @@ def check_config(config):
         raise SystemExit(f"config: not there: {', '.join(gone)}")
     if config["mode"] == "rehearsal":
         return
-    wrong = [f"{k} = {config.get(k)}, the plan says {v}" for k, v in PLAN.items() if config.get(k) != v]
-    count = Counter()
-    for r in config["recordings"]:
-        for slug, ns in r["fights"].items():
-            count[slug] += len(set(ns))
-    if dict(count) != PLAN_FIGHTS:
-        wrong.append(f"fights {dict(count)}, the plan says {PLAN_FIGHTS}")
-    if "segments" in config:
-        wrong.append('every fight gets one segment; remove "segments"')
-    if git("rev-parse", "HEAD") != config.get("commit"):
-        wrong.append(f"the checkout is at {git('rev-parse', 'HEAD')[:10]}, the frozen commit is {config.get('commit')}")
-    if git("status", "--porcelain"):
-        wrong.append("the checkout has changes that are not committed")
+    wrong = plan_problems(config) + checkout_problems(config.get("commit"))
+    same = Counter(sha256(r["log"]) for r in config["recordings"])
+    if max(same.values()) > 1:
+        wrong.append("two recordings have the same log")
     if wrong:
-        raise SystemExit("not the formal measurement of the plan:\n  " + "\n  ".join(wrong))
+        raise SystemExit(NOT_THE_PLAN + "\n  ".join(wrong))
 
 
 def draw(config, units, fight_list):
@@ -275,7 +371,11 @@ def prepare(config_path, out):
     if out.exists():
         raise SystemExit(f"{out} is there already; prepare only writes a new folder")
     check_config(config)
-    units, fight_list, settlement = build_units(config)
+    units, fight_list, settlement, passed = build_units(config)
+    if config["mode"] == "formal":
+        frozen_at = int(git("show", "-s", "--format=%ct", config["commit"]))
+        if wrong := fight_problems(fight_list, passed, frozen_at):
+            raise SystemExit(NOT_THE_PLAN + "\n  ".join(wrong))
     segments, key, pool = draw(config, units, fight_list)
     by_id = {u["id"]: u for u in units}
     samples = []
@@ -284,6 +384,8 @@ def prepare(config_path, out):
         samples.append({"id": k["sample"], "recording": u["recording"], "boss_zh": BOSS_ZH[u["boss"]], "fight": u["fight"],
                         "video_t0": round(u["video_t0"], 3), "video_t1": round(u["video_t1"], 3), "move": u["move"],
                         "hit": describe(u)})
+    if config["mode"] == "formal" and (wrong := drawn_problems(config, fight_list, units, segments, key, samples)):
+        raise SystemExit(NOT_THE_PLAN + "\n  ".join(wrong))
     groups = Counter(k["group"] for k in key)
     tmp = Path(f"{out}.tmp")
     if tmp.exists():
@@ -295,8 +397,8 @@ def prepare(config_path, out):
     save(tmp / "manifest.json", {
         "mode": config["mode"], "prepared": datetime.now().isoformat(timespec="seconds"),
         "repository_commit": git("rev-parse", "HEAD"), "repository_clean": not git("status", "--porcelain"),
-        "plan_commit": git("log", "-1", "--format=%H", "--", "research/failure_attribution/plan_m8.md"),
-        "config": config, "fights": fight_list, "units": len(units), "pool": len(pool),
+        "plan_commit": git("log", "-1", "--format=%H", "--", PLAN_FILE),
+        "config": config, "fights": fight_list, "passed": passed, "units": len(units), "pool": len(pool),
         "pool_hard": sum(u["response"] in HARD for u in pool), "segments": len(segments), "samples": len(samples),
         "groups": dict(groups), "sha256": {f"{n}.json": sha256(tmp / f"{n}.json") for n in files},
         "logs_sha256": {r["name"]: sha256(r["log"]) for r in config["recordings"]}})
@@ -340,7 +442,11 @@ def missing(out):
     segments, samples = load(out, "segments"), load(out, "samples")
     done = load(out, "segments_state")["done"] if (out / "segments_state.json").exists() else []
     problems = [f"段 {s['id']} 还没点“这一段标完了”" for s in segments if s["id"] not in done]
-    for r in read_csv(out / "segments_truth.csv"):
+    marks = read_csv(out / "segments_truth.csv")
+    for (s, m), n in Counter((r["segment"], r["mark"]) for r in marks).items():
+        if n > 1:
+            problems.append(f"段 {s} 的第 {m} 下在表里有 {n} 行")
+    for r in marks:
         if p := place_problem(r, segments) or label_problem(r, with_type=True):
             problems.append(f"段 {r['segment']} 第 {r['mark']} 下：{p}")
     rows = read_csv(out / "samples_truth.csv")
@@ -365,7 +471,9 @@ def seal(out):
     out = Path(out)
     if (out / "sealed").exists():
         raise SystemExit("已经封存过了")
-    check_files(out, load(out, "manifest"))
+    manifest = load(out, "manifest")
+    check_files(out, manifest)
+    check_formal(out, manifest)
     if problems := missing(out):
         raise SystemExit("还不能封存：\n" + "\n".join(problems))
     tmp = out / "sealed.tmp"
@@ -462,6 +570,7 @@ def match_segment(segment, marks, units):
     out = {"pairs": [(marks[i], near[j]) for i, j in pairs if inside[j]],
            "crossing": [(marks[i], near[j]) for i, j in pairs if not inside[j]],
            "missed": [], "extra": [], "repeated": [], "edge": 0, "uncertain": sum(m["uncertain"] for m in marks),
+           "doubtful": [m for i, m in enumerate(marks) if i not in pm and m["uncertain"]],
            "units": [u for u, x in zip(near, inside) if x]}
     for i, m in enumerate(marks):
         if i not in pm and not m["uncertain"]:
@@ -519,8 +628,21 @@ def is_judged(row):
     return bool(row) and row["response"] not in ("", "unsure")
 
 
-def score_samples(manifest, units, key, labels, lines, note):
-    """The main result (the random samples) and the diagnosis (the hard classes). Returns the judged random ones."""
+def difference(row, unit):
+    """What of a label is to be looked at again next to the program's answer, or None: another response, another set of
+    outcomes, or what the owner could not tell."""
+    if not is_judged(row):
+        return "应对看不清"
+    if row["response"] != unit["response"]:
+        return "应对不同"
+    if row["outcomes"] == "unsure":
+        return "结果看不清"
+    return "只有结果不同" if sorted(row["outcomes"].split()) != unit["outcomes"] else None
+
+
+def score_samples(manifest, units, key, labels, lines, note, blind):
+    """The main result (the random samples) and the diagnosis (the hard classes). Returns the judged random ones. Only the
+    blind labels give a verdict."""
     by_id = {u["id"]: u for u in units}
     rand = [k for k in key if k["group"] == "random"]
     judged = [(labels[k["sample"]], by_id[k["unit"]]) for k in rand if is_judged(labels.get(k["sample"]))]
@@ -534,7 +656,8 @@ def score_samples(manifest, units, key, labels, lines, note):
               f"- 从连续段以外的 {manifest['pool']} 个测量单位里抽了 {len(rand)} 个（{len(rand) / max(1, manifest['pool']):.0%}）；"
               f"你能判断的 {len(judged)} 个，看不清 {filled - len(judged)} 个，没标 {len(rand) - filled} 个。",
               f"- 应对准确率：{right}/{len(judged)} = {acc:.4f}（不四舍五入看是否 ≥ {BAR}），Wilson 95% 区间 {lo:.3f}–{hi:.3f}。"
-              f"**{verdict(manifest['mode'], len(rand), filled, len(judged), right)}**。",
+              + (f"**{verdict(manifest['mode'], len(rand), filled, len(judged), right)}**。" if blind else
+                 "复核不改变结论，以上面的盲标为准。"),
               f"- 结果准确率（完整集合，不作达标条件）：{same}/{len(sure_out)}。", "",
               "| 哪一场 | 能判断 | 对 | 看不清 |", "|---|---|---|---|"]
     for f in manifest["fights"]:
@@ -566,12 +689,9 @@ def score_samples(manifest, units, key, labels, lines, note):
 
     for k in key:
         r, u = labels.get(k["sample"]), by_id[k["unit"]]
-        if not is_judged(r):
-            continue
-        if r["response"] != u["response"] or (r["outcomes"] != "unsure" and sorted(r["outcomes"].split()) != u["outcomes"]):
-            note("应对不同" if r["response"] != u["response"] else "只有结果不同", u, u["video_t0"],
-                 answer(r["response"], r["outcomes"].split()), answer(u["response"], u["outcomes"]), sample=k["sample"],
-                 group="随机" if k["group"] == "random" else "补抽")
+        if r and (kind := difference(r, u)):
+            note(kind, u, u["video_t0"], answer(r["response"], r["outcomes"].split()), answer(u["response"], u["outcomes"]),
+                 sample=k["sample"], group="随机" if k["group"] == "random" else "补抽")
     return judged
 
 
@@ -590,12 +710,13 @@ def score_segments(units, segments, rows, lines, note):
         all_judged += judged
         ok = sum(a["response"] == u["response"] for a, u in judged)
         here = {"group": "连续段", "segment": s["id"]}
-        for a, u in judged:
-            if a["response"] != u["response"]:
-                note("应对不同", u, a["video_t"], answer(a["response"], a["outcomes"].split()),
+        for a, u in m["pairs"]:
+            if kind := "不确定有没有" if a["uncertain"] else difference(a, u):
+                note(kind, u, a["video_t"], answer(a["response"], a["outcomes"].split()),
                      answer(u["response"], u["outcomes"]), mark=a["mark"], **here)
-        for a in m["missed"]:
-            note("程序漏报", s, a["video_t"], answer(a["response"], a["outcomes"].split()), "没有这一下", mark=a["mark"], **here)
+        for kind, alone in (("程序漏报", m["missed"]), ("不确定有没有", m["doubtful"])):
+            for a in alone:
+                note(kind, s, a["video_t"], answer(a["response"], a["outcomes"].split()), "没有这一下", mark=a["mark"], **here)
         for kind, us in (("程序多报", m["extra"]), ("程序重复", m["repeated"])):
             for u in us:
                 note(kind, u, u["video_t0"], "没标这一下", answer(u["response"], u["outcomes"]), **here)
@@ -614,7 +735,7 @@ def score_segments(units, segments, rows, lines, note):
     return all_judged
 
 
-def score_once(manifest, units, key, segments, settlement, seg_rows, sample_rows, title):
+def score_once(manifest, units, key, segments, settlement, seg_rows, sample_rows, title, blind=True):
     """The report's section for one set of labels, and what differs from the program's answers."""
     lines, differ = [f"## {title}", ""], []
     labels = {r["sample"]: r for r in sample_rows}
@@ -627,7 +748,7 @@ def score_once(manifest, units, key, segments, settlement, seg_rows, sample_rows
                        "video_t": round(t, 3), "hit": f"{unit['move']} {describe(unit)}" if unit else "—", "yours": yours,
                        "program": program, "settlement": "、".join(dict.fromkeys(SETTLED_ZH[x["settled"]] for x in got)) or "—",
                        **ids})
-    judged = score_samples(manifest, units, key, labels, lines, note)
+    judged = score_samples(manifest, units, key, labels, lines, note, blind)
     judged += score_segments(units, segments, seg_rows, lines, note)
     confusion = Counter()
     for r, u in {u["id"]: (r, u) for r, u in reversed(judged)}.values():        # a unit counts once
@@ -648,7 +769,7 @@ def score_once(manifest, units, key, segments, settlement, seg_rows, sample_rows
               f"一致 {against['deflect', 'deflect'] + against['guard', 'guard']}，"
               f"你标弹开或识破、游戏按格挡 {against['deflect', 'guard']}，你标格挡、游戏按弹开 {against['guard', 'deflect']}。", ""]
     if differ:
-        lines += ["### 不一致的", "", "| 哪里 | 类型 | 录像 | 这一下 | 你标的 | 程序的 | 结算痕迹 |", "|---|---|---|---|---|---|---|"]
+        lines += ["### 不一致的和看不清的", "", "| 哪里 | 类型 | 录像 | 这一下 | 你标的 | 程序的 | 结算痕迹 |", "|---|---|---|---|---|---|---|"]
         for d in differ:
             where = d.get("sample") or f"段 {d['segment']}" + (f" 第 {d['mark']} 下" if "mark" in d else "")
             lines.append(f"| {d['group']} {where} | {d['kind']} | {d['recording']} {mmss(d['video_t'])} | {d['hit']} | "
@@ -705,6 +826,7 @@ def score(out):
     manifest = load(out, "manifest")
     check_files(out, manifest)
     info = check_seal(out)
+    check_formal(out, manifest)
     units, key, segments, settlement = (load(out, n) for n in ("units", "key", "segments", "settlement"))
     here, dirty = git("rev-parse", "HEAD"), git("status", "--porcelain")
     lines = ["# M8 测量结果" + ("" if manifest["mode"] == "formal" else "（演练，成绩不算数）"), "",
@@ -722,7 +844,7 @@ def score(out):
     lines += part
     now = [read_csv(out / f"{n}.csv") for n in TABLES]
     if [[dict(r, updated="") for r in t] for t in now] != [[dict(r, updated="") for r in t] for t in blind]:
-        lines += score_once(manifest, units, key, segments, settlement, *now, "复核后")[0]
+        lines += score_once(manifest, units, key, segments, settlement, *now, "复核后", blind=False)[0]
     lines += settlement_section(units, settlement)
     (out / "report.md").write_text("\n".join(lines), encoding="utf-8")
     save(out / "recheck.json", differ)
