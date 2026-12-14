@@ -67,8 +67,8 @@ The report identifies the fixture (SHA-256), the commit and table revisions, the
 ## Where this goes
 
 1. **Observe.** Replay logs, then run in shadow mode with decisions recorded only, alongside the player's own inputs.
-2. **Act.** Calibrate a separate local controller, starting with one attack to deflect. Evaluate defense, with at least 95% success for each attack class, then add positioning, pressure and finishing. Automate re-entering the rematch, with pad input only, before A8. Keep all active controls outside the companion.
-3. **First no-damage win (A8, planned).** Beat the Way of Tomoe rematch once on its own, without Wolf losing HP. [Test plan and modes](ARCHITECTURE.md)
+2. **Act.** Measure end-to-end input latency with a separate local controller, then deflect one attack. Evaluate melee defense, aiming for 95% on common attacks, with projectiles and rare moves as a separate task. Start conservative single attacks once basic defense and safe stopping hold up, then win the rematch independently. Keep all active controls outside the companion.
+3. **First no-damage win (A8, planned).** Beat the Way of Tomoe rematch once on its own, without Wolf losing HP. This follows the first independent win and runs in parallel with the post-fight evaluation (A7). It does not need automatic re-entry, which comes before unattended batches. [Test plan and modes](ARCHITECTURE.md)
 4. **Learn if useful.** Compare a learned tactical policy against a frozen rule policy with the same observations, controller and test protocol. Keep deterministic timing and arbitration in both versions.
 
 ## Reuse
