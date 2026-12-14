@@ -1,5 +1,5 @@
-"""The keys of the labelling page (m8_label.py) in a browser, against a server whose answers are held back: what a key does is
-its own, in order, whatever is still on its way. Needs playwright and Chrome, and is skipped without them.
+"""The labelling page (m8_label.py) in a browser, against a server whose answers are held back: what a key does is its own,
+in order, whatever is still on its way. Needs playwright and Chrome, and is skipped without them.
 Run: python -m pytest research/game_state/tests/test_m8_label_page.py"""
 import threading
 from http.server import ThreadingHTTPServer
@@ -22,15 +22,14 @@ class Held(m8_label.Labels):
 
     def __init__(self, out):
         super().__init__(out)
-        self.go, self.down, self.seen = threading.Event(), False, []
+        self.go, self.down = threading.Event(), False
         self.go.set()
 
-    def mark(self, b):
-        self.seen.append("delete" if b.get("delete") else b["video_t"])
+    def check_stage(self, body):
         assert self.go.wait(10)
         if self.down:
             raise m8_label.Refused("磁盘满了")
-        return super().mark(b)
+        super().check_stage(body)
 
 
 @pytest.fixture
@@ -51,116 +50,118 @@ def held(tmp_path):
     server.shutdown()
 
 
-def tap(page, at):
-    page.evaluate("t => { window.T = t }", at)
-    page.keyboard.press("j")
-
-
-def start(page, segment=1):
-    page.click(f"[data-tap='{segment}']")
-    page.wait_for_function("tapping !== null")
-
-
-def times(labels, segment="1"):
-    return [float(r["video_t"]) for r in labels.rows("segments_truth") if r["segment"] == segment]
-
-
 def settle(page):
     page.wait_for_function("waiting === 0 && !busy")
 
 
-def test_backspace_undoes_the_last_tap_even_while_it_is_being_saved(held):
-    labels, page = held
-    start(page)
-    tap(page, 105.0)
-    settle(page)
-    labels.go.clear()
-    tap(page, 106.0)                        # its answer is held back
-    page.keyboard.press("Backspace")
-    labels.go.set()
-    settle(page)
-    assert times(labels) == [105.0] and page.evaluate("MARKS.length") == 1
-    for t in (107.0, 108.0, 109.0):         # fast keys: each of its own, in order
-        tap(page, t)
-    page.keyboard.press("Backspace")
-    page.keyboard.press("Backspace")
-    tap(page, 110.0)
-    settle(page)
-    assert times(labels) == [105.0, 107.0, 110.0]
+def at(page, t):
+    page.evaluate("t => { window.T = t }", t)
+    page.wait_for_timeout(60)                   # a frame or two of the page
 
 
-def test_a_tap_belongs_to_the_segment_and_the_moment_of_the_key(held):
+def play(page, n=1):
+    page.click(f"[data-seg='{n}:0.5']")
+    settle(page)
+
+
+def test_every_hit_found_flashes_as_it_comes_and_only_then(held):
     labels, page = held
-    start(page)
+    play(page)
+    s = labels.segments[0]
+    first, second = s["hits"][:2]
+    at(page, first["video_t0"] - 0.05)
+    assert not page.get_attribute("#screen", "class")
+    at(page, first["video_t0"] + 0.02)
+    assert page.get_attribute("#screen", "class") == "hit" and page.inner_text("#cue") == "第 1 下"
+    assert page.get_attribute("tr.lit", "data-hit") == "1:1"
+    at(page, first["video_t1"] + 0.3)
+    assert not page.get_attribute("#screen", "class") and page.locator("tr.lit").count() == 0
+    at(page, second["video_t0"] + 0.02)
+    assert page.inner_text("#cue") == "第 2 下"
+
+
+def test_a_missing_hit_belongs_to_the_segment_and_the_moment_of_the_key(held):
+    labels, page = held
+    play(page)
+    lo, at_key = labels.segments[0]["video_start"], []
     labels.go.clear()
-    tap(page, 105.0)
-    page.evaluate("window.T = 111.0")       # the video goes on
-    page.click("[data-tap='2']")            # another segment: waits for the tap
+    for t in (3.0, 3.4, 4.1):                   # faster than the server answers: none is dropped
+        at(page, lo + t)
+        page.keyboard.press("j")
+        at_key.append(round(lo + t, 3))
+    page.click("[data-seg='2:0.5']")            # another segment waits for them
     page.wait_for_timeout(200)
     assert page.evaluate("seg.id") == 1
     labels.go.set()
     settle(page)
-    assert page.evaluate("seg.id") == 2 and times(labels) == [105.0] and times(labels, "2") == []
-
-
-def test_taps_that_were_not_saved_are_named_and_can_be_saved_again(held):
-    labels, page = held
-    start(page)
-    labels.down = True
-    tap(page, 105.0)
-    tap(page, 106.5)
+    assert page.evaluate("seg.id") == 2
+    assert [(r["segment"], float(r["video_t"]), r["answer"]) for r in labels.rows("segments_truth")] == [("1", t, "missing") for t in at_key]
+    at(page, lo)                                # not in segment 2: nothing is noted, and the page says so
+    page.keyboard.press("j")
     settle(page)
-    assert "1:45.00" in page.inner_text("#unsaved") and "1:46.50" in page.inner_text("#unsaved")
-    assert page.evaluate("MARKS.length") == 0 and times(labels) == []
+    assert "没记" in page.inner_text("#flash") and len(labels.rows("segments_truth")) == 3
+
+
+def test_what_was_not_saved_is_named_and_the_page_does_not_show_it(held):
+    labels, page = held
+    play(page)
+    t = labels.segments[0]["video_start"] + 5
+    at(page, t)
+    labels.down = True
+    page.keyboard.press("j")
+    settle(page)
+    assert f"没有保存“漏了一下 {page.evaluate('t => fmt(t)', t)}”：磁盘满了" in page.inner_text("#err") and page.evaluate("MARKS.length") == 0
+    page.click("[data-say='1:1:extra']")
+    settle(page)
     page.click("[data-done='1']")
     settle(page)
-    assert "没有保存" in page.inner_text("#err") and labels.done() == []      # not done while they are missing
+    assert "没有保存" in page.inner_text("#err") and page.evaluate("MARKS.length + DONE.size") == 0
     labels.down = False
-    page.click("#again")
-    page.wait_for_function("MARKS.length === 2")
+    page.click("[data-say='1:1:extra']")
     settle(page)
-    assert times(labels) == [105.0, 106.5] and not page.is_visible("#unsaved")
-    labels.down = True                      # an undo that fails leaves the tap, and says so
-    page.keyboard.press("Backspace")
+    page.click("[data-say='1:1:unsure']")       # another answer takes its place
     settle(page)
-    assert times(labels) == [105.0, 106.5] and "没有撤销" in page.inner_text("#err")
-    labels.down = False
-    page.keyboard.press("Backspace")
+    assert [(r["hit"], r["answer"]) for r in labels.rows("segments_truth")] == [("1", "unsure")]
+    page.click("[data-say='1:1:unsure']")       # and the same one again takes it back
     settle(page)
-    assert times(labels) == [105.0]
+    assert labels.rows("segments_truth") == [] and page.inner_text("#err") == ""
 
 
-def test_sealing_waits_for_the_taps_and_is_refused_while_one_is_not_saved(held):
+def test_the_cards_are_one_key_and_enter_each_and_then_sealed(held):
     labels, page = held
-    start(page)
-    labels.down = True
-    tap(page, 105.0)
+    for n in (1, 2, 3):
+        page.click(f"[data-done='{n}']")
+        settle(page)
+    page.click("[data-tab='samples']")
     settle(page)
-    page.evaluate("D.sampleCount = 0; SEG.forEach(s => DONE.add(s.id)); tab = 'finish'; render()")
-    page.click("#seal")
+    page.keyboard.press("Enter")                # nothing chosen
     settle(page)
-    assert "没有保存" in page.inner_text("#err") and not (labels.out / "sealed").exists()
+    assert "没选应对" in page.inner_text("#err") and labels.rows("samples_truth") == []
+    ids = [s["id"] for s in labels.samples]
+    for n in range(len(ids)):
+        assert page.evaluate("cur") == ids[n]
+        page.keyboard.press("56-"[n % 3])
+        page.keyboard.press("Enter")
+        settle(page)
+    rows = labels.rows("samples_truth")
+    assert [r["sample"] for r in rows] == ids and [r["response"] for r in rows[:3]] == ["dodge", "jump", "unsure"]
+    assert page.evaluate("tab") == "finish"
+    with page.expect_navigation():
+        page.click("#seal")
+    page.wait_for_selector(".red")
+    assert (labels.out / "sealed/seal.json").exists() and "已经封存" in page.inner_text("#body")
 
 
-def test_a_held_key_or_the_input_method_does_not_change_a_label(held):
+def test_enter_that_ends_a_word_of_the_input_method_saves_nothing(held):
     labels, page = held
-    start(page)
-    tap(page, 105.0)
+    page.click("[data-tab='samples']")
     settle(page)
-    page.click("[data-edit='1:1']")
-    settle(page)
-    page.keyboard.down("q")
-    for _ in range(3):                      # held: the browser repeats it
-        page.keyboard.down("q")
-    page.keyboard.up("q")
-    assert page.evaluate("picked('[name=fout]').join()") == "damage"
-    page.locator("[name=ftype]").first.check()
-    page.keyboard.press("1")
-    composing = """document.getElementById('fnote').dispatchEvent(
+    page.keyboard.press("5")
+    enter = """document.getElementById('fnote').dispatchEvent(
         new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, isComposing: %s}))"""
-    page.evaluate(composing % "true")       # Enter that ends a word of the input method
+    page.evaluate(enter % "true")
     settle(page)
-    assert page.evaluate("!!editing") and labels.rows("segments_truth")[0]["response"] == ""
-    page.evaluate(composing % "false")
-    page.wait_for_function("!editing")
-    assert labels.rows("segments_truth")[0]["response"] == "deflect"
+    assert labels.rows("samples_truth") == []
+    page.evaluate(enter % "false")
+    page.wait_for_function("Object.keys(LAB).length === 1")
+    assert labels.rows("samples_truth")[0]["response"] == "dodge"

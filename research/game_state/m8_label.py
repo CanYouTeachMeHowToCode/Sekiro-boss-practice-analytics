@@ -1,19 +1,18 @@
-"""The blind labelling page of the M8 measurement (research/failure_attribution/plan_m8.md, step 3), on 127.0.0.1.
+"""The labelling page of the M8 measurement (research/failure_attribution/plan_m8.md, step 3), on 127.0.0.1.
 
 Usage: python -I m8_label.py <out dir> [port]     (default 8792; <out dir> is m8_measure.py prepare's)
 
-Until the labels are sealed the page is sent segments.json, and samples.json once every segment is marked done: never the
-program's responses, outcomes, settlement or the samples' groups (they stay on disk).
-  1. the continuous segments (first): the owner taps every hit of the boss in each segment as it plays slowly, then gives
-     each its type, response and outcomes; saved to segments_truth.csv
-  2. the samples: each is a hit named by its time, move and place; the owner labels the response and the outcomes, or
-     "can't tell"; saved to samples_truth.csv
+Until the labels are sealed the page is sent segments.json and samples.json: when a hit came, its move and which hit of it,
+never the program's responses, outcomes, settlement or why a card was chosen (they stay on disk).
+  1. the segments: each plays with a flash at every hit the program found; the owner marks the ones that are missing (J) or
+     not there, and says when it is done; saved to segments_truth.csv
+  2. the cards: one hit each, and one answer: what the owner did, or "can't tell"; saved to samples_truth.csv
   3. sealing: m8_measure.py's seal(), once nothing is missing
   4. the recheck, after m8_measure.py score: the differences (recheck.json) with the program's answers. A label changed now
      goes to the same tables; the sealed copies stay as they are
-Every change is checked and written by the server before the page shows it, one at a time in the order it was made: an undo
-waits for the tap it undoes, and an edit, another segment or the seal for every tap before it; a tap that could not be saved is
-named until it is saved or dropped. After the seal a page opened before it can no longer save (its stage is stale). activity.csv keeps when each label was saved, to tell how long it took.
+Every change is checked and written by the server before the page shows it, one at a time in the order it was made. After the
+seal a page opened before it can no longer save (its stage is stale). activity.csv keeps when each label was saved, to tell
+how long it took.
 """
 import csv
 import json
@@ -65,12 +64,6 @@ class Labels:
         path = self.out / "segments_state.json"
         return json.loads(path.read_text(encoding="utf-8"))["done"] if path.exists() else []
 
-    def set_done(self, done):
-        mm.save(self.out / "segments_state.json", {"done": sorted(done)})
-
-    def all_done(self):
-        return set(self.done()) == {s["id"] for s in self.segments}
-
     def log(self, stage):
         path = self.out / ("recheck_activity.csv" if self.sealed() else "activity.csv")
         new = not path.exists()
@@ -82,65 +75,47 @@ class Labels:
             raise Refused("标注已经封存了。刷新页面，进入复核。" if self.sealed() else "还没封存，刷新页面再标。")
 
     def mark(self, b):
-        """Add, change or delete a mark. One just tapped has no labels yet, and reopens its segment."""
+        """Say something of a segment: a hit is missing at a time, or a listed one is not there or not clear. With
+        "delete", take it back."""
         self.check_stage(b)
-        data, seg = self.rows("segments_truth"), str(b["segment"])
-        mine = [r for r in data if r["segment"] == seg]
+        data, seg, hit = self.rows("segments_truth"), str(b["segment"]), str(b.get("hit") or "")
         if b.get("delete"):
-            left = [r for r in data if not (r["segment"] == seg and r["mark"] == str(b["mark"]))]
+            left = [r for r in data if not (r["segment"] == seg and r["row"] == str(b["row"]))]
             if len(left) == len(data):
-                raise Refused("这一下已经不在了，刷新页面看看。")
+                raise Refused("这一条已经不在了，刷新页面看看。")
             self.write("segments_truth", left)
             self.log("segments")
             return {}
-        if b.get("mark") and str(b["mark"]) not in {r["mark"] for r in mine}:
-            raise Refused("这一下已经不在了，刷新页面看看。")
-        if b.get("tap") and b.get("again"):             # saved the first time after all, only the answer was lost
-            if before := next((r for r in mine if r["video_t"] == f"{float(b['video_t']):.3f}" and not r["response"]), None):
-                return {"row": before}
-        mark = str(b.get("mark") or max([int(r["mark"]) for r in mine] + [0]) + 1)
-        row = {"segment": seg, "mark": mark, "video_t": f"{float(b['video_t']):.3f}", "type": b.get("type", ""),
-               "response": b.get("response", ""), "outcomes": " ".join(b.get("outcomes", [])),
-               "uncertain": "1" if b.get("uncertain") else "0", "note": b.get("note", ""), "updated": now()}
-        problem = mm.place_problem(row, self.segments) or (None if b.get("tap") else mm.label_problem(row, with_type=True))
-        if problem:
+        mine = [r for r in data if r["segment"] == seg]
+        at = f"{float(b['video_t']):.3f}"
+        # one answer for a listed hit, one for a moment (saved the first time after all when only its answer was lost)
+        before = next((r for r in mine if (r["hit"] == hit if hit else not r["hit"] and r["video_t"] == at)), None)
+        row = {"segment": seg, "row": before["row"] if before else str(max([int(r["row"]) for r in mine] + [0]) + 1),
+               "video_t": at, "hit": hit, "answer": b.get("answer", ""), "note": b.get("note", ""), "updated": now()}
+        if problem := mm.segment_problem(row, self.segments):
             raise Refused(problem)
-        data = [r for r in data if not (r["segment"] == seg and r["mark"] == mark)] + [row]
-        data.sort(key=lambda r: (int(r["segment"]), float(r["video_t"])))
-        self.write("segments_truth", data)
-        if b.get("tap"):
-            self.set_done(set(self.done()) - {int(seg)})
+        data = [r for r in data if r is not before] + [row]
+        self.write("segments_truth", sorted(data, key=lambda r: (int(r["segment"]), float(r["video_t"]))))
         self.log("segments")
         return {"row": row}
 
     def finish(self, b):
-        """Mark a segment done, or open it again."""
+        """Say that a segment was looked through, or open it again."""
         self.check_stage(b)
-        done, seg = set(self.done()), int(b["segment"])
-        if b["done"]:
-            mine = [r for r in self.rows("segments_truth") if r["segment"] == str(seg)]
-            left = sum(1 for r in mine if mm.label_problem(r, with_type=True))
-            if left:
-                raise Refused(f"这一段还有 {left} 下没标完。")
-            if not mine and not b.get("empty"):
-                raise Refused("这一段一下都没记。")
-            done.add(seg)
-        else:
-            done.discard(seg)
-        self.set_done(done)
+        if int(b["segment"]) not in {s["id"] for s in self.segments}:
+            raise Refused(f"没有段 {b['segment']}")
+        done = (set(self.done()) | {int(b["segment"])}) if b["done"] else (set(self.done()) - {int(b["segment"])})
+        mm.save(self.out / "segments_state.json", {"done": sorted(done)})
         self.log("segments")
-        return {"done": sorted(done), "samples": self.samples if self.all_done() else []}
+        return {"done": sorted(done)}
 
     def sample(self, b):
         self.check_stage(b)
-        if not self.all_done():
-            raise Refused("先把所有连续段标完。")
         if b["sample"] not in {s["id"] for s in self.samples}:
             raise Refused(f"没有样本 {b['sample']}")
-        row = {"sample": b["sample"], "response": b.get("response", ""), "outcomes": " ".join(b.get("outcomes", [])),
-               "note": b.get("note", ""), "updated": now()}
-        if problem := mm.label_problem(row):
-            raise Refused(problem)
+        if b.get("response") not in mm.LABEL_RESPONSES:
+            raise Refused("没选应对")
+        row = {"sample": b["sample"], "response": b["response"], "note": b.get("note", ""), "updated": now()}
         data = [r for r in self.rows("samples_truth") if r["sample"] != b["sample"]] + [row]
         self.write("samples_truth", sorted(data, key=lambda r: r["sample"]))
         self.log("samples")
@@ -162,9 +137,9 @@ class Labels:
     def page(self):
         """What the page is sent."""
         recheck = self.out / "recheck.json"
-        return {"segments": self.segments, "samples": self.samples if self.all_done() else [], "sampleCount": len(self.samples),
-                "marks": self.rows("segments_truth"), "done": self.done(), "sealed": self.sealed(),
-                "labels": {r["sample"]: r for r in self.rows("samples_truth")}, "mode": self.manifest["mode"],
+        return {"segments": self.segments, "samples": self.samples, "marks": self.rows("segments_truth"), "done": self.done(),
+                "sealed": self.sealed(), "labels": {r["sample"]: r for r in self.rows("samples_truth")},
+                "mode": self.manifest["mode"],
                 "recheck": json.loads(recheck.read_text(encoding="utf-8")) if self.sealed() and recheck.exists() else None}
 
 
@@ -172,51 +147,49 @@ def now():
     return datetime.now().isoformat(timespec="seconds")
 
 
-PAGE = r"""<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>M8 测量：盲标</title>
+PAGE = r"""<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>M8 测量</title>
 <style>
 body{margin:0;font:14px/1.5 system-ui,"Microsoft YaHei",sans-serif;background:#16181d;color:#e6e6e6}
-#wrap{display:flex;height:100vh}#left{flex:0 0 60%;padding:12px;box-sizing:border-box;display:flex;flex-direction:column;gap:8px}
+#wrap{display:flex;height:100vh}#left{flex:0 0 62%;padding:12px;box-sizing:border-box;display:flex;flex-direction:column;gap:8px}
 #right{flex:1;overflow-y:auto;padding:12px;box-sizing:border-box;border-left:1px solid #333}
-video{width:100%;background:#000;border-radius:4px}.bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#screen{position:relative;border:4px solid transparent;border-radius:6px}#screen.hit{border-color:#ffd24a}
+video{width:100%;display:block;background:#000}#cue{position:absolute;left:50%;top:14%;transform:translateX(-50%);display:none;background:#ffd24a;color:#111;font:bold 17px system-ui,"Microsoft YaHei";padding:3px 12px;border-radius:4px}
+#screen.hit #cue{display:block}
+.bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 button{background:#2b2f38;color:#e6e6e6;border:1px solid #444;border-radius:4px;padding:3px 9px;cursor:pointer;font:inherit}
 button:hover{background:#373c47}button.on{background:#c9a24a;color:#111;border-color:#c9a24a}button:disabled{opacity:.45;cursor:default}
-#now{font:15px monospace;padding:6px 10px;background:#0f1115;border-radius:4px}#warn{color:#ff8a7a;font-weight:bold}
-#flash{color:#f0c75e;font-weight:bold}
-#err,#unsaved{display:none;background:#5a1f1f;border:1px solid #ff8a7a;border-radius:4px;padding:8px 10px;font-size:15px;font-weight:bold;white-space:pre-wrap}
+button.big{font-size:15px;padding:6px 14px}
+#now{font:15px monospace;padding:6px 10px;background:#0f1115;border-radius:4px}#flash{color:#f0c75e;font-weight:bold}
+#err{display:none;background:#5a1f1f;border:1px solid #ff8a7a;border-radius:4px;padding:8px 10px;font-size:15px;font-weight:bold;white-space:pre-wrap}
 .tabs button{font-size:15px;padding:5px 14px}.card{border:1px solid #333;border-radius:6px;padding:10px;margin-bottom:10px;background:#1c1f26}
 .card.sel{border-color:#c9a24a}.card h3{margin:0 0 4px;font-size:15px}.muted{color:#999;font-size:12px}
 table{border-collapse:collapse;width:100%;font-size:13px;margin:6px 0}td,th{border-bottom:1px solid #2c2f37;padding:2px 4px;text-align:left}
-.opts{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}.opts label{background:#262a33;border:1px solid #3a3f4a;border-radius:4px;padding:1px 7px;cursor:pointer}
-.opts label:has(input:checked){background:#c9a24a;color:#111;border-color:#c9a24a}.opts kbd{font:11px monospace;opacity:.65;margin-right:3px}
-.opts input{margin-right:3px}input[type=text]{background:#0f1115;color:#e6e6e6;border:1px solid #444;border-radius:4px;padding:3px 6px;width:96%}
-.red{color:#ff8a7a}#form{border:1px dashed #555;padding:8px;border-radius:6px;margin:6px 0}
-.chips{display:flex;flex-wrap:wrap;gap:3px;margin:8px 0}.chips button{padding:1px 5px;font-size:12px}.chips .ok{background:#2d4a33;border-color:#3f6b49}
+tr.lit td{background:#3a3318}
+.opts{display:flex;flex-direction:column;gap:4px;margin:6px 0}.opts label{background:#262a33;border:1px solid #3a3f4a;border-radius:4px;padding:3px 9px;cursor:pointer}
+.opts label:has(input:checked){background:#c9a24a;color:#111;border-color:#c9a24a}.opts kbd{font:12px monospace;opacity:.65;margin:0 6px 0 2px}.opts small{opacity:.7;margin-left:6px}
+input[type=text]{background:#0f1115;color:#e6e6e6;border:1px solid #444;border-radius:4px;padding:3px 6px;width:96%}
+.red{color:#ff8a7a}.chips{display:flex;flex-wrap:wrap;gap:3px;margin:8px 0}.chips button{padding:1px 5px;font-size:12px}.chips .ok{background:#2d4a33;border-color:#3f6b49}
 .chips .cur{outline:2px solid #c9a24a}
 </style></head><body><div id="wrap"><div id="left">
-<div id="err"></div><div id="unsaved"></div>
-<video id="v" preload="auto" controls></video>
-<div id="now">录像 <span id="tv">0:00.00</span>　<span id="rel"></span>　<span id="warn"></span>　<span id="flash"></span></div>
+<div id="err"></div>
+<div id="screen"><video id="v" preload="auto" controls></video><div id="cue"></div></div>
+<div id="now">录像 <span id="tv">0:00.00</span>　<span id="rel"></span>　<span id="flash"></span></div>
 <div class="bar">速度 <button data-r="0.1">0.1×</button><button data-r="0.25">0.25×</button><button data-r="0.5">0.5×</button><button data-r="1" class="on">1×</button>
  　<button id="b1s">−1 秒</button><button id="bf">−1 帧</button><button id="pp">播放/暂停</button><button id="ff">+1 帧</button><button id="f1s">+1 秒</button></div>
-<div class="muted">空格 播放/暂停，← → 逐帧，Shift+← → 一秒，R 重播。选应对按 1–9、0、-，选结果按 Q W E T Y U I，回车 保存并到下一个。</div>
+<div class="muted">空格 播放/暂停，← → 逐帧，Shift+← → 一秒，R 重播。</div>
 </div><div id="right">
-<div class="bar tabs"><button data-tab="segs">① 连续段</button><button data-tab="samples">② 样本</button><button data-tab="finish">③ 封存</button><button data-tab="recheck">④ 复核</button></div>
+<div class="bar tabs"><button data-tab="segs">① 看录像段</button><button data-tab="samples">② 样本</button><button data-tab="finish">③ 封存</button><button data-tab="recheck">④ 复核</button></div>
 <div id="body"></div></div></div>
 <script>
-const D=__DATA__; let MARKS=D.marks, DONE=new Set(D.done), LAB=D.labels, SAM=D.samples; const SEG=D.segments;
-const RESP=[['deflect','弹开'],['guard','格挡'],['mikiri','识破'],['lightning','雷反'],['dodge','垫步'],['jump','跳'],['prosthetic','义手忍具'],['attack','进攻'],['guard_up','举刀'],['none','没观察到应对'],['unsure','看不清']];
+const D=__DATA__; let MARKS=D.marks, DONE=new Set(D.done), LAB=D.labels; const SEG=D.segments, SAM=D.samples;
+const RESP=[['deflect','弹开','刀碰上了，完美弹开'],['guard','格挡','刀碰上了，没弹准'],['mikiri','识破','踩住突刺'],['lightning','雷反','在空中接住雷'],['dodge','垫步','垫步、闪身'],['jump','跳','起跳，人在空中'],['prosthetic','义手忍具',''],['attack','进攻','你在出刀，或刀刚被他弹开'],['guard_up','举刀','按着防御，但刀没碰上'],['none','没观察到应对','走、跑、站着、刚被打中'],['unsure','看不清','']];
 const RK=['1','2','3','4','5','6','7','8','9','0','-'];
-const OUTS=[['damage','掉血'],['posture_break','被打崩'],['death','死亡'],['both_recoil','双方震开'],['contact','碰到没掉血'],['no_contact','没接触'],['unsure','看不清']];
-const OK=['q','w','e','t','y','u','i'], ALONE=['contact','no_contact','unsure'];
-const KINDS=['应对不同','程序漏报','程序多报','程序重复','只有结果不同','不确定有没有','应对看不清','结果看不清'];
-const TYPES=[['melee','刀'],['shot','飞行物'],['both','刀和飞行物分不开'],['unsure','看不清']];
+const KINDS=['应对不同','程序漏报','程序多报','痕迹对不上','有没有看不清','应对看不清'];
 const $=id=>document.getElementById(id), v=$('v');
-let rec=null, seg=null, cur=null, editing=null, tab='segs', tapping=null, tapStack=[], stopAt=null, busy=false, lastPlay=null;
-let queue=Promise.resolve(), waiting=0, UNSAVED=[];       // taps and undos on their way, and the taps that did not get there
+let rec=null, seg=null, cur=null, tab='segs', stopAt=null, then_=null, busy=false, lastPlay=null, watched=new Set(), lit=null;
+let queue=Promise.resolve(), waiting=0;         // the J marks on their way
 const fmt=t=>{const m=Math.floor(t/60);return m+':'+(t-m*60).toFixed(2).padStart(5,'0')};
-const zh=(L,c)=>(L.find(x=>x[0]==c)||[c,c])[1];
 const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
-const outsZh=s=>(s||'').split(' ').filter(x=>x).map(x=>zh(OUTS,x)).join('、');
 function fail(msg){$('err').textContent=msg||'';$('err').style.display=msg?'block':'none'}
 // Nothing on the page changes before the server has saved it: post() throws when it did not.
 async function post(url,body){let j;
@@ -226,11 +199,7 @@ async function post(url,body){let j;
  fail('');return j}
 function useRec(r){if(rec!==r){rec=r;v.src='/video/'+encodeURIComponent(r)}}
 function rate(r){v.playbackRate=r;v.defaultPlaybackRate=r;document.querySelectorAll('[data-r]').forEach(b=>b.classList.toggle('on',+b.dataset.r===r))}
-function play(r,from,to,speed){tapping=null;$('flash').textContent='';useRec(r);lastPlay=[r,from,to,speed];v.currentTime=Math.max(0,from);rate(speed);stopAt=to;v.play()}
-function radios(name,L,val,keys){return '<div class="opts">'+L.map(([c,z],i)=>`<label><input type="radio" name="${name}" value="${c}" ${val==c?'checked':''}>${keys?'<kbd>'+keys[i]+'</kbd>':''}${z}</label>`).join('')+'</div>'}
-function checks(name,L,vals,keys){return '<div class="opts">'+L.map(([c,z],i)=>`<label><input type="checkbox" name="${name}" value="${c}" ${vals.includes(c)?'checked':''}>${keys?'<kbd>'+keys[i].toUpperCase()+'</kbd>':''}${z}</label>`).join('')+'</div>'}
-const picked=sel=>[...document.querySelectorAll(sel)].filter(x=>x.checked).map(x=>x.value);
-const fields=l=>`<div>应对 ${radios('fresp',RESP,l.response,RK)}</div><div>结果（可多选；死了也要勾“掉血”）${checks('fout',OUTS,(l.outcomes||'').split(' '),OK)}</div>`;
+function play(r,from,to,speed,next){$('flash').textContent='';useRec(r);lastPlay=[r,from,to,speed];v.currentTime=Math.max(0,from);rate(speed);stopAt=to;then_=next||null;v.play()}
 const marksOf=id=>MARKS.filter(m=>m.segment==String(id)).sort((a,b)=>a.video_t-b.video_t);
 
 function render(){
@@ -238,132 +207,106 @@ function render(){
  $('body').innerHTML=(D.mode=='formal'?'':'<p class="muted">演练：走一遍流程，成绩不算数。</p>')+(D.sealed?'<p class="red">已经封存。现在改的是复核后的标注，封存的那份不会变。</p>':'')+{segs:segsHTML,samples:samplesHTML,finish:finishHTML,recheck:recheckHTML}[tab]()}
 
 function segsHTML(){
- return `<p class="muted"><b>两遍。</b>① 点“点按”，录像从段开头 0.25 倍慢放。Boss 主动出招的<b>每一下</b>（每一刀、突刺、射击、抓、雷；被弹开、格挡、识破、躲开、离你太远挥空的都算；连段每一刀分开算；刀和剑气同时出来的算一下）都按一下 <b>J</b>，按在刀挥到你所在位置、飞行物飞到或飞过你的那一刻。他弹开你的刀、走动、出招中途被打断都不算。差零点几秒没关系。J 只在点按播放时有用；按错了按<b>退格键</b>。② 再逐个点“标”，选类型、应对和结果。拿不准有没有这一下的，勾“不确定有没有”。这一页不显示程序的任何结果。</p>`+
- SEG.map(s=>{const ms=marksOf(s.id), todo=ms.filter(m=>!m.response).length;
-  return `<div class="card ${seg&&seg.id==s.id?'sel':''}"><h3>段 ${s.id}：${s.boss_zh}第 ${s.fight} 场，录像 ${fmt(s.video_start)}–${fmt(s.video_end)}</h3>
-  <div class="bar"><button data-tap="${s.id}">▶ 点按（从段开头 0.25×）</button><button data-whole="${s.id}">▶ 原速看一遍</button><button data-add="${s.id}">在当前时刻加一下</button>
-  <button data-done="${s.id}" class="${DONE.has(s.id)?'on':''}">${DONE.has(s.id)?'这一段标完了 ✓':'这一段标完了'}</button> <span class="muted">已记 ${ms.length} 下，待标 ${todo} 下</span></div>
-  ${editing&&editing.segment==s.id?formHTML():''}
-  <table><tr><th>录像</th><th>类型</th><th>应对</th><th>结果</th><th>不确定</th><th>备注</th><th></th></tr>
-  ${ms.map(m=>`<tr><td><a href="#" data-jump="${s.id}:${m.mark}" style="color:#9cf">${fmt(+m.video_t)}</a></td><td>${m.type?zh(TYPES,m.type):'<span class="red">待选</span>'}</td><td>${m.response?zh(RESP,m.response):'<span class="red">待标</span>'}</td><td>${outsZh(m.outcomes)}</td><td>${m.uncertain=='1'?'是':''}</td><td>${esc(m.note)}</td>
-  <td><button data-edit="${s.id}:${m.mark}">${m.response?'改':'标'}</button><button data-del="${s.id}:${m.mark}">删</button></td></tr>`).join('')}</table></div>`}).join('')}
-function formHTML(){const e=editing;return `<div id="form"><b>${e.mark?'标 '+fmt(+e.video_t)+' 这一下':'新的一下'}</b>　时刻 <span id="ft">${fmt(+e.video_t)}</span> <button id="fnow">改成当前时刻</button>
- <div>类型 ${radios('ftype',TYPES,e.type)}</div>${fields(e)}
- <label><input type="checkbox" id="func" ${e.uncertain=='1'?'checked':''}> 不确定有没有这一下</label> <input type="text" id="fnote" placeholder="备注" value="${esc(e.note)}">
- <div class="bar"><button id="replay">▶ 重播（前 1.5 秒，0.25×）</button><button id="fnext">保存并标下一下（回车）</button><button id="fsave">保存</button><button id="fcancel">取消</button></div></div>`}
+ return `<p>程序找到的每一下，播到时画面会<b style="color:#ffd24a">闪金框</b>并写上第几下。你只找两种错：</p><ul style="margin:4px 0"><li><b>漏了</b>：Boss 明明打了一下，却没有闪。按 <b>J</b> 记下那一刻。</li><li><b>多了</b>：闪了，但 Boss 没有打这一下。在表里点“没有”。</li></ul><p>都对就什么也不用标，看完点“看完了”。挥空的、离你很远的也算打了一下；他弹开你的刀、走动、出招中途被打断不算。射击在射出的那一刻闪。</p>`+
+ SEG.map(s=>{const ms=marksOf(s.id), gone=ms.filter(m=>m.answer=='missing');
+  return `<div class="card ${seg&&seg.id==s.id?'sel':''}"><h3>段 ${s.id}：${s.boss_zh}第 ${s.fight} 场，录像 ${fmt(s.video_start)}–${fmt(s.video_end)}，程序找到 ${s.hits.length} 下</h3>
+  <div class="bar"><button class="big" data-seg="${s.id}:0.5">▶ 0.5× 播放</button><button data-seg="${s.id}:0.25">▶ 0.25×</button><button data-seg="${s.id}:1">▶ 原速</button><button data-miss="${s.id}">漏了一下（J）</button>
+  <button data-done="${s.id}" class="big ${DONE.has(s.id)?'on':''}">${DONE.has(s.id)?'看完了 ✓':'看完了'}</button></div>
+  ${gone.length?'<p>你记下的漏掉：'+gone.map(m=>`<button data-jump="${s.id}:${m.video_t}">${fmt(+m.video_t)}</button> <button data-del="${s.id}:${m.row}">删</button>`).join('　')+'</p>':''}
+  <table><tr><th></th><th>录像</th><th>哪一下</th><th></th></tr>
+  ${s.hits.map(h=>{const a=(ms.find(m=>m.hit==String(h.n))||{}).answer;return `<tr data-hit="${s.id}:${h.n}"><td>${h.n}</td><td><button data-jump="${s.id}:${h.video_t0}">${fmt(h.video_t0)}</button></td><td>${h.move}　<span class="muted">${h.hit}</span></td><td style="white-space:nowrap"><button data-say="${s.id}:${h.n}:extra" class="${a=='extra'?'on':''}">没有</button> <button data-say="${s.id}:${h.n}:unsure" class="${a=='unsure'?'on':''}">看不清</button></td></tr>`}).join('')}</table></div>`}).join('')}
 
 function samplesHTML(){
- if(!SAM.length)return '<p class="muted">先把所有连续段标完（每段点“这一段标完了”），再做样本。</p>';
+ if(!SAM.length)return '<p class="muted">没有样本。</p>';
  if(!cur)cur=(SAM.find(s=>!LAB[s.id])||SAM[0]).id;
  const s=SAM.find(x=>x.id==cur), l=LAB[cur]||{}, n=SAM.filter(x=>LAB[x.id]).length;
- return `<p class="muted">每个样本是程序找到的一下：时间、招式、动画里第几下告诉你是哪一下，不告诉你程序的判断。标你看到的应对和结果；看录像判断不了的选“看不清”，不要空着。已标 ${n}/${SAM.length}。</p>
- <div class="card sel"><h3>${s.id}　${s.boss_zh}第 ${s.fight} 场　录像 ${fmt(s.video_t0)}</h3><div>${s.move}　${s.hit}</div>
- <div class="bar"><button id="full">▶ 从前 2 秒播放</button><button id="slow">▶ 0.25× 慢放（前 1 秒）</button></div>${fields(l)}
- <input type="text" id="fnote" placeholder="备注" value="${esc(l.note)}"><div class="bar" style="margin-top:6px"><button id="snext">保存并到下一个（回车）</button><button id="ssave">保存</button><span class="muted">${l.updated?'已存 '+l.updated.slice(11):'没标'}</span></div></div>
+ return `<p>金框闪的那一下到来时，<b>你在做什么</b>？做了好几个动作就选最后开始的那个；被打中了也照样选你当时的动作。动作早就做完了（垫步过了约半秒，进攻、举刀、忍具过了约一秒，或者已经落地）算“没观察到应对”。已标 ${n}/${SAM.length}。</p>
+ <div class="card sel"><h3>${s.id}　${s.boss_zh}第 ${s.fight} 场　录像 ${fmt(s.video_t0)}</h3><div>${s.move}　<span class="muted">${s.hit}</span></div>
+ <div class="bar"><button id="full">▶ 原速，再慢放</button><button id="slow">▶ 0.25× 慢放</button></div>
+ <div class="opts">${RESP.map(([c,z,d],i)=>`<label><input type="radio" name="fresp" value="${c}" ${l.response==c?'checked':''}><kbd>${RK[i]}</kbd>${z}${d?'<small>'+d+'</small>':''}</label>`).join('')}</div>
+ <input type="text" id="fnote" placeholder="备注（可以不写）" value="${esc(l.note)}"><div class="bar" style="margin-top:6px"><button id="snext" class="big">保存，下一个（回车）</button><span class="muted">${l.updated?'已存 '+l.updated.slice(11):'没标'}</span></div></div>
  <div class="chips">${SAM.map(x=>`<button data-sample="${x.id}" class="${LAB[x.id]?'ok':''} ${x.id==cur?'cur':''}">${x.id.slice(1)}</button>`).join('')}</div>`}
 
-function finishHTML(){const todo=SEG.filter(s=>!DONE.has(s.id)).length, left=D.sampleCount-Object.keys(LAB).length;
- return `<div class="card"><h3>封存</h3><p>全部标完以后点封存：两张表原样存成一份，之后不会再变。封存前不计分，也不显示程序的任何结果。“看不清”算标了，空着不算。</p>
- <p>连续段还剩 <b>${todo}</b> 段，样本还剩 <b>${left}</b> 个。</p><button id="seal" ${D.sealed||todo||left?'disabled':''}>${D.sealed?'已封存 ✓':'封存'}</button></div>`}
+function finishHTML(){const todo=SEG.filter(s=>!DONE.has(s.id)), left=SAM.filter(x=>!LAB[x.id]).length;
+ return `<div class="card"><h3>封存</h3><p>全部标完以后点封存：两张表原样存成一份，之后不会再变。封存前不计分，也不显示程序的答案。“看不清”算标了，空着不算。</p>
+ <p>① 还有 <b>${todo.length}</b> 段没看完${todo.length?'（段 '+todo.map(s=>s.id).join('、')+'：看完要点“看完了”）':''}。<br>② 还有 <b>${left}</b> 个样本没标。</p><button id="seal" class="big" ${D.sealed||todo.length||left?'disabled':''}>${D.sealed?'已封存 ✓':'封存'}</button></div>`}
 
 function recheckHTML(){
  if(!D.recheck)return '<p class="muted">封存并计分以后，这里列出你和程序不一致的地方。</p>';
  const L=D.recheck;
- return `<p class="muted">共 ${L.length} 处：先是不一致的，后面是你当时看不清或不确定的。看录像；如果是你当时标错了，点“改”改你的标注，备注写上原因；如果是程序错了，不用动；还是看不清的也不用动。改完告诉 Claude 重新计分，达标与否仍以盲标为准。</p>`+
- L.map((d,i)=>[d,i]).sort((a,b)=>KINDS.indexOf(a[0].kind)-KINDS.indexOf(b[0].kind)||a[1]-b[1]).map(([d,i])=>`<div class="card"><h3>${d.kind}　${d.group} ${d.sample||'段 '+d.segment}　录像 ${fmt(d.video_t)}</h3>
- <div>${d.boss_zh}第 ${d.fight} 场　${d.hit}</div><div>你标的：<b>${d.yours}</b>　程序：<b>${d.program}</b>　结算痕迹：${d.settlement}</div>
- <div class="bar"><button data-re="${i}:1">▶ 播放</button><button data-re="${i}:0.25">▶ 0.25×</button><button data-fix="${i}">改</button></div></div>`).join('')}
+ return `<p class="muted">共 ${L.length} 处。看录像；如果是你当时标错了，点“改”改你的标注，备注写上原因；如果是程序错了，不用动；还是看不清的也不用动。改完告诉 Claude 重新计分，达标与否仍以盲标为准。</p>`+
+ L.map((d,i)=>[d,i]).sort((a,b)=>KINDS.indexOf(a[0].kind)-KINDS.indexOf(b[0].kind)||a[1]-b[1]).map(([d,i])=>`<div class="card"><h3>${d.kind}　${d.sample||(d.segment?'段 '+d.segment:'整场')}　录像 ${fmt(d.video_t)}</h3>
+ <div>${d.boss_zh}第 ${d.fight} 场　${d.hit}</div><div>你标的：<b>${d.yours}</b>　程序：<b>${d.program}</b></div>
+ <div class="bar"><button data-re="${i}:1">▶ 播放</button><button data-re="${i}:0.25">▶ 0.25×</button>${d.sample||d.segment?`<button data-fix="${i}">改</button>`:''}</div></div>`).join('')}
 
-function selSeg(id){seg=SEG.find(s=>s.id==id);useRec(seg.recording)}
-function enqueue(f){waiting++;const p=queue.then(f);queue=p.catch(()=>{}).then(()=>{waiting--});return queue}
+function enqueue(f){waiting++;queue=queue.then(f).catch(()=>{}).then(()=>{waiting--});return queue}
 async function settled(){while(waiting)await queue}
-function showUnsaved(){const n=UNSAVED.length;$('unsaved').style.display=n?'block':'none';
- $('unsaved').innerHTML=n?'这几下点按没有保存：'+UNSAVED.map(x=>'段 '+x.segment+' 的 '+fmt(x.t)).join('、')+' <button id="again">再存一次</button> <button id="drop">不要了</button>':''}
-// The segment and the time are the key press's; what it does waits for everything pressed before it.
-function tap(){const x={segment:seg.id,t:v.currentTime,row:null};tapStack.push(x);$('flash').textContent='● '+fmt(x.t)+'（保存中）';sendTap(x)}
-function sendTap(x,again){return enqueue(async()=>{if(x.undone)return;
- try{x.row=(await post('/api/mark',{segment:x.segment,video_t:x.t,tap:true,again:!!again})).row;MARKS=MARKS.filter(m=>!(m.segment==x.row.segment&&m.mark==x.row.mark));MARKS.push(x.row);DONE.delete(x.segment);render();$('flash').textContent='● 记下 '+fmt(x.t)}
- catch(e){fail('');UNSAVED.push(x);$('flash').textContent='';showUnsaved()}})}
-function untap(){const x=tapStack.pop();if(!x)return;x.undone=true;
- return enqueue(async()=>{UNSAVED=UNSAVED.filter(y=>y!==x);showUnsaved();
- if(x.row){try{await post('/api/mark',{segment:x.segment,mark:x.row.mark,delete:true})}catch(e){fail('没有撤销 '+fmt(x.t)+' 这一下：'+e.message);x.undone=false;tapStack.push(x);return}
-  MARKS=MARKS.filter(m=>!(m.segment==x.row.segment&&m.mark==x.row.mark));render()}
- $('flash').textContent='撤销了 '+fmt(x.t)})}
-function noneUnsaved(id){const n=UNSAVED.filter(x=>id==null||x.segment==id).length;if(n)fail('还有 '+n+' 下点按没有保存，先处理上面那几下。');return !n}
-window.addEventListener('beforeunload',ev=>{if(waiting||UNSAVED.length)ev.preventDefault()});
-function replayMark(){if(editing)play(seg.recording,editing.video_t-1.5,+editing.video_t+0.6,0.25)}
-function openMark(s,m){selSeg(+s);editing=Object.assign({},MARKS.find(x=>x.segment==String(s)&&x.mark==String(m)));render();$('form').scrollIntoView({block:'nearest'});replayMark()}
-async function saveMark(){const e=editing;
- const j=await post('/api/mark',{segment:e.segment,mark:e.mark,video_t:+e.video_t,type:picked('[name=ftype]')[0]||'',response:picked('[name=fresp]')[0]||'',outcomes:picked('[name=fout]'),uncertain:$('func').checked,note:$('fnote').value});
- MARKS=MARKS.filter(x=>!(x.segment==j.row.segment&&x.mark==j.row.mark));MARKS.push(j.row);editing=null;render()}
-async function nextMark(){const id=editing.segment;await saveMark();const n=marksOf(id).find(x=>!x.response);if(n)openMark(id,n.mark)}
-function addMark(id){selSeg(id);const t=v.currentTime;
- if(t<seg.video_start||t>seg.video_end){fail('现在的时刻不在段 '+id+' 里，先播到这一段里再加。');return}
- fail('');tapping=null;v.pause();editing={segment:id,mark:null,video_t:t,type:'',response:'',outcomes:'',uncertain:'0',note:''};render();$('form').scrollIntoView({block:'nearest'})}
-function openSample(id,go){cur=id;render();const s=SAM.find(x=>x.id==id);if(go)play(s.recording,s.video_t0-2,s.video_t1+1,1);else useRec(s.recording)}
-async function saveSample(){const j=await post('/api/sample',{sample:cur,response:picked('[name=fresp]')[0]||'',outcomes:picked('[name=fout]'),note:$('fnote').value});LAB[cur]=j.row;render()}
-async function nextSample(){await saveSample();const i=SAM.findIndex(x=>x.id==cur), n=[...SAM.slice(i+1),...SAM.slice(0,i)].find(x=>!LAB[x.id]);
- if(n)openSample(n.id,true);else{tab='finish';render()}}
+// The segment and the moment are the key press's; it waits for what was pressed before it.
+function miss(){const s=seg,t=v.currentTime;
+ if(!s||tab!='segs')return;
+ if(t<s.video_start||t>s.video_end){$('flash').textContent='没记：现在的时刻不在段 '+s.id+' 里';return}
+ $('flash').textContent='● 漏了一下 '+fmt(t)+'（保存中）';
+ enqueue(async()=>{let j;try{j=await post('/api/mark',{segment:s.id,video_t:t,answer:'missing'})}catch(e){fail('没有保存“漏了一下 '+fmt(t)+'”：'+e.message+'。播到那里再按一次 J。');$('flash').textContent='';return}
+  put(j.row);render();$('flash').textContent='● 记下：漏了一下 '+fmt(t)})}
+function put(row){MARKS=MARKS.filter(m=>!(m.segment==row.segment&&m.row==row.row));MARKS.push(row)}
+window.addEventListener('beforeunload',ev=>{if(waiting)ev.preventDefault()});
+function openSample(id){cur=id;render();showSample()}
+function showSample(){const s=SAM.find(x=>x.id==cur);play(s.recording,s.video_t0-2,s.video_t1+0.8,1,()=>play(s.recording,s.video_t0-0.8,s.video_t1+0.5,0.25))}
+async function nextSample(){const id=cur;const j=await post('/api/sample',{sample:id,response:(document.querySelector('[name=fresp]:checked')||{}).value||'',note:$('fnote').value});LAB[id]=j.row;
+ if(D.sealed)return render();
+ const i=SAM.findIndex(x=>x.id==id), n=[...SAM.slice(i+1),...SAM.slice(0,i)].find(x=>!LAB[x.id]);
+ if(n)openSample(n.id);else{v.pause();tab=SEG.every(s=>DONE.has(s.id))?'finish':'segs';render()}}
 
 async function act(b){const d=b.dataset;
  if(d.r)return rate(+d.r);
- if(d.tab){tab=d.tab;editing=null;tapping=null;v.pause();$('flash').textContent='';fail('');if(tab=='segs'||tab=='samples')post('/api/start',{stage:tab=='segs'?'segments':'samples'}).catch(()=>{});
-  render();return tab=='samples'&&SAM.length?openSample(cur,true):undefined}
- if(d.tap){selSeg(+d.tap);editing=null;play(seg.recording,seg.video_start,seg.video_end,0.25);tapping=seg.id;tapStack=[];return render()}
- if(d.whole){selSeg(+d.whole);play(seg.recording,seg.video_start,seg.video_end,1);return render()}
- if(d.add)return addMark(+d.add);
- if(d.done){const id=+d.done,on=!DONE.has(id);let empty=false;
-  if(on&&!marksOf(id).length){if(!confirm('这一段一下都没记，确定 Boss 一下都没出？'))return;empty=true}
-  if(on&&!noneUnsaved(id))return;
-  const j=await post('/api/done',{segment:id,done:on,empty});DONE=new Set(j.done);SAM=j.samples;editing=null;return render()}
- if(d.jump){const [s,m]=d.jump.split(':');selSeg(+s);const x=MARKS.find(x=>x.segment==s&&x.mark==m);return play(seg.recording,x.video_t-1.5,+x.video_t+0.6,0.25)}
- if(d.edit){const [s,m]=d.edit.split(':');return openMark(s,m)}
- if(d.del){const [s,m]=d.del.split(':');if(!confirm('删掉这一下？'))return;await post('/api/mark',{segment:+s,mark:m,delete:true});MARKS=MARKS.filter(x=>!(x.segment==s&&x.mark==m));if(editing&&editing.segment==s&&editing.mark==m)editing=null;return render()}
- if(d.sample)return openSample(d.sample,true);
+ if(d.tab){tab=d.tab;v.pause();then_=null;$('flash').textContent='';fail('');if(tab=='segs'||tab=='samples')post('/api/start',{stage:tab=='segs'?'segments':'samples'}).catch(()=>{});
+  render();if(tab=='samples'&&SAM.length)showSample();return}
+ if(d.seg){const [id,r]=d.seg.split(':');seg=SEG.find(s=>s.id==id);render();return play(seg.recording,seg.video_start,seg.video_end,+r,()=>{watched.add(seg.id);$('flash').textContent='这一段放完了。没有漏掉或多出来的，就点“看完了”'})}
+ if(d.miss){if(!seg||seg.id!=+d.miss)return fail('先播放段 '+d.miss+'，停在漏掉的那一下再点。');v.pause();return miss()}
+ if(d.say){const [id,n,a]=d.say.split(':'),s=SEG.find(s=>s.id==id),h=s.hits.find(h=>h.n==n),was=MARKS.find(m=>m.segment==id&&m.hit==n);
+  if(was&&was.answer==a){await post('/api/mark',{segment:+id,row:was.row,delete:true});MARKS=MARKS.filter(m=>m!==was)}
+  else put((await post('/api/mark',{segment:+id,hit:+n,video_t:h.video_t0,answer:a})).row);return render()}
+ if(d.del){const [id,r]=d.del.split(':');await post('/api/mark',{segment:+id,row:r,delete:true});MARKS=MARKS.filter(m=>!(m.segment==id&&m.row==r));return render()}
+ if(d.done){const id=+d.done,on=!DONE.has(id);if(on&&!watched.has(id)&&!D.sealed&&!confirm('这一段还没有从头到尾放过一遍，确定看完了？'))return;
+  DONE=new Set((await post('/api/done',{segment:id,done:on})).done);return render()}
+ if(d.jump){const [id,t]=d.jump.split(':');seg=SEG.find(s=>s.id==id);return play(seg.recording,+t-1,+t+0.6,0.25)}
+ if(d.sample)return openSample(d.sample);
  if(d.re){const [i,r]=d.re.split(':'),x=D.recheck[+i];return play(x.recording,x.video_t-2,x.video_t+1,+r)}
- if(d.fix){const x=D.recheck[+d.fix];if(x.sample){tab='samples';return openSample(x.sample,false)}
-  tab='segs';if(x.mark)return openMark(x.segment,x.mark);selSeg(x.segment);render();return play(x.recording,x.video_t-1.5,x.video_t+0.6,0.25)}
- if(b.id=='again'){const L=UNSAVED;UNSAVED=[];showUnsaved();L.forEach(x=>sendTap(x,true));return settled()}
- if(b.id=='drop'){if(!confirm('这几下不记了？'))return;UNSAVED.forEach(x=>{x.undone=true});tapStack=tapStack.filter(x=>!x.undone);UNSAVED=[];return showUnsaved()}
- if(b.id=='replay')return replayMark();if(b.id=='fnext')return nextMark();if(b.id=='fsave')return saveMark();
- if(b.id=='fcancel'){editing=null;return render()}
- if(b.id=='fnow'){const t=v.currentTime;if(t<seg.video_start||t>seg.video_end)return fail('这个时刻不在这一段里。');editing.video_t=t;$('ft').textContent=fmt(t);return}
- if(b.id=='full'||b.id=='slow'){const s=SAM.find(x=>x.id==cur);return b.id=='full'?play(s.recording,s.video_t0-2,s.video_t1+1,1):play(s.recording,s.video_t0-1,s.video_t1+0.6,0.25)}
- if(b.id=='snext')return nextSample();if(b.id=='ssave')return saveSample();
- if(b.id=='seal'){if(!noneUnsaved())return;if(!confirm('封存以后，盲标的这份就不能再改了。确定？'))return;await post('/api/seal',{});return location.reload()}
+ if(d.fix){const x=D.recheck[+d.fix];if(x.sample){tab='samples';return openSample(x.sample)}
+  tab='segs';seg=SEG.find(s=>s.id==x.segment);render();return play(x.recording,x.video_t-1,x.video_t+0.6,0.25)}
+ if(b.id=='full')return showSample();
+ if(b.id=='slow'){const s=SAM.find(x=>x.id==cur);return play(s.recording,s.video_t0-0.8,s.video_t1+0.5,0.25)}
+ if(b.id=='snext')return nextSample();
+ if(b.id=='seal'){if(!confirm('封存以后，盲标的这份就不能再改了。确定？'))return;await post('/api/seal',{});return location.reload()}
  if(b.id=='pp')return v.paused?v.play():v.pause();
  if(b.id=='bf'||b.id=='ff'){v.pause();v.currentTime+=b.id=='ff'?1/60:-1/60}
  if(b.id=='b1s')v.currentTime-=1;if(b.id=='f1s')v.currentTime+=1}
-// One change at a time, after every tap and undo made before it; a second click or key while one is being saved is dropped.
-// J and its undo are never dropped: they queue (enqueue()).
+// One change at a time, after every J before it; a second click or key while one is being saved is dropped. J never is.
 async function once(f){if(busy)return;busy=true;try{await settled();await f()}catch(e){}finally{busy=false}}
 document.addEventListener('click',ev=>{const b=ev.target.closest('button,a');if(!b||b.disabled)return;if(b.tagName=='A')ev.preventDefault();b.blur();once(()=>act(b))});
-document.addEventListener('change',ev=>{if(ev.target.name!='fout'||!ev.target.checked)return;       // an outcome that excludes the others
- const alone=ALONE.includes(ev.target.value);document.querySelectorAll('[name=fout]').forEach(x=>{if(x!==ev.target&&(alone||ALONE.includes(x.value)))x.checked=false})});
 document.addEventListener('keydown',ev=>{const text=ev.target.tagName==='INPUT'&&ev.target.type==='text', k=ev.key.toLowerCase();
  if(ev.ctrlKey||ev.altKey||ev.metaKey||ev.isComposing||ev.keyCode===229)return;     // Enter can end a word of the input method
- const form=(tab=='segs'&&editing)||(tab=='samples'&&cur&&SAM.length);
- if(k==='enter'&&form){ev.preventDefault();if(!ev.repeat)once(()=>tab=='segs'?nextMark():nextSample());return}
+ const card=tab=='samples'&&cur;
+ if(k==='enter'&&card){ev.preventDefault();if(!ev.repeat)once(nextSample);return}
  if(text)return;
- if(k===' '){ev.preventDefault();v.paused?v.play():v.pause()}
- else if(k==='arrowleft'||k==='arrowright'){ev.preventDefault();v.pause();v.currentTime+=(k==='arrowright'?1:-1)*(ev.shiftKey?1:1/60)}
- else if(k==='j'){ev.preventDefault();if(ev.repeat)return;
-  if(tab!='segs'||!tapping||v.paused||v.currentTime<seg.video_start||v.currentTime>seg.video_end){$('flash').textContent='没记：J 只在“点按”播放到段里时有用';return}
-  tap()}
- else if(k==='backspace'&&tapping){ev.preventDefault();if(!ev.repeat)untap()}
- else if(ev.repeat){}                                   // a held key would tick and untick
+ if(k==='arrowleft'||k==='arrowright'){ev.preventDefault();v.pause();then_=null;v.currentTime+=(k==='arrowright'?1:-1)*(ev.shiftKey?1:1/60)}
+ else if(ev.repeat){if(k===' ')ev.preventDefault()}
+ else if(k===' '){ev.preventDefault();v.paused?v.play():v.pause()}
+ else if(k==='j'&&tab=='segs'){ev.preventDefault();miss()}
  else if(k==='r'&&lastPlay){play(...lastPlay)}
- else if(form&&RK.includes(k)){const x=document.querySelectorAll('[name=fresp]')[RK.indexOf(k)];x.checked=true}
- else if(form&&OK.includes(k)){const x=document.querySelectorAll('[name=fout]')[OK.indexOf(k)];x.checked=!x.checked;x.dispatchEvent(new Event('change',{bubbles:true}))}});
-(function tick(){const t=v.currentTime;$('tv').textContent=fmt(t);
- if(stopAt!==null&&t>=stopAt&&!v.paused){v.pause();stopAt=null;if(tapping){tapping=null;$('flash').textContent='这一段放完了，逐个点“标”'}}
- if(tab=='segs'&&seg){$('rel').textContent='段 '+seg.id+' 内 '+(t-seg.video_start).toFixed(2)+' 秒';$('warn').textContent=(t<seg.video_start||t>seg.video_end)?'不在这一段里':''}
- else if(tab=='samples'&&cur&&SAM.length){const s=SAM.find(x=>x.id==cur), x=t-s.video_t0;$('rel').textContent='相对这一下的判定开始 '+(x>=0?'+':'')+x.toFixed(2)+' 秒';$('warn').textContent=x>=0&&t<=s.video_t1?'◀ 就是这一下':''}
- else{$('rel').textContent='';$('warn').textContent=''}
+ else if(card&&RK.includes(k)){document.querySelectorAll('[name=fresp]')[RK.indexOf(k)].checked=true}});
+function cue(t){                                // the hit that is on now: lit from its window's opening a little past its end
+ const L=tab=='segs'&&seg?seg.hits.map(h=>[h,'第 '+h.n+' 下']):tab=='samples'&&cur?[[SAM.find(x=>x.id==cur),'就是这一下']]:[];
+ const on=L.filter(([h])=>t>=h.video_t0&&t<=h.video_t1+0.12).pop();
+ const key=on?on[1]:null;if(key===lit)return;lit=key;$('screen').classList.toggle('hit',!!on);if(on)$('cue').textContent=on[1];
+ document.querySelectorAll('tr[data-hit]').forEach(r=>r.classList.toggle('lit',!!on&&tab=='segs'&&r.dataset.hit==seg.id+':'+on[0].n))}
+(function tick(){const t=v.currentTime;$('tv').textContent=fmt(t);cue(t);
+ if(stopAt!==null&&t>=stopAt&&!v.paused){v.pause();stopAt=null;const f=then_;then_=null;if(f)f()}
+ $('rel').textContent=tab=='segs'&&seg?'段 '+seg.id+' 内 '+(t-seg.video_start).toFixed(2)+' 秒':'';
  requestAnimationFrame(tick)})();
-tab=D.recheck?'recheck':D.sealed?'finish':SAM.length?'samples':'segs';
-if(SEG.length&&tab=='segs'){selSeg((SEG.find(s=>!DONE.has(s.id))||SEG[0]).id);v.currentTime=seg.video_start}
-render();if(tab=='samples')openSample(cur,false);
+tab=D.recheck?'recheck':D.sealed?'finish':SEG.every(s=>DONE.has(s.id))?'samples':'segs';
+if(SEG.length&&tab=='segs'){seg=SEG.find(s=>!DONE.has(s.id))||SEG[0];useRec(seg.recording);v.currentTime=seg.video_start}
+render();if(tab=='samples'&&SAM.length){const s=SAM.find(x=>x.id==cur);useRec(s.recording);v.currentTime=s.video_t0}
 if(!D.sealed)post('/api/start',{stage:tab=='samples'?'samples':'segments'}).catch(()=>{});
 </script></body></html>"""
 
@@ -447,5 +390,5 @@ if __name__ == "__main__":
         raise SystemExit(__doc__)
     Handler.labels = Labels(sys.argv[1])
     port = int(sys.argv[2]) if len(sys.argv) > 2 else 8792
-    print(f"M8 测量盲标: http://127.0.0.1:{port}  (标注存到 {sys.argv[1]})", flush=True)
+    print(f"M8 测量: http://127.0.0.1:{port}  (标注存到 {sys.argv[1]})", flush=True)
     ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
