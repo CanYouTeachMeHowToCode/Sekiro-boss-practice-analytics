@@ -51,7 +51,7 @@ CLASSES = {  # class -> (Chinese label, what it means for M8)
     "mikiri": ("识破", "识破反击"),
     "jump": ("跳", "起跳、落地"),
     "jump_kick": ("跳踢/踩头", "空中踢、蹬对方起跳"),
-    "step": ("垫步", "垫步闪身"),
+    "step": ("垫步", "垫步闪身;倒地或受击时按垫步键(或跳跃键)起身的垫步也算(你定,2026-12-16)"),
     "own_attack": ("你的攻击", "刀、垫步攻击、冲刺攻击、空中攻击,以及少数其他攻击"),
     "prosthetic": ("义手忍具", "义手忍具,按动画编号段分出是哪一种;算一种应对(你定,2026-12-12)"),
     "own_attack_deflected": ("你的刀被弹开", "你的攻击被对方弹开或挡住"),
@@ -64,7 +64,7 @@ CLASSES = {  # class -> (Chinese label, what it means for M8)
     "revival": ("复活", "回生"),
     "lightning": ("雷", "接雷、雷反、被雷击"),
     "item": ("道具", "喝葫芦"),
-    "recovery": ("起身", "受击、倒地后起身的垫步"),
+    "recovery": ("起身", "倒地后自己爬起来;按键起身的垫步算垫步(你定,2026-12-16)"),
     "movement": ("移动", "走、跑、冲刺、转身、落地"),
     "non_combat": ("非战斗", "叠加层、待机、过图、鬼佛等"),
     "unknown": ("不清楚", "需要再查"),
@@ -80,7 +80,9 @@ RULES = [  # (substring of the state name, class), first match wins
     ("ToDeflectGuard", "guard_input"), ("DeflectGuardTo", "guard_input"), ("DeflectGuardMove", "guard_input"),
     ("Electro", "lightning"), ("Electric", "lightning"),
     ("Death", "death"), ("Revival", "revival"),
-    ("StepFromDamage", "recovery"), ("StepFromDown", "recovery"), ("WakeUp", "recovery"),
+    # the step or jump button pressed while he lies or reels: c0000_transition.hks (_execDamageStep) answers it with
+    # StandStepFromDown / StandStepFromDamage, a step out of it (owner, 2026-12-16: a step)
+    ("StepFromDamage", "step"), ("StepFromDown", "step"), ("WakeUp", "recovery"),
     ("Damage", "hit"),
     ("AirKick", "jump_kick"), ("SpecialAttackJump", "own_attack"),
     ("Attack", "own_attack"), ("ItemGourd", "item"),
@@ -136,6 +138,14 @@ OWNER = {
 # 794 (ID // 100,000). Only 704 is in the logs so far: the shuriken (the owner saw it in the 12-09 test video at 0:04.8
 # and 1:36.7, 2026-12-12). The others are named once the owner has seen them used.
 TOOLS = {704: "手里剑(你确认,2026-12-12)"}
+
+# Animations no local log has shown, added to the table by the owner (2026-12-16): the guard animations of the
+# StandDeflectEasy family. The formal M8 test of 2026-12-16 met 50120700 (castle fight 1, 3023 hit 1): Wolf guarded the
+# arrow just after letting go of the guard; it cost 30% of the HP an unguarded 3023 costs, posture twice its deflect's,
+# and did not knock him down. Classed by the rules like the rest; their evidence columns stay empty until a log has them.
+UNSEEN = (50120100, 50120103, 50120200, 50120203, 50120204, 50120700)
+UNSEEN_WHY = ("日志里还没出现过;你定(2026-12-16)补进表:正式测量天守阁第 1 场 1:25.4,狼挡住 3023 的箭时播了 50120700"
+              "(掉血是没挡时的三成,掉架势是弹开的两倍,没被打飞),同组另外 5 个一起补")
 
 
 def tool_of(anim):
@@ -293,6 +303,17 @@ def main():
             "before": " ".join(f"{x}×{c}" for x, c in prev_of[a].most_common(3)),
             "after": " ".join(f"{x}×{c}" for x, c in next_of[a].most_common(3)),
             "boss_attacks": " ".join(f"{x}×{c}" for x, c in boss_of[a].most_common(3)),
+        })
+    for a in UNSEEN:                    # added by the owner before a log showed them: no evidence of their own
+        if a in stats:
+            continue
+        cls, basis = by_name(names.get(a, ""), a)
+        rows.append({
+            "anim": a, "state": names.get(a, ""), "proposed": cls, "proposed_zh": CLASSES[cls][0], "decided": "你定",
+            "basis": f"{basis};{UNSEEN_WHY}", "starts": 0,
+            **dict.fromkeys(("in_attack", "peril", "wolf_hp_drop", "wolf_post_drop", "boss_post_drop", "boss_deathblow",
+                             "boss_reaction"), "—"),
+            "wolf_post_median": "", "before": "", "after": "", "boss_attacks": "",
         })
     order = list(CLASSES)
     rows.sort(key=lambda r: (order.index(r["proposed"]), -r["starts"]))

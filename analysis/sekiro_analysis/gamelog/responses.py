@@ -33,8 +33,10 @@ What Wolf did (response):
   deflect, guard, mikiri, lightning   the game's verdict that fell to the hit
   dodge, jump, prosthetic, attack,    otherwise what he was doing as it came: of his starts until the contact (or the
                                       window's end, or the volley's usual flight after a shot, BULLET_REACH when no shot
-                                      of it met him), the latest step from STEP_LEAD before the window, jump or jump kick
-                                      from JUMP_LEAD before it with no landing before the window opened, prosthetic
+                                      of it met him), the latest step from STEP_LEAD before the window (getting up with
+                                      a step too: the step button pressed while he lies or reels, owner, 2026-12-16),
+                                      jump or jump kick from JUMP_LEAD before it with no landing before the window
+                                      opened, prosthetic
   guard_up                            tool from TOOL_LEAD before it (the tool is its ID range: 704 = shuriken), attack
                                       of his (or his attack the boss deflected) from ATTACK_LEAD before it, or guard
                                       press from GUARD_LEAD before it not let go before the window opened (doing())

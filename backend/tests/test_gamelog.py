@@ -452,6 +452,37 @@ def test_a_guard_raised_without_a_verdict_is_guard_up():
         "DeflectGuardBreak"}
 
 
+def test_getting_up_with_a_step_is_a_dodge():
+    """The owner's M8 test of 2026-12-16, castle fight 2, 3092 hit 7 (owner, 2026-12-16): broken and struck down, Wolf
+    got up with a step 0.33 s before the hit (StandStepFromDown_FaceDown_R). It is the step button pressed while he lay:
+    c0000_transition.hks (_execDamageStep) answers the step or jump button with this step while he lies or reels.
+    Getting up on his own (WakeUp) is no response."""
+    from sekiro_analysis.gamelog import responses
+
+    def doing(timeline, start, end):
+        return responses.doing(timeline, [t for t, _ in timeline], start, end)[0]
+
+    assert doing([(9.0, 190000), (9.6, 191000), (10.0, 206123)], 10.33, 10.46) == "dodge"
+    assert doing([(9.6, 100202), (10.0, 206100)], 10.33, 10.46) == "dodge"      # a step out of a hit reaction
+    assert doing([(9.6, 100311), (10.0, 100321)], 10.33, 10.46) is None         # getting up on his own
+    getting_up = {a: cls for a, (state, cls, _) in responses.wolf_classes().items() if "StepFrom" in state
+                  or "WakeUp" in state}
+    assert getting_up == {**dict.fromkeys((206100, 206101, 206110, 206111, 206112, 206113, 206120, 206121, 206122,
+                                           206123), "step"), 100321: "recovery"}
+
+
+def test_guard_animations_no_earlier_log_had_are_guards():
+    """The owner's M8 test of 2026-12-16, castle fight 1, 3023 hit 1 (owner, 2026-12-16): Wolf guarded the arrow just
+    after letting go of the guard, and the game played StandDeflectEasyExLarge (50120700), which no earlier log had. It
+    cost 30% of the HP an unguarded 3023 costs and posture twice its deflect's, and did not knock him down: a guard. The
+    five other StandDeflectEasy animations no log has shown yet are guards too."""
+    from sekiro_analysis.gamelog import responses
+
+    added = (50120100, 50120103, 50120200, 50120203, 50120204, 50120700)
+    assert {a: responses.wolf_class(a) for a in added} == dict.fromkeys(added, "guard")
+    assert all(responses.wolf_classes()[a][0].startswith("StandDeflectEasy") for a in added)
+
+
 def test_a_hit_is_timed_by_the_frames_of_its_play():
     """The Isshin log of 2026-12-04 was paused for 8 s with his 3045 at 0.9 s: its shot came 8 s later than its start
     plus the window's offset."""
