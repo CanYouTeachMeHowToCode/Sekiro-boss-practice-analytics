@@ -54,6 +54,7 @@ CLASSES = {  # class -> (Chinese label, what it means for M8)
     "step": ("垫步", "垫步闪身;倒地或受击时按垫步键(或跳跃键)起身的垫步也算(你定,2026-12-16)"),
     "own_attack": ("你的攻击", "刀、垫步攻击、冲刺攻击、空中攻击,以及少数其他攻击"),
     "prosthetic": ("义手忍具", "义手忍具,按动画编号段分出是哪一种;算一种应对(你定,2026-12-12)"),
+    "combat_art": ("战技", "战技(状态名含 SpecialAttack),按动画编号段分出是哪一种;单独算一种应对(你定,2026-12-16)"),
     "own_attack_deflected": ("你的刀被弹开", "你的攻击被对方弹开或挡住"),
     "deathblow": ("忍杀", "你忍杀对方,用掉一个红色忍杀点"),
     "final_deathblow": ("最终忍杀", "对稀世强者的最后一下忍杀:最后一个忍杀点用完之后的演出,回忆和连战里才有(你定,2026-12-12)"),
@@ -63,7 +64,7 @@ CLASSES = {  # class -> (Chinese label, what it means for M8)
     "death": ("死亡", "死亡和倒地"),
     "revival": ("复活", "回生"),
     "lightning": ("雷", "接雷、雷反、被雷击"),
-    "item": ("道具", "喝葫芦"),
+    "item": ("道具", "喝葫芦和用别的道具"),
     "recovery": ("起身", "倒地后自己爬起来;按键起身的垫步算垫步(你定,2026-12-16)"),
     "movement": ("移动", "走、跑、冲刺、转身、落地"),
     "non_combat": ("非战斗", "叠加层、待机、过图、鬼佛等"),
@@ -78,14 +79,17 @@ RULES = [  # (substring of the state name, class), first match wins
     ("StandDeflectHardRepartition", "deflect"), ("StandDeflectHardMinimum", "deflect"), ("StandDeflectHard", "deflect"), ("StandDeflectEasy", "guard"), ("FreeFallDeflect", "guard_input"),
     ("AirDeflectGuard", "guard_input"), ("LandAirDeflectGuard", "guard_input"),
     ("ToDeflectGuard", "guard_input"), ("DeflectGuardTo", "guard_input"), ("DeflectGuardMove", "guard_input"),
+    ("DeflectGuardIdle", "guard_input"),        # holding the guard, standing (a tester's log, 2026-12-16)
     ("Electro", "lightning"), ("Electric", "lightning"),
     ("Death", "death"), ("Revival", "revival"),
     # the step or jump button pressed while he lies or reels: c0000_transition.hks (_execDamageStep) answers it with
     # StandStepFromDown / StandStepFromDamage, a step out of it (owner, 2026-12-16: a step)
     ("StepFromDamage", "step"), ("StepFromDown", "step"), ("WakeUp", "recovery"),
     ("Damage", "hit"),
-    ("AirKick", "jump_kick"), ("SpecialAttackJump", "own_attack"),
-    ("Attack", "own_attack"), ("ItemGourd", "item"),
+    # combat arts (SpecialAttack, eleven ID ranges 1003-1103): a class of their own (owner, 2026-12-16), named by
+    # by_name() with their range; this rule is for a name alone
+    ("AirKick", "jump_kick"), ("SpecialAttack", "combat_art"),
+    ("Attack", "own_attack"), ("Item", "item"),  # the gourd and every other item (Ohagi, Pill Tonic, a failed use, ...)
     ("StepAttack", "own_attack"), ("GroundStep_", "step"), ("SprintStartFromStep", "movement"),
     ("Jump", "jump"), ("FreeFall", "movement"),
     ("Walk", "movement"), ("Run", "movement"), ("Sprint", "movement"), ("QuickTurn", "movement"), ("MoveStart", "movement"),
@@ -99,7 +103,8 @@ RULES = [  # (substring of the state name, class), first match wins
 # (2026-12-07 and 12-09 logs); 221 and 227 are in the castle and Owl logs. By the last six digits:
 BY_ID = {
     511800: ("mikiri", "识破后的反击:前面是 GroundStep_N,Boss 正在出危字突刺(一心 3003、3021,巴流 3080),Boss 掉架势"),
-    511100: ("mikiri", "提议:识破打崩架势后直接忍杀。前面是原地垫步,两次都伴随 Boss 掉架势、血掉到 1 或 0;只有 2 次,都在录像已删的日志里"),
+    511100: ("mikiri", "你定(2026-12-16):识破把 Boss 的架势打空、直接忍杀,算识破(和完美弹开打空架势的 510100 一样)。前面是原地垫步,"
+                       "Boss 掉架势到空、播被识破的反应 13100,血掉到 1 或 0;测试者的一心日志里 3 次"),
     500000: ("deathblow", "提议:冲上去忍杀的起手。前面是你的攻击,后面紧接忍杀 510000"),
     501700: ("final_deathblow", "你定(2026-12-12):对稀世强者的最终忍杀的起手。最后一个忍杀点用完、事件动画(Event 3900xx)之后,接 511700"),
     511700: ("final_deathblow", "你定(2026-12-12):对稀世强者的最终忍杀。回忆和连战才有,剧情最终战里的巴流没有;12-09 测试录像巴流第 4 场:"
@@ -139,18 +144,34 @@ OWNER = {
 # and 1:36.7, 2026-12-12). The others are named once the owner has seen them used.
 TOOLS = {704: "手里剑(你确认,2026-12-12)"}
 
-# Animations no local log has shown, added to the table by the owner (2026-12-16): the guard animations of the
-# StandDeflectEasy family. The formal M8 test of 2026-12-16 met 50120700 (castle fight 1, 3023 hit 1): Wolf guarded the
-# arrow just after letting go of the guard; it cost 30% of the HP an unguarded 3023 costs, posture twice its deflect's,
-# and did not knock him down. Classed by the rules like the rest; their evidence columns stay empty until a log has them.
-UNSEEN = (50120100, 50120103, 50120200, 50120203, 50120204, 50120700)
-UNSEEN_WHY = ("日志里还没出现过;你定(2026-12-16)补进表:正式测量天守阁第 1 场 1:25.4,狼挡住 3023 的箭时播了 50120700"
+# Animations no local log has shown, added to the table by the owner (2026-12-16). Classed by the rules like the rest;
+# their evidence columns stay empty until a local log has them. Only their IDs and state names (the game's metadata) are
+# kept here, never a tester's log or what was counted in it.
+GUARDS_WHY = ("日志里还没出现过;你定(2026-12-16)补进表:正式测量天守阁第 1 场 1:25.4,狼挡住 3023 的箭时播了 50120700"
               "(掉血是没挡时的三成,掉架势是弹开的两倍,没被打飞),同组另外 5 个一起补")
+TESTER_WHY = "你的日志里还没出现过;测试者的日志里出现过,你定(2026-12-16)按规则补进表"
+UNSEEN = {
+    # the guard animations of the StandDeflectEasy family: the formal M8 test met 50120700 (castle fight 1, 3023 hit
+    # 1), Wolf guarding the arrow just after letting go of the guard
+    **dict.fromkeys((50120100, 50120103, 50120200, 50120203, 50120204, 50120700), GUARDS_WHY),
+    # the ones a tester's logs (2026-12-16, 16 fights) have that the rules can class; those they cannot stay unknown:
+    # 102300, 102320 (FallHitDmg...), 200000 (SelfFallStart), 71412003, 75412000 (SubWeaponExpand), 242510120
+    **dict.fromkeys((202, 411, 443, 1511, 100701, 100721, 190001, 190011, 200010, 201055, 201106, 201116, 201146,
+                     250001, 250300, 252000, 259000, 50002000, 50002011, 50002201, 50002202, 50203011, 50206201,
+                     50206203, 50304010, 50304020, 50304021, 50304022, 50304110, 50304120, 50304121, 50304122,
+                     50308020, 50313002, 71400000, 71400100, 71410000, 78412010, 102316000, 102316010, 102316100,
+                     102316200, 106316000, 106316010, 106316110, 106316200, 242511100, 242511110), TESTER_WHY),
+}
 
 
 def tool_of(anim):
     k = anim // 100_000
     return k if 704 <= k <= 794 and k % 10 == 4 else None
+
+
+def art_of(anim):
+    """A combat art's ID range: 1003, 1013, ..., 1103 (ID // 100,000), one per art."""
+    return anim // 100_000
 
 
 def by_name(name, anim=None):
@@ -159,6 +180,8 @@ def by_name(name, anim=None):
     if anim is not None and tool_of(anim) and "SubAttack" in name and "Break" not in name and not name.startswith("Add"):
         k = tool_of(anim)
         return "prosthetic", f"义手忍具,编号段 {k}:" + TOOLS.get(k, "哪一种待定")
+    if anim is not None and "SpecialAttack" in name:
+        return "combat_art", f"战技,编号段 {art_of(anim)}:哪一种待定"
     if anim is not None and anim % 1_000_000 in BY_ID and anim >= 200_000_000:
         return BY_ID[anim % 1_000_000]
     if name.startswith("a000_6001") or name.startswith("a000_6006"):
@@ -304,13 +327,14 @@ def main():
             "after": " ".join(f"{x}×{c}" for x, c in next_of[a].most_common(3)),
             "boss_attacks": " ".join(f"{x}×{c}" for x, c in boss_of[a].most_common(3)),
         })
-    for a in UNSEEN:                    # added by the owner before a log showed them: no evidence of their own
+    for a, why in UNSEEN.items():       # added by the owner before a log showed them: no evidence of their own
         if a in stats:
             continue
         cls, basis = by_name(names.get(a, ""), a)
+        assert cls, f"{a} {names.get(a)}: no rule classes it"
         rows.append({
             "anim": a, "state": names.get(a, ""), "proposed": cls, "proposed_zh": CLASSES[cls][0], "decided": "你定",
-            "basis": f"{basis};{UNSEEN_WHY}", "starts": 0,
+            "basis": f"{basis};{why}", "starts": 0,
             **dict.fromkeys(("in_attack", "peril", "wolf_hp_drop", "wolf_post_drop", "boss_post_drop", "boss_deathblow",
                              "boss_reaction"), "—"),
             "wolf_post_median": "", "before": "", "after": "", "boss_attacks": "",
@@ -327,8 +351,8 @@ def main():
     with open(Path(out_csv).with_name("wolf_classes.csv"), "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh, lineterminator="\n")
         w.writerow(["anim", "state", "class", "tool"])
-        w.writerows([r["anim"], r["state"], r["proposed"], tool_of(r["anim"]) if r["proposed"] == "prosthetic" else ""]
-                    for r in decided)
+        w.writerows([r["anim"], r["state"], r["proposed"], tool_of(r["anim"]) if r["proposed"] == "prosthetic" else
+                     art_of(r["anim"]) if r["proposed"] == "combat_art" else ""] for r in decided)
     md = [f"# 狼的动画(M8 第 1 步草稿,{used} 份日志,{len(rows)} 种动画)", "",
           f"跳过的(不是读内存的日志,或者可行性测试时的旧格式):{', '.join(skipped) or '无'}。", "",
           "由 `research/game_state/wolf_animations.py` 生成。类别是提议,等你审。次数没去重:本机 15 份日志里有 6 份是同一场天守阁战斗(2026-12-13 发现),天守阁常见的动画偏多,分类不受影响。列的意思:开始次数;开始时 Boss 在攻击判定里的比例;"

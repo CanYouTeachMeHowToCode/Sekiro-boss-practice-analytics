@@ -31,13 +31,16 @@ Verdicts left over mean a hit the occurrences missed; read_hits() returns them.
 
 What Wolf did (response):
   deflect, guard, mikiri, lightning   the game's verdict that fell to the hit
-  dodge, jump, prosthetic, attack,    otherwise what he was doing as it came: of his starts until the contact (or the
+  dodge, jump, prosthetic,            otherwise what he was doing as it came: of his starts until the contact (or the
+  combat_art, attack,
                                       window's end, or the volley's usual flight after a shot, BULLET_REACH when no shot
                                       of it met him), the latest step from STEP_LEAD before the window (getting up with
                                       a step too: the step button pressed while he lies or reels, owner, 2026-12-16),
                                       jump or jump kick from JUMP_LEAD before it with no landing before the window
                                       opened, prosthetic
-  guard_up                            tool from TOOL_LEAD before it (the tool is its ID range: 704 = shuriken), attack
+  guard_up                            tool from TOOL_LEAD before it (the tool is its ID range: 704 = shuriken), combat
+                                      art from ATTACK_LEAD before it (its own class, its ID range in tool, e.g. 1103;
+                                      owner, 2026-12-16), attack
                                       of his (or his attack the boss deflected) from ATTACK_LEAD before it, or guard
                                       press from GUARD_LEAD before it not let go before the window opened (doing())
   none                                no response observed
@@ -49,6 +52,8 @@ A hit that killed Wolf while his guard was up and its perfect-deflect window ope
 is a deflect, flagged died: his death animation replaced the deflect's (owner, 2026-12-12: the 12-09 test video at
 23:29.9, the Mortal Blade deflected, its magic damage killing him; the posture it cost equals a deflected Mortal Blade's,
 121, a hit's is 236).
+A hit that killed Wolf while the boss that struck reacted at the same moment as to an attack Wolf guarded (87xx, 97xx) is a
+guard, flagged died: the chip damage of a guard took his last HP (owner, 2026-12-16; guard_that_killed()).
 A deflect that cost HP like a guard is a guard, flagged repress (owner, 2026-12-12; repressed()): pressed again in the
 very frame the hit landed, after the earlier press's window had lapsed. A deflect that costs HP for another reason stays
 a deflect: the Mortal Blade's slashes (judges 420, 421 of the Way of Tomoe) carry magic damage (AtkMag 128 beside
@@ -88,6 +93,8 @@ VERDICTS = ("deflect", "guard", "mikiri")           # Wolf's classes that are th
 RESPONDED = VERDICTS + ("lightning",)               # ... and catching a lightning
 MOMENT = 0.1                                        # contacts this close are one moment
 STRUCK = ("hit", "posture_break", "grabbed", "death")
+# the boss's own reaction to an attack of his that Wolf guarded (87xx, 97xx; 86xx and 96xx are to a deflected one)
+GUARDED_REACTIONS = ((8700, 8799), (9700, 9799))
 # his guard broken by a hit he guarded (DeflectGuardBreak, AirDeflectGuardBreak): the game's verdict is a guard, and the
 # posture break is its outcome
 GUARD_BREAKS = {50190100, 50190150}
@@ -118,7 +125,8 @@ RELEASES = {50203010, 50203012}                     # DeflectGuardToStand, ...Mo
 PRESS_LOOKBACK = 10.0           # a press longer ago than this is not read as the guard behind a hit
 FRAME = 1 / 60
 # what he did as a hit came: the response each action gives, and how long before the window it still counts
-LEADS = {"dodge": STEP_LEAD, "jump": JUMP_LEAD, "prosthetic": TOOL_LEAD, "attack": ATTACK_LEAD, "guard_up": GUARD_LEAD}
+LEADS = {"dodge": STEP_LEAD, "jump": JUMP_LEAD, "prosthetic": TOOL_LEAD, "combat_art": ATTACK_LEAD, "attack": ATTACK_LEAD,
+         "guard_up": GUARD_LEAD}
 # starts that do not end what he was doing: his deflects and guards (he stays in guard), the guard's own moves, idle
 TRANSPARENT = ("deflect", "guard", "guard_input", "non_combat")
 UNKNOWN_SPAN = 1.0              # unknown animations of his this long before a hit's window are flagged on it
@@ -290,6 +298,25 @@ def assign(hits, contacts):
     return [c for mi, m in enumerate(ms) if mi not in taken for c in m["contacts"]]
 
 
+def guarded_reactions(frames, start, end):
+    """[(t, character)]: each start of a boss character's reaction to an attack of his that Wolf guarded
+    (GUARDED_REACTIONS), frames start..end."""
+    out, prev = [], {}
+    for t, _, present in frames[start:end]:
+        for char, (_, _, entries) in present.items():
+            out += [(t, char) for a in fights.started(prev.get(char, []), entries)
+                    if any(lo <= a % 1_000_000 <= hi for lo, hi in GUARDED_REACTIONS)]
+            prev[char] = entries
+    return out
+
+
+def guard_that_killed(char, t, kinds, verdicts, guarded):
+    """A hit with no verdict that killed Wolf while the boss character that struck reacted, at the same moment, as to an
+    attack Wolf guarded: a guard whose chip damage took his last HP, his death animation in place of the guard's (owner,
+    2026-12-16: a tester's castle fight, 17 HP left, Genichiro playing 9700 in the frame Wolf died)."""
+    return not verdicts and "death" in kinds and any(c == char and abs(s - t) <= MOMENT for s, c in guarded)
+
+
 def deflect_deathblows(hits, everything, every_t):
     """The deathblows that start from a perfect deflect (DEFLECT_DEATHBLOW), as that deflect's contact: with his guard's
     window open at the contact (press_before()), exactly one reached melee hit there, and no verdict or blow on that hit
@@ -325,8 +352,8 @@ def action(a):
         return "dodge", None
     if cls in ("jump", "jump_kick") and not is_landing(a):
         return "jump", None
-    if cls == "prosthetic":
-        return "prosthetic", wolf_classes()[a][2]
+    if cls in ("prosthetic", "combat_art"):
+        return cls, wolf_classes()[a][2]
     if cls in ATTACKS:
         return "attack", None
     if a in PRESSES:
@@ -339,9 +366,10 @@ def doing(timeline, times, start, end):
     projectile's arrival). An action started after the window opened counts (a step or a press during it); other
     starts there are passed over (he lands from a jump after the window opened). Before the window, the latest start
     that is not TRANSPARENT decides: an action gives its response while it is within its LEADS of the window (a step
-    STEP_LEAD, a jump JUMP_LEAD with no landing before the window, a prosthetic tool TOOL_LEAD, an attack of his or his
-    attack the boss deflected ATTACK_LEAD, a guard press GUARD_LEAD), anything else (moving, landing, letting go of the
-    guard, a Mikiri counter, ...) or an action older than its lead gives None: an earlier action does not take over
+    STEP_LEAD, a jump JUMP_LEAD with no landing before the window, a prosthetic tool TOOL_LEAD, a combat art, an attack
+    of his or his attack the boss deflected ATTACK_LEAD, a guard press GUARD_LEAD), anything else (moving, landing,
+    letting go of the guard, a Mikiri counter, ...) or an action older than its lead gives None: an earlier action does
+    not take over
     (review of 2026-12-12: the Tomoe excerpt's 3092 hit 4 came 0.43 s after his back step, which had followed a press).
     Struck by an earlier hit, he is doing nothing of his own. (response, tool, (animation, its start)) or
     (None, None, None). Owner, 2026-12-12: attack (the 12-09 test video at 5:03.1), guard_up (at 5:58.0)."""
@@ -436,6 +464,7 @@ def read_hits(frames, ov, start, end, occs, events, rows):
     stray = [(c["t"], c["anim"], c["kind"]) for c in assign(hits, contacts) if c["kind"] in RESPONDED]
     times, every_t = [t for t, _ in timeline], [t for t, _ in everything]
     deflect_deathblows(hits, everything, every_t)
+    guarded = guarded_reactions(frames, start, end)
     hit_of = {}
     for hi, h in enumerate(hits):
         for c in h["contacts"]:
@@ -503,7 +532,10 @@ def read_hits(frames, ov, start, end, occs, events, rows):
         if not verdicts and "death" in kinds and guarded_in_time and leaks:
             h["response"] = "deflect"
             h["flags"].append("died")
-        if h["response"] == "attack" and kinds and not cost_hp:
+        elif guard_that_killed(h["char"], ref, kinds, verdicts, guarded):
+            h["response"] = "guard"
+            h["flags"].append("died")
+        if h["response"] in ("combat_art", "attack") and kinds and not cost_hp:    # the Sakura Dance is a combat art
             t = struck_after(ov, ref, claimed)
             if t is not None:
                 claimed.add(t)

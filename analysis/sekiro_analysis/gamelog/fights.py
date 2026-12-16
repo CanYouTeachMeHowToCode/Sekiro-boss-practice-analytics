@@ -470,9 +470,10 @@ class Hit:
     animation: int
     kind: str                                       # attack or bullet
     number: int                                     # its place among the hits of its animation, from 1
-    response: str                                   # deflect, guard, mikiri, lightning, dodge, jump, prosthetic, attack,
-                                                    # guard_up, none, unclear
-    tool: int | None                                # the prosthetic tool (its ID range, 704 = shuriken) when prosthetic
+    response: str                                   # deflect, guard, mikiri, lightning, dodge, jump, prosthetic,
+                                                    # combat_art, attack, guard_up, none, unclear
+    tool: int | None                                # the prosthetic tool or the combat art (its ID range: 704 =
+                                                    # shuriken; 1103, a combat art) when one of those
     outcomes: tuple[str, ...]                       # damage, posture_break, death, both_recoil; or contact; or no_contact
     contact_s: float | None                         # when it met Wolf, into the fight
     wolf: tuple[tuple[int, float], ...]             # the Wolf animations it was read from: (animation, seconds after time_s)
@@ -485,7 +486,7 @@ class Hit:
     press: int | None = None
     press_s: float | None = None
     press_window: bool | None = None
-    # repress: a deflect's animation, a guard's cost (responses.repressed); died: his death hid his deflect; art: a
+    # repress: a deflect's animation, a guard's cost (responses.repressed); died: his death hid his deflect or guard; art: a
     # lightning sent back by a combat art (the Sakura Dance); broke: his deflect emptied the boss's posture; unknown: an animation of his the class table does not know
     flags: tuple[str, ...] = ()
 

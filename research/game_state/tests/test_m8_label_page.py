@@ -176,7 +176,7 @@ def test_the_cards_come_after_the_segments_one_key_and_enter_each(held):
     assert page.evaluate("[clock.plays, clock.slow]") == [4, 1]
     for n in range(len(ids)):
         assert page.evaluate("cur") == ids[n]
-        page.keyboard.press("56-"[n % 3])
+        page.keyboard.press("56="[n % 3])        # 5 dodge, 6 jump, = can't tell (12 answers)
         page.keyboard.press("Enter")
         settle(page)
     rows = labels.rows("samples_truth")

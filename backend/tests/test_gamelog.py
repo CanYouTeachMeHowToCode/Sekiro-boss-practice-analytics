@@ -483,6 +483,50 @@ def test_guard_animations_no_earlier_log_had_are_guards():
     assert all(responses.wolf_classes()[a][0].startswith("StandDeflectEasy") for a in added)
 
 
+def test_a_combat_art_is_a_response_of_its_own():
+    """Owner, 2026-12-16 (a tester's logs: two combat arts, about 100 starts): a combat art (SpecialAttack) is its own
+    response, with its ID range, counted like an attack; it was an attack before, the owner's 1103 included."""
+    from sekiro_analysis.gamelog import responses
+
+    def doing(timeline, start, end):
+        return responses.doing(timeline, [t for t, _ in timeline], start, end)[:2]
+
+    arts = {a: (state, cls, art) for a, (state, cls, art) in responses.wolf_classes().items() if "SpecialAttack" in state}
+    assert {cls for _, cls, _ in arts.values()} == {"combat_art"} and {art for *_, art in arts.values()} >= {1023, 1063, 1103}
+    assert all(art == a // 100_000 for a, (_, _, art) in arts.items())
+    assert doing([(9.5, 213301), (9.8, 102316000)], 10.0, 10.1) == ("combat_art", 1023)
+    assert doing([(8.9, 110316700)], 10.0, 10.1) == (None, None)                      # longer ago than ATTACK_LEAD
+    assert doing([(9.5, 102316000), (9.8, 50300000)], 10.0, 10.1) == ("attack", None)  # the latest action counts
+
+
+def test_a_mikiri_that_empties_the_posture_is_a_mikiri():
+    """Owner, 2026-12-16 (a tester's Isshin logs, three times): Wolf's Mikiri emptied Isshin's posture and the deathblow
+    started at once (…511100, Isshin playing 13100, 'Mikiri'd'): a Mikiri, as a perfect deflect that empties the posture
+    is a deflect (item 17)."""
+    from sekiro_analysis.gamelog import responses
+
+    found = {a: cls for a, (_, cls, _) in responses.wolf_classes().items() if a % 1_000_000 == 511100 and a >= 200_000_000}
+    assert 242511100 in found and set(found.values()) == {"mikiri"}
+
+
+def test_a_guard_whose_chip_damage_killed_is_a_guard():
+    """Owner, 2026-12-16 (a tester's castle fight): 17 HP left, Wolf guarded Genichiro's 3015 and its chip damage killed
+    him; his death animation replaced the guard's, and Genichiro played 9700 (an attack of his guarded) in that frame."""
+    from sekiro_analysis.gamelog import responses
+
+    def frame(t, *anims):
+        return (t, None, {"c7100": ("c7100", 1000, [(a, 0.0, 0.016) for a in anims])})
+
+    frames = [frame(39.80, 3015), frame(39.85, 9700), frame(39.87), frame(40.50, 8600), frame(41.00, 9701)]
+    guarded = responses.guarded_reactions(frames, 0, len(frames))
+    assert guarded == [(39.85, "c7100"), (41.00, "c7100")]                  # 8600 is to a deflected attack
+    assert responses.guard_that_killed("c7100", 39.853, {"damage", "death"}, [], guarded)
+    assert not responses.guard_that_killed("c7100", 39.853, {"damage"}, [], guarded)             # he did not die
+    assert not responses.guard_that_killed("c7110", 39.853, {"damage", "death"}, [], guarded)     # another character
+    assert not responses.guard_that_killed("c7100", 40.2, {"damage", "death"}, [], guarded)       # not that moment
+    assert not responses.guard_that_killed("c7100", 39.853, {"death"}, [{"kind": "deflect"}], guarded)
+
+
 def test_a_hit_is_timed_by_the_frames_of_its_play():
     """The Isshin log of 2026-12-04 was paused for 8 s with his 3045 at 0.9 s: its shot came 8 s later than its start
     plus the window's offset."""

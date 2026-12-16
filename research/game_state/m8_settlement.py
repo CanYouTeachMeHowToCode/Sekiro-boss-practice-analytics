@@ -57,7 +57,8 @@ STRUCK_HP = 1500                    # the least HP a reversed lightning cost the
 RISE, TRAVEL = 0.3, 0.5             # metres: off the ground; a step that went somewhere (in the logs 98% and 99% do)
 REVERSE_SLACK = 0.1
 NEAR_LIMIT = 2 * FRAME              # an action this close to the age at which it stops counting
-OWN = ("own_attack", "own_attack_deflected", "prosthetic", "deathblow", "final_deathblow", "jump_kick")
+ROUNDING = 0.001                    # a hit's times are rounded to the millisecond (fights.Hit)
+OWN = ("own_attack", "own_attack_deflected", "prosthetic", "combat_art", "deathblow", "final_deathblow", "jump_kick")
 OWN_LEAD = 0.6                      # an attack of Wolf's started this long before a drop of the boss's posture can have
 #                                     caused it, unless he raised his guard after it; so can one the boss deflects as it drops
 # what can be left open: code -> (priority, name, the question for a person, what it would change)
@@ -331,8 +332,11 @@ def last_actions(log, fight):
             continue
         opened = fight.start_s + h.time_s
         seen = sorted(flights[(h.occurrence, h.animation)])
+        # a hit's times are kept to the millisecond: a start in the window's last frame counts, as in the analysis (a
+        # tester's Isshin fight of 2026-12-13, a step at the end of 3012's window, was read as the step 0.93 s before)
         until = fight.start_s + h.contact_s - FRAME / 2 if h.contact_s is not None else \
-            opened + (seen[len(seen) // 2] if seen else responses.BULLET_REACH) if h.kind == "bullet" else fight.start_s + h.end_s
+            opened + (seen[len(seen) // 2] if seen else responses.BULLET_REACH) if h.kind == "bullet" else \
+            fight.start_s + h.end_s + ROUNDING
         out[i] = (None, None, None)
         for t, a in reversed(log.timeline[bisect_left(log.times, until - 6):bisect_right(log.times, until)]):
             cls, (what, _) = responses.wolf_class(a), responses.action(a)
@@ -351,9 +355,9 @@ def facts(log, fight, hit):
     the hit's window."""
     opened, end = fight.start_s + hit.time_s, fight.start_s + max(hit.end_s, hit.contact_s or 0) + 0.2
     zh = {"deflect": "弹开", "guard": "格挡", "guard_input": "举刀", "mikiri": "识破", "jump": "跳", "jump_kick": "空中踢", "step": "垫步",
-          "own_attack": "出刀", "prosthetic": "忍具", "own_attack_deflected": "刀被弹开", "deathblow": "忍杀", "hit": "受击",
+          "own_attack": "出刀", "prosthetic": "忍具", "combat_art": "战技", "own_attack_deflected": "刀被弹开", "deathblow": "忍杀", "hit": "受击",
           "posture_break": "被打崩", "grabbed": "被抓", "death": "死亡", "revival": "复活", "lightning": "雷", "movement": "走动",
-          "recovery": "起身", "item": "喝药", "final_deathblow": "忍杀", "unknown": "没见过的动画"}
+          "recovery": "起身", "item": "用道具", "final_deathblow": "忍杀", "unknown": "没见过的动画"}
     said = [(t, "松开防御" if a in responses.RELEASES else "落地" if responses.is_landing(a) else zh[responses.wolf_class(a)])
             for t, a in log.timeline if opened - 1.2 <= t <= end and responses.wolf_class(a) in zh]
     said += [(t, "、".join([f"掉血 {hp}"] * bool(hp) + [f"掉架势 {p}"] * bool(p > DROP))) for t, p, hp, _ in log.wolf_drops
