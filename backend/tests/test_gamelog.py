@@ -32,6 +32,7 @@ TABLES = {
     "genichiro_tomoe_catalog.csv": "semantic/genichiro_tomoe_catalog.csv",
     "genichiro_tomoe_tae_classes.csv": "engine/genichiro_tomoe_tae_classes.csv",
     "wolf_classes.csv": "engine/wolf_classes.csv",
+    "wolf_presses.csv": "engine/wolf_presses.csv",
     "non_physical_attacks.csv": "engine/non_physical_attacks.csv",
 }
 LOG = Path(__file__).parent / "data" / "companion_phase3_lightning.csv.gz"
@@ -449,7 +450,7 @@ def test_a_guard_raised_without_a_verdict_is_guard_up():
     assert doing([(9.5, 50203000), (9.7, 400)], 10.0, 10.13) is None                    # he ran: no guard
     # contact with a raised guard draws the game's verdict (owner, 2026-12-12): a broken guard is a guard
     assert {responses.wolf_classes()[a][0] for a in responses.GUARD_BREAKS if a in responses.wolf_classes()} == {
-        "DeflectGuardBreak"}
+        "DeflectGuardBreak", "AirDeflectGuardBreak"}
 
 
 def test_getting_up_with_a_step_is_a_dodge():
@@ -465,10 +466,11 @@ def test_getting_up_with_a_step_is_a_dodge():
     assert doing([(9.0, 190000), (9.6, 191000), (10.0, 206123)], 10.33, 10.46) == "dodge"
     assert doing([(9.6, 100202), (10.0, 206100)], 10.33, 10.46) == "dodge"      # a step out of a hit reaction
     assert doing([(9.6, 100311), (10.0, 100321)], 10.33, 10.46) is None         # getting up on his own
-    getting_up = {a: cls for a, (state, cls, _) in responses.wolf_classes().items() if "StepFrom" in state
-                  or "WakeUp" in state}
-    assert getting_up == {**dict.fromkeys((206100, 206101, 206110, 206111, 206112, 206113, 206120, 206121, 206122,
-                                           206123), "step"), 100321: "recovery"}
+    table = responses.wolf_classes()
+    steps = {a for a, (state, _, _) in table.items() if "StepFrom" in state}
+    assert steps >= {206100, 206101, 206110, 206111, 206112, 206113, 206120, 206121, 206122, 206123}
+    assert {table[a][1] for a in steps} == {"step"}
+    assert {cls for state, cls, _ in table.values() if "WakeUp" in state} == {"recovery"} and table[100321][1] == "recovery"
 
 
 def test_guard_animations_no_earlier_log_had_are_guards():
@@ -481,6 +483,43 @@ def test_guard_animations_no_earlier_log_had_are_guards():
     added = (50120100, 50120103, 50120200, 50120203, 50120204, 50120700)
     assert {a: responses.wolf_class(a) for a in added} == dict.fromkeys(added, "guard")
     assert all(responses.wolf_classes()[a][0].startswith("StandDeflectEasy") for a in added)
+
+
+def test_every_animation_a_boss_fight_can_have_is_classed():
+    """The completeness review of Wolf's animations (owner, 2026-12-16): the table has every animation of the game's files
+    a boss fight can have (1704 of 2327), each with a class; the scenes no boss fight has, the non-combat states and cut
+    scenes, and what the game cannot play are left out."""
+    from sekiro_analysis.gamelog import responses
+
+    table = responses.wolf_classes()
+    assert len(table) >= 1700 and not {cls for _, cls, _ in table.values()} & {"unknown", "unused", ""}
+    assert not [s for s, _, _ in table.values() if any(k in s for k in ("Swim", "Dive", "Hang", "Eavesdrop", "Telescope"))]
+    cls = {a: c for a, (_, c, _) in table.items()}
+    assert cls[50132102] == "deflect" and cls[50122102] == "guard"                    # in the air: AirDeflectHard/EasySmall
+    assert cls[50190500] == cls[50190502] == "deflect"                                 # HardDeflectStagger_F, _R, as _L
+    assert cls[199201] == "grabbed"                                                    # ThrowDef: the Guardian Ape's grab
+    arts = {a: tool for a, (s, c, tool) in table.items() if c == "combat_art"}
+    assert len({t for t in arts.values()}) == 11 and all(t == a // 100_000 for a, t in arts.items())
+    umbrella = {a: (c, tool) for a, (s, c, tool) in table.items() if a // 1_000_000 == responses.UMBRELLA}
+    assert umbrella[76405300] == ("deflect", 764) and umbrella[76405210] == ("guard", 764)
+    assert umbrella[76405400] == ("posture_break", 764) and umbrella[76405010] == ("guard_input", 764)
+    assert {50139920, 50129900, 50129920} <= responses.REPARTITION                    # each enemy's Repartition
+
+
+def test_a_press_is_read_from_the_tae_with_its_window():
+    """The guard presses come from Wolf's TAE (owner, 2026-12-16): the perfect-deflect window each opens, from its start;
+    raising the guard out of a hit reaction opens it from 0.5 to 0.7 s; the fourth press of a mash opens none; the
+    umbrella's guard is a press too, its tool 764."""
+    from sekiro_analysis.gamelog import responses
+
+    assert responses.PRESSES[50203000] == (0.0, 0.2) and responses.PRESSES[50203007] is None
+    assert responses.PRESSES[50206200] == (0.5, 0.7) and responses.PRESSES[responses.REPRESS] == (0.0, 0.3)
+    timeline = [(10.0, 50206200)]
+    times = [10.0]
+    assert responses.press_before(timeline, times, 10.3)[0] == (50206200, 10.0, False)     # not open yet
+    assert responses.press_before(timeline, times, 10.6)[0] == (50206200, 10.0, True)
+    assert responses.press_before(timeline, times, 10.8)[0] == (50206200, 10.0, False)     # closed again
+    assert responses.action(76405010) == ("guard_up", 764) and responses.action(50203000) == ("guard_up", None)
 
 
 def test_a_combat_art_is_a_response_of_its_own():

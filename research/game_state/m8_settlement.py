@@ -58,6 +58,7 @@ RISE, TRAVEL = 0.3, 0.5             # metres: off the ground; a step that went s
 REVERSE_SLACK = 0.1
 NEAR_LIMIT = 2 * FRAME              # an action this close to the age at which it stops counting
 ROUNDING = 0.001                    # a hit's times are rounded to the millisecond (fights.Hit)
+FRESH_PRESS = 0.4                   # the longest window of a press from standing or sprinting (SprintToDeflectGuard)
 OWN = ("own_attack", "own_attack_deflected", "prosthetic", "combat_art", "deathblow", "final_deathblow", "jump_kick")
 OWN_LEAD = 0.6                      # an attack of Wolf's started this long before a drop of the boss's posture can have
 #                                     caused it, unless he raised his guard after it; so can one the boss deflects as it drops
@@ -400,7 +401,7 @@ def reverse(log, fight):
                 any(responses.wolf_class(a) == "own_attack_deflected" for _, a in log.timeline[j:k]):
             continue
         press, _ = responses.press_before(log.timeline, log.times, t)
-        could = press and t - press[1] <= max(responses.PRESSES.values()) + FRAME     # a deflect needs a fresh press
+        could = press and t - press[1] <= FRESH_PRESS + FRAME     # a deflect needs a fresh press
         out.append((t - start, "trace" if could else "posture", f"Boss 的架势掉了 {lost}" + ("，打空" if left == 0 else "")))
     for t, lost, hp, _ in log.wolf_drops:
         hp = hp if any(abs(x - t) < 0.02 for x in hp_drops) else 0

@@ -34,7 +34,7 @@ def main():
 
     jump = [a for a in by_class["jump"] if not R.is_landing(a)]
     landing = [a for a in by_class["jump"] if R.is_landing(a)]
-    win = {a: f"完美弹开窗口 {w:.3g} 秒" if w else "没有完美弹开窗口" for a, w in R.PRESSES.items()}
+    win = {a: f"完美弹开窗口 {w[0]:.3g}–{w[1]:.3g} 秒" if w else "没有完美弹开窗口" for a, w in R.PRESSES.items()}
     md = ["# M8：狼的应对怎么认", "",
           "由 `research/game_state/m8_wolf_responses.py` 从分析代码（`analysis/sekiro_analysis/gamelog/responses.py`）和第 1 步的狼动画分类表生成。"
           "\"日志里开始次数\"是本机 15 份辅助程序日志里这个动画开始的次数（一次动作常常是几个动画接着播，比如出刀和收刀）。这 15 份里有 6 份是同一场天守阁战斗（2026-12-13 发现），所以天守阁常见的动画偏多；分类不受影响。", "",
@@ -53,7 +53,7 @@ def main():
           "3. 都没有：**没观察到应对**。判定自相矛盾（同一下有两种判定）：**看不出来**。",
           "4. 分类表里没有的狼动画（新版本或没见过的动作）出现在这一下附近时，这一下注明\"未知动画\"，测量时单独统计。", "",
           "每一下另记按键证据：最后一次按防御是哪一种（第几次连按）、离挨打多久、完美弹开窗口还开着没有。"
-          f"弹开、格挡动画里有一段 0.3 秒（力度小和中的从 0 秒起，大的从 0.4 秒起，特大的从 1.0 秒起；弹开飞行物和拼刀演出没有），这时再按播的是叠加层 `AddHardDeflectGuard`（{R.REPRESS}），它自己带 {R.PRESSES[R.REPRESS]:g} 秒窗口；"
+          f"弹开、格挡动画里有一段 0.3 秒（力度小和中的从 0 秒起，大的从 0.4 秒起，特大的从 1.0 秒起；弹开飞行物和拼刀演出没有），这时再按播的是叠加层 `AddHardDeflectGuard`（{R.REPRESS}），它自己带 {R.PRESSES[R.REPRESS][1]:g} 秒窗口；"
           "这一段结束时，游戏凭这次按键自动举刀（多为 50203002），不是又按了一次，所以按键时刻算叠加层开始的时刻。"
           "它只作按键证据，不算\"举刀\"这个应对（你定，2026-12-13）。", ""]
     md += ["## 弹开（游戏判定）", "", "完美弹开。Repartition（拼刀演出）也是弹开，结果多记\"双方震开\"；`StandDeflectHardMinimum` 是弹开飞行物；"

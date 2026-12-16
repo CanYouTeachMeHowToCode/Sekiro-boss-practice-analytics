@@ -59,8 +59,10 @@ very frame the hit landed, after the earlier press's window had lapsed. A deflec
 a deflect: the Mortal Blade's slashes (judges 420, 421 of the Way of Tomoe) carry magic damage (AtkMag 128 beside
 AtkPhys 32), which a deflect does not stop (the owner: only the Suzaku's Lotus Umbrella or Divine Confetti does), and
 Owl's 3017 slash fire damage (AtkFire 104 beside AtkPhys 104): the three other deflects with an HP loss in the logs.
+A deflect or guard with the Loaded Umbrella counts as the sword's (owner, 2026-12-16), flagged umbrella, its tool 764;
+so does a guard raised with it (guard_up, tool 764).
 Each hit also keeps Wolf's guard behind it (press_before()): which press, how long before, and whether its window
-(PRESSES, from his TAE) was still open. A press right after a deflect shows as a layer (REPRESS).
+(PRESSES, from his TAE: its start and end) was still open. A press right after a deflect shows as a layer (REPRESS).
 What came of it (outcomes):
   damage, posture_break, death   Wolf's events that fall to the hit: an HP drop as above, a posture break to the hit
                                  that broke it (as in the failures), a death to the hit that killed
@@ -105,11 +107,13 @@ SHOCK = {192920, 193020}                            # the lightning shock on the
 STAGGERS = frozenset(fights.NOT_A_BREAK)
 DEFLECT_DEATHBLOW = 510100                          # ... or this paired animation; the IDs' prefix is the enemy's
 DEATHBLOW_DELAY = 2 / 60                            # it starts two frames after the contact, where Wolf's posture falls
-REPARTITION = {50139900, 50139910, 50139930, 50129910, 50129930}
-# Wolf's guard-raise animations, one per press of the guard button, and the perfect-deflect window each opens: SpEffect
-# 105010 in their TAE events (c0000 a050_2030xx, read 2026-12-12). Pressing again soon after plays the next one with a
-# shorter window, the game's penalty for mashing; the fourth has none. In the local logs every guard came outside the
-# window of the latest press.
+UMBRELLA = 76                   # the Loaded Umbrella's animation group (a076; tool 764): its guard counts as the sword's
+# Wolf's guard presses and the perfect-deflect window each opens (tables/wolf_presses.csv, written by
+# research/game_state/wolf_inventory.py from his TAE, owner 2026-12-16): every animation a boss fight can have that adds
+# SpEffect 105010, with its start and end, and every guard raise that adds none. Pressing again soon after plays the next
+# raise with a shorter window, the game's penalty for mashing; the fourth (50203007) has none. Raising the guard out of a
+# hit reaction (StandHitToDeflectGuard, StandDeflectGuardFromDamage_*) opens it from 0.5 to 0.7 s; the umbrella's guard
+# starts open theirs too. In the local logs every guard came outside the window of the latest press.
 # A press in a 0.3 s stretch of a deflect or a guard plays AddHardDeflectGuard instead (299060, a layer over it; owner,
 # 2026-12-13): the animation adds SpEffect 100285 (ref 228) then, at 0 s for a small or middle hit, 0.4 s for a large one,
 # 1.0 s for StandDeflectHardExLarge, never for a shot (Minimum) or a Repartition; c0000_transition.hks answers a guard
@@ -119,8 +123,8 @@ REPARTITION = {50139900, 50139910, 50139930, 50129910, 50129930}
 # window too.
 REPRESS = 299060
 REPRESS_KEPT = 0.3
-PRESSES = {50203000: 0.2, 50203002: 0.2, 50203005: 0.1, 50203006: 0.0667, 50203007: 0.0, 50203001: 0.4, 50203300: 0.2,
-           REPRESS: 0.3}
+PRESSES = {int(r["anim"]): (float(r["window_start"]), float(r["window_end"])) if r["window_start"] else None
+           for r in csv.DictReader(open(TABLES / "wolf_presses.csv", encoding="utf-8"))}   # animation -> window or None
 RELEASES = {50203010, 50203012}                     # DeflectGuardToStand, ...MoveRun: the guard let go
 PRESS_LOOKBACK = 10.0           # a press longer ago than this is not read as the guard behind a hit
 FRAME = 1 / 60
@@ -134,9 +138,16 @@ UNKNOWN_SPAN = 1.0              # unknown animations of his this long before a h
 
 @lru_cache(maxsize=None)
 def wolf_classes():
-    """animation -> (state name, class, tool) from the owner's table."""
+    """animation -> (state name, class, tool) from the owner's table: every animation of Wolf's a boss fight can have
+    (research/game_state/wolf_inventory.py, the completeness review of 2026-12-16)."""
     return {int(r["anim"]): (r["state"], r["class"], int(r["tool"]) if r["tool"] else None)
             for r in csv.DictReader(open(TABLES / "wolf_classes.csv", encoding="utf-8"))}
+
+
+# Repartition (owner, 2026-12-12): a deflect or guard of his that both sides recoil from, the Repartition animations of
+# the table (one per enemy)
+REPARTITION = frozenset(a for a, (state, cls, _) in wolf_classes().items()
+                        if "Repartition" in state and cls in ("deflect", "guard"))
 
 
 @lru_cache(maxsize=None)
@@ -357,7 +368,7 @@ def action(a):
     if cls in ATTACKS:
         return "attack", None
     if a in PRESSES:
-        return "guard_up", None
+        return "guard_up", (a // 100_000 if a // 1_000_000 == UMBRELLA else None)    # the umbrella's: tool 764
     return None, None
 
 
@@ -407,7 +418,8 @@ def press_before(timeline, times, t):
         if a in RELEASES:
             return None, None
         if a in PRESSES:
-            open_ = PRESSES[a] > 0 and t - ts <= PRESSES[a] + FRAME
+            w = PRESSES[a]
+            open_ = w is not None and w[1] > w[0] and w[0] - FRAME / 2 <= t - ts <= w[1] + FRAME
             before = next((i for i in range(j - 1, -1, -1) if timeline[i][1] in PRESSES), None)
             if a != REPRESS and before is not None and timeline[before][1] == REPRESS \
                     and ts - timeline[before][0] <= REPRESS_KEPT + FRAME \
@@ -525,6 +537,10 @@ def read_hits(frames, ov, start, end, occs, events, rows):
         if h["response"] == "deflect" and cost_hp and repressed(press, ref, physical_only):
             h["response"] = "guard"
             h["flags"].append("repress")
+        brolly = [c["anim"] for c in verdicts if c.get("anim") and c["anim"] // 1_000_000 == UMBRELLA]
+        if brolly:                                  # a deflect or guard with the umbrella (owner, 2026-12-16)
+            h["flags"].append("umbrella")
+            h["tool"] = brolly[0] // 100_000
         if any(c.get("broke") for c in verdicts):
             h["flags"].append("broke")
         guarded_in_time = bool(press and press[2] and ref - press[1] > FRAME / 2)
