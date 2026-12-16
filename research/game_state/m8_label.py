@@ -7,11 +7,13 @@ its move and which hit of it, never the program's responses, outcomes, evidence,
 disk).
   1. the segments: each plays with a flash at every hit the program found; the owner marks the ones that are missing (J) or
      not there, and says when it is done; saved to segments_truth.csv
-  2. the cards: one hit each, and one answer: the last thing the owner did before it came, or "can't tell"; saved to
+  2. the cards: one hit each, and one answer: the last thing the owner started until it met him or its flash ended (an
+     action started during the flash counts, as in responses.doing(); owner, 2026-12-16), or "can't tell"; saved to
      samples_truth.csv. How long ago that was is the log's to tell, not the eye's
   3. sealing: m8_measure.py's seal(), once nothing is missing. After it those two tables take no change
-  4. the clips worth a look (review.json, after m8_measure.py score): what is left open, with the program's answer and what
-     the log has around it; saved to review_truth.csv
+  4. the clips worth a look (review.json, after m8_measure.py score): what is left open, with the program's answer, what
+     the log has around it and the owner's note on it; saved to review_truth.csv, with a note of the review if the owner
+     writes one (owner, 2026-12-16)
 Every change is checked and written by the server before the page shows it, one at a time in the order it was made. timing.csv
 keeps how long each segment and card took by the page's clock, how often it was played, and how often slowly.
 """
@@ -199,7 +201,7 @@ input[type=text]{background:#0f1115;color:#e6e6e6;border:1px solid #444;border-r
 <div id="body"></div></div></div>
 <script>
 const D=__DATA__; let MARKS=D.marks, DONE=new Set(D.done), LAB=D.labels, SAM=D.samples, SAID=D.reviewed; const SEG=D.segments;
-const RESP=[['deflect','弹开','刀碰上了，完美弹开'],['guard','格挡','刀碰上了，没弹准'],['mikiri','识破','踩住突刺'],['lightning','雷反','在空中接住雷'],['dodge','垫步','垫步、闪身'],['jump','跳','起跳，还没落地'],['prosthetic','义手忍具',''],['attack','进攻','你出了刀，或刀刚被他弹开'],['guard_up','举刀','按着防御，没弹开也没格挡上；挨了打也算'],['none','没有动作','走、跑、站着、已经落地、松开了防御、刚被打中'],['unsure','看不清','']];
+const RESP=[['deflect','弹开','刀碰上了，完美弹开'],['guard','格挡','刀碰上了，没弹准'],['mikiri','识破','踩住突刺'],['lightning','雷反','在空中接住雷'],['dodge','垫步','垫步、闪身；倒地或受击时按垫步键起身也算'],['jump','跳','起跳，还没落地'],['prosthetic','义手忍具',''],['attack','进攻','你出了刀，或刀刚被他弹开'],['guard_up','举刀','按着防御，没弹开也没格挡上；挨了打也算'],['none','没有动作','走、跑（按住垫步键冲刺也算跑）、站着、已经落地、松开了防御、刚被打中'],['unsure','看不清','']];
 const RK=['1','2','3','4','5','6','7','8','9','0','-'], SAY=[['right','程序对'],['wrong','程序不对'],['unsure','看不出来']];
 const $=id=>document.getElementById(id), v=$('v');
 let rec=null, seg=null, cur=null, clip=null, tab='segs', stopAt=null, then_=null, busy=false, lastPlay=null, watched=new Set(), lit=null;
@@ -242,7 +244,7 @@ function samplesHTML(){
  if(!SAM.length)return `<p class="muted">先把录像段看完（每段点“看完了”），再做 ${D.cards} 个样本。</p>`;
  if(!cur)cur=(SAM.find(s=>!LAB[s.id])||SAM[0]).id;
  const s=SAM.find(x=>x.id==cur), l=LAB[cur]||{}, n=SAM.filter(x=>LAB[x.id]).length;
- return `<p><b>金框闪的这一下到来前，你最后做的动作是什么？</b>已标 ${n}/${SAM.length}。</p><ul class="muted"><li>刀碰上了就选弹开、格挡或识破。没碰上，选你最后开始的那个动作。</li><li>挨了打也照样选。动作隔了多久不用管，时限由程序按日志算。</li><li>做完之后已经在走、跑、落地、松开防御，选“没有动作”。</li>${s.fired?`<li>这是飞行物：灰框是射出，${s.arrives?'金框是按距离和速度算的到达时刻，不表示打中了你。看到达那一刻。':'到达时刻算不出来，你看它飞到你身边的那一刻。'}</li>`:''}</ul>
+ return `<p><b>到这一下打到你、或金框闪完为止，你最后开始的动作是什么？</b>已标 ${n}/${SAM.length}。</p><ul class="muted"><li>刀碰上了就选弹开、格挡或识破。没碰上，选你最后开始的那个动作。</li><li>金框闪的时候才开始的动作也算，以最后开始的那个为准。</li><li>挨了打也照样选。动作隔了多久不用管，时限由程序按日志算。</li><li>做完之后已经在走、跑、落地、松开防御，选“没有动作”。</li>${s.fired?`<li>这是飞行物：灰框是射出，${s.arrives?'金框是按距离和速度算的到达时刻，不表示打中了你。看到达那一刻。':'到达时刻算不出来，你看它飞到你身边的那一刻。'}</li>`:''}</ul>
  <div class="card sel"><h3>${s.id}　${s.boss_zh}第 ${s.fight} 场　录像 ${fmt(s.video_t0)}</h3><div>${s.move}　<span class="muted">${s.hit}</span></div>
  <div class="bar"><button id="full">▶ 重播（R）</button><button id="slow">▶ 慢放（S）</button><button id="more">▶ 前后多看一点（E）</button></div>
  <div class="opts">${RESP.map(([c,z,d],i)=>`<label><input type="radio" name="fresp" value="${c}" ${l.response==c?'checked':''}><kbd>${RK[i]}</kbd>${z}${d?'<small>'+d+'</small>':''}</label>`).join('')}</div>
@@ -262,7 +264,9 @@ function reviewHTML(){
  <div class="bar"><button class="big" data-clip="${c.id}:1">▶ 播放</button><button data-clip="${c.id}:0.25">▶ 慢放</button></div>
  ${c.items.map((x,i)=>{const a=SAID[x.item]||{};return `<div class="item"><div><button data-at="${c.id}:${i}">${fmt(x.video_t)}</button> <b>${x.question}</b></div>
  <div class="muted">${x.name}${x.what?'：'+x.what:''}　${x.hit}</div><div>程序：<b>${x.program}</b>${x.yours?'　你标的：<b>'+x.yours+'</b>':''}</div>${x.facts?'<div class="muted">日志里（秒，相对这一下）：'+x.facts+'</div>':''}
- <div class="bar" style="margin-top:4px">${SAY.map(([k,z])=>`<button data-answer="${x.item}:${k}" class="${a.answer==k?'on':''}">${z}</button>`).join('')}</div></div>`}).join('')}</div>`).join('')}
+ ${x.note?'<div>你当时的备注：<b>'+esc(x.note)+'</b></div>':''}
+ <div class="bar" style="margin-top:4px">${SAY.map(([k,z])=>`<button data-answer="${x.item}:${k}" class="${a.answer==k?'on':''}">${z}</button>`).join('')}</div>
+ <input type="text" data-rnote="${x.item}" placeholder="复核备注（可以不写，比如正确答案是什么）" value="${esc(reviewNote(x.item))}"></div>`}).join('')}</div>`).join('')}
 
 function enqueue(f){waiting++;queue=queue.then(f).catch(()=>{}).then(()=>{waiting--});return queue}
 async function settled(){while(waiting)await queue}
@@ -298,7 +302,7 @@ async function act(b){const d=b.dataset;
  if(d.sample)return openSample(d.sample);
  if(d.clip){const [id,r]=d.clip.split(':'),c=D.clips.find(c=>c.id==id);clip=id;render();return play(c.recording,c.video_start,c.video_end,+r)}
  if(d.at){const [id,i]=d.at.split(':'),c=D.clips.find(c=>c.id==id),x=c.items[+i];clip=id;return play(c.recording,x.video_t-1,x.video_t+0.6,0.25)}
- if(d.answer){const [item,a]=d.answer.split(':');SAID[item]=(await post('/api/review',{item,answer:a})).row;return render()}
+ if(d.answer){const [item,a]=d.answer.split(':');SAID[item]=(await post('/api/review',{item,answer:a,note:reviewNote(item)})).row;return render()}
  if(b.id=='full')return showCard();if(b.id=='slow')return showCard('slow');if(b.id=='more')return showCard('more');
  if(b.id=='snext')return nextSample();
  if(b.id=='seal'){if(!confirm('封存以后，①②就不能再改了。确定？'))return;await post('/api/seal',{});return location.reload()}
@@ -308,6 +312,12 @@ async function act(b){const d=b.dataset;
 // One change at a time, after every J before it; a second click or key while one is being saved is dropped. J never is.
 async function once(f){if(busy)return;busy=true;try{await settled();await f()}catch(e){}finally{busy=false}}
 document.addEventListener('click',ev=>{const b=ev.target.closest('button,a');if(!b||b.disabled)return;if(b.tagName=='A')ev.preventDefault();b.blur();once(()=>act(b))});
+// A review note goes with the answer; written after it, it is saved when the box is left, in turn before any click after it.
+// Before an answer it is kept on the page (RN) and goes with the answer.
+const RN={}, reviewNote=item=>item in RN?RN[item]:((SAID[item]||{}).note||'');
+document.addEventListener('input',ev=>{const item=ev.target.dataset&&ev.target.dataset.rnote;if(item)RN[item]=ev.target.value});
+document.addEventListener('change',ev=>{const item=ev.target.dataset&&ev.target.dataset.rnote, note=ev.target.value;
+ if(item&&SAID[item]&&SAID[item].answer)enqueue(async()=>{SAID[item]=(await post('/api/review',{item,answer:SAID[item].answer,note})).row})});
 document.addEventListener('keydown',ev=>{const text=ev.target.tagName==='INPUT'&&ev.target.type==='text', k=ev.key.toLowerCase();
  if(ev.ctrlKey||ev.altKey||ev.metaKey||ev.isComposing||ev.keyCode===229)return;     // Enter can end a word of the input method
  const on=tab=='samples'&&cur&&SAM.length;

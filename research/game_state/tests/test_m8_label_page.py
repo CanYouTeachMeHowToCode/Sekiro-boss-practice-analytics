@@ -7,7 +7,7 @@ from http.server import ThreadingHTTPServer
 import pytest
 
 sync_api = pytest.importorskip("playwright.sync_api")
-from test_m8_measure import checkout, fill, folder, rewrite  # noqa: E402, F401  (checkout: the tools' view of the repository)
+from test_m8_measure import cards, checkout, fill, folder, rewrite  # noqa: E402, F401  (checkout: the tools' view of the repository)
 import m8_label  # noqa: E402
 import m8_measure as mm  # noqa: E402
 
@@ -256,4 +256,28 @@ def test_the_clips_are_shown_after_the_score_and_never_before(tmp_path, browser)
     click(page, "[data-answer='A1:wrong']")
     click(page, "[data-answer='A2:unsure']")
     assert [(r["item"], r["answer"]) for r in labels.rows("review_truth")] == [("A1", "wrong"), ("A2", "unsure")]
+    it.server.shutdown()
+
+
+def test_a_review_shows_the_owners_note_and_keeps_one_of_its_own(tmp_path, browser):
+    """The formal run of 2026-12-16 (owner): a clip shows the note written on its card; a note of the review is kept with
+    its answer, whether written before the answer (and the clip played in between) or after it."""
+    labels = folder(tmp_path, mode="rehearsal", inferred=5)
+    fill(labels, wrong=1)
+    card = cards(labels)[0]
+    labels.sample({"sample": card, "response": "jump", "note": "要查 <b>动作</b> id"})
+    mm.seal(labels.out)
+    mm.score(labels.out)
+    it = Page(labels, browser)
+    page, box = it.page, f"[data-rnote='{card}']"
+    assert "你当时的备注：要查 <b>动作</b> id" in page.inner_text("#body")
+    page.fill(box, "应该是格挡")
+    click(page, "[data-clip='R1:1']")                                    # played again: the page is drawn anew
+    assert page.input_value(box) == "应该是格挡"
+    click(page, f"[data-answer='{card}:wrong']")
+    assert [(r["answer"], r["note"]) for r in labels.rows("review_truth")] == [("wrong", "应该是格挡")]
+    page.fill(box, "应该是格挡（掉血）")
+    page.press(box, "Tab")
+    settle(page)
+    assert [(r["answer"], r["note"]) for r in labels.rows("review_truth")] == [("wrong", "应该是格挡（掉血）")]
     it.server.shutdown()

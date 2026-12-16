@@ -282,6 +282,25 @@ def test_the_report_tells_how_long_it_took(tmp_path):
     assert f"最慢的是 {cards(labels)[1]}（101 秒）" in text and "慢放 2 次，重播 2 次，看不清 1 张" in text
 
 
+def test_every_note_goes_with_its_clip_and_into_the_report(tmp_path):
+    """The formal run of 2026-12-16 (owner): the notes were only in samples_truth.csv, and one that asked for Wolf's animation
+    IDs was missed. A note goes with its clip and into the report, an agreeing card's too; a review takes a note of its own."""
+    labels = folder(tmp_path, mode="rehearsal", inferred=8)
+    fill(labels, wrong=1)
+    wrong, same = cards(labels)[0], cards(labels)[3]
+    units = {u["id"]: u for u in mm.load(labels.out, "units")}
+    labels.sample({"sample": wrong, "response": "jump", "note": "看起来在走 | 要查动作 id"})
+    labels.sample({"sample": same, "response": units[unit_of(labels, same)]["response"], "note": " 这一下是突刺 "})
+    text = report(labels)
+    assert [x["note"] for c in mm.load(labels.out, "review") for x in c["items"] if x["item"] == wrong] == ["看起来在走 | 要查动作 id"]
+    assert "### 5. 你写的备注" in text and "2 条。" in text and "### 6. 用时" in text
+    assert "看起来在走 \\| 要查动作 id" in text and "（不同）" in text and "| 这一下是突刺 |" in text and "（一致）" in text
+    labels.review({"item": wrong, "answer": "wrong", "note": "应该是格挡"})
+    mm.score(labels.out)
+    text = (labels.out / "report.md").read_text(encoding="utf-8")
+    assert "3 条。" in text and f"| {wrong} | 复核 | 程序不对 | 应该是格挡 |" in text
+
+
 # ------------------------------------------------------------------------------------- the seal and the versions
 
 

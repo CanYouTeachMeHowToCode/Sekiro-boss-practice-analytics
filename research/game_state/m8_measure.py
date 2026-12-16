@@ -43,7 +43,8 @@ seal checks that every segment is done and every card filled in ("can't tell" is
 tables and the hashes as one batch in <out dir>/sealed/, once. Nothing is scored, and no answer of the program's is shown,
 before that. score reads the sealed labels, writes report.md and the clips for the owner to look at (review.json, shown by
 the page). What the owner says of them goes to review_truth.csv, and another score puts it in the report; the sealed labels
-and the verdict stay.
+and the verdict stay. Every note the owner wrote (on a card, a segment mark or a review) is shown with its clip and listed in
+the report, for Claude to answer one by one before any conclusion (owner, 2026-12-16).
 
 A measurement unit is one hit of the program (Fight.hits), or several of one occurrence and animation whose windows open
 within UNIT_S of each other (a blade and the shockwave it throws two frames later), which the video cannot tell apart.
@@ -659,11 +660,11 @@ def score_segments(segments, rows, lines):
 
 def items(units, key, segments, evidence, seg_rows, labels):
     """Everything left open, the gravest first: [{"item" (a name that does not change), "code", "priority", "name",
-    "question", "effect", where and when, "hit", "yours", "program", "facts"}]."""
+    "question", "effect", where and when, "hit", "yours", "note" (the owner's, on the card or mark), "program", "facts"}]."""
     import m8_settlement as st
     kinds, by_id, out = {**st.KINDS, **OWN_KINDS}, {u["id"]: u for u in units}, []
 
-    def add(item, code, at, t, about, what="", yours=""):
+    def add(item, code, at, t, about, what="", yours="", note=""):
         p, name, question, effect = kinds[code]
         first = about[0] if about else None
         out.append({
@@ -671,6 +672,7 @@ def items(units, key, segments, evidence, seg_rows, labels):
             "recording": at["recording"], "boss": at["boss"], "boss_zh": BOSS_ZH[at["boss"]], "fight": at["fight"],
             "video_t": round(t, 3), "units": [u["id"] for u in about], "occurrence": first["occurrence"] if first else None,
             "hit": "；".join(f"{u['move']} {describe(u)}" for u in about) or "—", "what": what, "yours": yours,
+            "note": note.strip(),
             "program": "；".join(f"{ZH[u['response']]}（{'、'.join(ZH[x] for x in u['outcomes'])}）" for u in about) or "没有这一下",
             "facts": first["facts"] if first else ""})
     for n, a in enumerate(evidence["open"], 1):
@@ -679,7 +681,8 @@ def items(units, key, segments, evidence, seg_rows, labels):
         label, u = labels.get(k["sample"], {}).get("response"), by_id[k["unit"]]
         if label not in (None, "unsure") and not agrees(label, u):
             sure = u["response"] in GIVEN and grade_of(u, evidence) == "strong"
-            add(k["sample"], "against" if sure else "blind", u, u["video_t0"], [u], yours=ZH[label])
+            add(k["sample"], "against" if sure else "blind", u, u["video_t0"], [u], yours=ZH[label],
+                note=labels[k["sample"]].get("note", ""))
     for r in seg_rows:
         if r["answer"] in ("missing", "extra"):
             s = next(s for s in segments if str(s["id"]) == r["segment"])
@@ -688,7 +691,7 @@ def items(units, key, segments, evidence, seg_rows, labels):
             t = float(r["video_t"])
             by = min(s["hits"], key=lambda h: abs(h["video_t0"] - t), default=None) if not h else None
             add(f"P{r['segment']}-{r['row']}", r["answer"], s, t, about, yours=SEGMENT_ANSWERS[r["answer"]],
-                what=f"程序离这里最近的是第 {by['n']} 下，{by['video_t0'] - t:+.2f} 秒" if by else "")
+                what=f"程序离这里最近的是第 {by['n']} 下，{by['video_t0'] - t:+.2f} 秒" if by else "", note=r.get("note", ""))
     return sorted(out, key=lambda x: (x["priority"], list(kinds).index(x["code"]), x["recording"], x["video_t"]))
 
 
@@ -736,10 +739,41 @@ def score_open(found, shown_clips, answers, lines):
     else:
         lines.append("优先级 1–3 的都核实过了，或者没有。")
     if found:
-        lines += ["", "| 编号 | 优先级 | 是什么 | 录像 | 这一下 | 程序的 | 你说的 | 日志里（秒，相对这一下） | 复核 |", "|---|---|---|---|---|---|---|---|---|"]
+        lines += ["", "| 编号 | 优先级 | 是什么 | 录像 | 这一下 | 程序的 | 你说的 | 你的备注 | 日志里（秒，相对这一下） | 复核 |",
+                  "|---|---|---|---|---|---|---|---|---|---|"]
         lines += [f"| {x['item']} | {x['priority']} | {x['name']}{'：' + x['what'] if x['what'] else ''} | {x['recording']} {mmss(x['video_t'])} | "
-                  f"{x['hit']} | {x['program']} | {x['yours'] or '—'} | {x['facts'] or '—'} | "
+                  f"{x['hit']} | {x['program']} | {x['yours'] or '—'} | {cell(x['note']) or '—'} | {x['facts'] or '—'} | "
                   f"{REVIEW_ANSWERS.get(answers.get(x['item'], {}).get('answer'), '没看过')} |" for x in found]
+
+
+def cell(text):
+    """Text for one cell of a markdown table: one line, its bars kept."""
+    return " ".join(str(text or "").split()).replace("|", "\\|")
+
+
+def score_notes(units, key, labels, seg_rows, answers, lines):
+    """Every note the owner wrote: on a card (whether the program agreed or not), a segment mark or a review. Claude answers
+    each one before any conclusion (owner, 2026-12-16: S046's note asked for Wolf's animation IDs, and was missed)."""
+    by_id, rows = {u["id"]: u for u in units}, []
+    for k in key:
+        lab = labels.get(k["sample"], {})
+        if lab.get("note", "").strip():
+            u, said = by_id[k["unit"]], lab.get("response")
+            how = "看不清" if said in (None, "", "unsure") else "一致" if agrees(said, u) else "不同"
+            rows.append((k["sample"], f"{u['move']} {describe(u)}", f"你标{ZH.get(said, '空')}，程序{ZH[u['response']]}（{how}）", lab["note"]))
+    for r in seg_rows:
+        if r.get("note", "").strip():
+            rows.append((f"P{r['segment']}-{r['row']}", f"段 {r['segment']}，{mmss(float(r['video_t']))}",
+                         SEGMENT_ANSWERS.get(r["answer"], r["answer"]), r["note"]))
+    for item, a in sorted(answers.items()):
+        if a.get("note", "").strip():
+            rows.append((item, "复核", REVIEW_ANSWERS.get(a["answer"], a["answer"]), a["note"]))
+    lines += ["", "### 5. 你写的备注", ""]
+    if not rows:
+        lines.append("- 没有。")
+        return
+    lines += [f"{len(rows)} 条。Claude 计分后先逐条回应，再下结论。", "", "| 编号 | 这一下 | 当时 | 备注 |", "|---|---|---|---|"]
+    lines += [f"| {i} | {h} | {s} | {cell(n)} |" for i, h, s, n in rows]
 
 
 def score_time(rows, lines):
@@ -749,7 +783,7 @@ def score_time(rows, lines):
     took = {"segment": Counter(), "card": Counter()}        # one looked at twice took both times
     for r in rows:
         took[r["stage"]][r["id"]] += float(r["seconds"])
-    lines += ["", "### 5. 用时", ""]
+    lines += ["", "### 6. 用时", ""]
     if took["segment"]:
         lines.append(f"- 录像段 {len(took['segment'])} 段，共 {sum(took['segment'].values()):.0f} 秒。")
     if took["card"]:
@@ -785,6 +819,7 @@ def score(out):
     score_inferred(manifest, units, key, labels, lines, reviewed)
     score_segments(segments, seg_rows, lines)
     score_open(found, chosen, answers, lines)
+    score_notes(units, key, labels, seg_rows, answers, lines)
     score_time(read_csv(out / "sealed" / "timing.csv"), lines)
     (out / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     save(out / "review.json", chosen)
