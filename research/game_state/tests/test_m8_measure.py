@@ -31,12 +31,14 @@ def unit(uid, t, response="deflect", where=("v", "genichiro-ashina", 1), **more)
             "expired": None, "facts": "-0.10 垫步", "flags": [], **more}
 
 
-# the plan's three fights, each 260 s long
-FIGHTS = [("v", "genichiro-ashina", 1), ("v", "genichiro-ashina", 2), ("w", "isshin-sword-saint", 1)]
+# the plan's six fights, each 260 s long: the main save's (recording m) and the charm save's (recording c)
+FIGHTS = [("m", "genichiro-ashina", 1), ("m", "isshin-sword-saint", 1), ("m", "isshin-sword-saint", 2),
+          ("c", "genichiro-ashina", 1), ("c", "genichiro-ashina", 2), ("c", "genichiro-ashina", 3)]
+SAVE_OF = {"m": "main", "c": "charm"}
 GRADE = {"says": {}, "values": {}, "number": 1}
 
 
-def folder(tmp_path, mode="formal", inferred=50, left_open=()):
+def folder(tmp_path, mode="formal", inferred=30, left_open=()):
     """A folder drawn as prepare draws it, from made-up fights: in each 100 hits, 2.5 s apart, every third of them inferred.
     The log supports the others but two: unit 1 (nothing for it) and unit 2 (something against it)."""
     out = tmp_path / "run"
@@ -44,7 +46,8 @@ def folder(tmp_path, mode="formal", inferred=50, left_open=()):
     units, found, fights = [], {}, []
     for n, w in enumerate(FIGHTS):
         at = n * 2000.0
-        fights.append({"recording": w[0], "boss": w[1], "fight": w[2], "video_start": at, "video_end": at + 260.0})
+        fights.append({"recording": w[0], "boss": w[1], "fight": w[2], "save": SAVE_OF[w[0]], "wolf_postmax": len(w[0]),
+                       "video_start": at, "video_end": at + 260.0})
         for i in range(100):
             u = unit(len(units), at + 5 + i * 2.5, "dodge" if i % 3 == 0 else "deflect", w)
             units.append(u)
@@ -53,9 +56,10 @@ def folder(tmp_path, mode="formal", inferred=50, left_open=()):
     units[4]["response"] = "lightning"
     found["1"], found["2"], found["4"] = [{**GRADE, "grade": "none"}], [{**GRADE, "grade": "conflict"}], [{**GRADE, "grade": "weak"}]
     config = {"mode": mode, **mm.PLAN, "inferred": inferred, "commit": FROZEN,
-              "recordings": [{"name": "v", "video": "none.mp4", "fights": {"genichiro-ashina": [1, 2]}},
-                             {"name": "w", "video": "none.mp4", "fights": {"isshin-sword-saint": [1]}}]}
-    evidence = {"units": found, "open": [{"recording": "v", "boss": "genichiro-ashina", "fight": 1, "what": "", **a} for a in left_open]}
+              "recordings": [{"name": "m", "save": "main", "video": "none.mp4",
+                              "fights": {"genichiro-ashina": [1], "isshin-sword-saint": [1, 2]}},
+                             {"name": "c", "save": "charm", "video": "none.mp4", "fights": {"genichiro-ashina": [1, 2, 3]}}]}
+    evidence = {"units": found, "open": [{"recording": "m", "boss": "genichiro-ashina", "fight": 1, "what": "", **a} for a in left_open]}
     segments, key = mm.draw(config, units, fights, evidence)
     by_id = {u["id"]: u for u in units}
     samples = [{"id": k["sample"], "recording": by_id[k["unit"]]["recording"], "boss_zh": "", "fight": 1,
@@ -97,6 +101,14 @@ def report(labels):
     return (labels.out / "report.md").read_text(encoding="utf-8")
 
 
+def explain(labels, answers):
+    """Claude's answers from the log: {item: right / wrong}, then the score again."""
+    with open(labels.out / "explained.csv", "w", encoding="utf-8", newline="") as fh:
+        fh.write("item,answer,why\n" + "".join(f"{i},{a},日志里查过\n" for i, a in answers.items()))
+    mm.score(labels.out)
+    return (labels.out / "report.md").read_text(encoding="utf-8")
+
+
 def rewrite(labels, name, change):
     """Change a prepared file and the manifest with it, as a wrong prepare would have written them."""
     data = change(mm.load(labels.out, name))
@@ -110,14 +122,14 @@ def rewrite(labels, name, change):
 # -------------------------------------------------------------------------------------------------- what is drawn
 
 
-def test_the_cards_are_fifty_inferred_all_the_log_does_not_support_and_one_it_does_per_fight(tmp_path):
+def test_the_cards_are_thirty_inferred_all_the_log_does_not_support_and_one_it_does_per_fight(tmp_path):
     labels = folder(tmp_path)
     units, evidence = {u["id"]: u for u in mm.load(labels.out, "units")}, mm.load(labels.out, "evidence")
     inferred, check, control = ({unit_of(labels, c) for c in cards(labels, g)} for g in ("inferred", "check", "control"))
-    assert len(inferred) == 50 and {units[i]["response"] for i in inferred} == {"dodge"} and check == {1, 2}
+    assert len(inferred) == 30 and {units[i]["response"] for i in inferred} == {"dodge"} and check == {1, 2}
     assert sorted(mm.where(units[i]) for i in control) == sorted(FIGHTS)
     assert all(units[i]["response"] in mm.GIVEN and mm.supported(units[i], evidence) for i in control)
-    assert len(labels.samples) == 55
+    assert len(labels.samples) == 38
     config, fights = (mm.load(labels.out, "manifest")[k] for k in ("config", "fights"))
     assert mm.draw(config, list(units.values()), fights, evidence) == (labels.segments, mm.load(labels.out, "key"))      # the seed decides
     for s in labels.segments:                                            # 20 s of each fight, with every hit found in it
@@ -127,8 +139,8 @@ def test_the_cards_are_fifty_inferred_all_the_log_does_not_support_and_one_it_do
 def test_too_few_to_draw_stops(tmp_path):
     labels = folder(tmp_path)
     config, fights = mm.load(labels.out, "manifest")["config"], mm.load(labels.out, "manifest")["fights"]
-    few = [u for u in mm.load(labels.out, "units") if u["id"] < 120]
-    with pytest.raises(SystemExit, match="only 41 inferred units, the plan draws 50: nothing was written"):
+    few = [u for u in mm.load(labels.out, "units") if u["id"] < 80]
+    with pytest.raises(SystemExit, match="only 27 inferred units, the plan draws 30: nothing was written"):
         mm.draw(config, few, fights, {"units": {}, "open": []})
     with pytest.raises(SystemExit, match="shorter than the 20 s segment"):
         mm.draw(config, few, [dict(fights[0], video_end=15.0), *fights[1:]], {"units": {}, "open": []})
@@ -139,10 +151,10 @@ def test_the_page_is_sent_no_answer_and_no_card_before_its_time(tmp_path):
     for s in labels.segments[:-1]:
         labels.finish({"segment": s["id"], "done": True})
     page = labels.page()
-    assert page["samples"] == [] and page["cards"] == 55 and page["clips"] is None
+    assert page["samples"] == [] and page["cards"] == 38 and page["clips"] is None
     with pytest.raises(m8_label.Refused, match="先把录像段看完"):
         labels.sample({"sample": "S001", "response": "dodge"})
-    assert len(labels.finish({"segment": labels.segments[-1]["id"], "done": True})["samples"]) == 55
+    assert len(labels.finish({"segment": labels.segments[-1]["id"], "done": True})["samples"]) == 38
     sent = json.dumps({k: v for k, v in labels.page().items() if k != "cards"}, ensure_ascii=False)
     for word in ("response", "outcomes", "evidence", "grade", "group", "control", "conflict", "facts", "expired", *mm.RESPONSES, *mm.GRADES.values()):
         assert word not in sent, word
@@ -153,19 +165,42 @@ def test_the_page_is_sent_no_answer_and_no_card_before_its_time(tmp_path):
 # ---------------------------------------------------------------------------------------------------- the result
 
 
-def test_only_the_whole_filled_fifty_gives_a_verdict(tmp_path):
-    for name, args, filled, expected in (
-            ("pass", {}, {"wrong": 5}, "**达标**"), ("fail", {}, {"wrong": 6}, "**未达标**"),
-            ("45", {}, {"unsure": 5, "wrong": 4}, "**达标**"), ("44", {}, {"unsure": 6}, "**证据不足（能判断的不够）**"),
-            ("rehearsal", {"mode": "rehearsal", "inferred": 8}, {}, "**演练，不下结论**")):
+def test_the_verdict_is_a_and_b_and_c_is_only_a_diagnosis(tmp_path):
+    """The second round (owner, 2026-12-16): none of MUST_BE_NONE anywhere, and every other open item of priority 1-4 and
+    every hit marked missing or not there explained from the log as the program's right answer. The blind cards do not
+    count: 6 of 30 the owner labelled otherwise still pass."""
+    for name, args, open_, filled, expected in (
+            ("pass", {}, [], {"wrong": 6, "unsure": 3}, "**结论：达标**"),
+            ("unknown", {}, [{"code": "unknown", "video_t": 30.0, "units": [10]}], {}, "**结论：未达标**"),
+            ("again", {}, [{"code": "again", "video_t": 30.0, "units": [9]}], {}, "**结论：未达标**"),
+            ("event", {}, [{"code": "event", "video_t": 30.0, "units": []}], {}, "**结论：待逐个解释（还有 1 处）**"),
+            ("quiet", {}, [{"code": "none", "video_t": 7.5, "units": [1]}], {}, "**结论：达标**"),
+            ("rehearsal", {"mode": "rehearsal", "inferred": 8}, [], {}, "**结论：演练，不下结论**")):
         (tmp_path / name).mkdir()
-        labels = folder(tmp_path / name, **args)
+        labels = folder(tmp_path / name, left_open=open_, **args)
         fill(labels, **filled)
         text = report(labels)
-        assert expected in text.split("### 2.")[1].split("### 3.")[0], name
-        assert text.count("达标**") == (expected in ("**达标**", "**未达标**"))       # the only verdict in the report
-    assert "一致 41，不同 4，看不清 5" in (tmp_path / "45/run/report.md").read_text(encoding="utf-8")
-    assert mm.verdict("formal", 40, 40, 40, 40) == mm.verdict("formal", 50, 45, 45, 45) == "样本不合规，不下结论"
+        assert expected in text.split("### A.")[0], name
+        assert text.count("达标**") == (expected in ("**结论：达标**", "**结论：未达标**")), name      # the only verdict
+    assert "一致 21，不同 6，看不清 3" in (tmp_path / "pass/run/report.md").read_text(encoding="utf-8")
+    labels = m8_label.Labels(tmp_path / "event/run")
+    assert "**结论：达标**" in explain(labels, {"A1": "right"}) and "| 1 | 失败没对上哪一下 |" in explain(labels, {"A1": "right"})
+    text = explain(labels, {"A1": "wrong"})
+    assert "**结论：未达标**" in text and "程序错：日志里查过" in text
+    for bad in ({"A9": "right"}, {"A1": "maybe"}):
+        with pytest.raises(SystemExit, match="explained.csv"):
+            explain(labels, bad)
+
+
+def test_a_hit_marked_missing_waits_for_the_log(tmp_path):
+    labels = folder(tmp_path)
+    fill(labels)
+    s = labels.segments[0]
+    labels.mark({"segment": s["id"], "video_t": s["video_start"] + 5, "answer": "missing"})
+    text = report(labels)
+    assert "**结论：待逐个解释（还有 1 处）**" in text and "你标的漏了或没有的 1 处，逐个对日志查明：程序对 0，程序错 0，还没查 1" in text
+    assert "**结论：达标**" in explain(labels, {"P1-1": "right"})       # the log: no attack of his there
+    assert "**结论：未达标**" in explain(labels, {"P1-1": "wrong"})     # the log: one the program missed
 
 
 def test_the_games_verdicts_are_counted_by_evidence_and_never_pass(tmp_path):
@@ -173,9 +208,9 @@ def test_the_games_verdicts_are_counted_by_evidence_and_never_pass(tmp_path):
     labels = folder(tmp_path)
     fill(labels, answers={1: "guard", 2: "unsure"})
     text = report(labels)
-    part = text.split("### 2.")[0]
-    assert "| 弹开 | 197 | 195 | 0 | 1 | 1 |" in part and "| 雷反 | 1 | 0 | 1 | 0 | 0 |" in part
-    assert "人工看了 5 个：一致 3，不一致 1，看不清 1。其余 193 个没有人看过" in part
+    part = text.split("#### 游戏有判定的应对")[1].split("### B.")[0]
+    assert "| 弹开 | 395 | 393 | 0 | 1 | 1 |" in part and "| 雷反 | 1 | 0 | 1 | 0 | 0 |" in part
+    assert "人工看了 8 个：一致 6，不一致 1，看不清 1。其余 388 个没有人看过" in part
     assert "%" not in part and "达标**" not in part and "合起来" not in text
 
 
@@ -187,7 +222,7 @@ def test_naming_the_action_the_log_calls_too_old_agrees(tmp_path):
     fill(labels)                                                    # says "none" of both
     labels.sample({"sample": first, "response": "dodge"})           # he saw the step; 0.43 s ago is the log's to tell
     text = report(labels)
-    assert "一致 50，不同 0" in text and "一致里有 1 个，你标的是那个动作" in text
+    assert "一致 30，不同 0" in text and "一致里有 1 个，你标的是那个动作" in text
     assert "| 没观察到应对 | 2 | 2 | 2 | 0 | 0 |" in text
 
 
@@ -204,7 +239,8 @@ def test_a_hit_the_owner_could_not_see_is_not_counted_as_there(tmp_path):
     assert f"| {s['id']} | {n} | {n - 2} | 1 | 1 | 1 | 1 |" in text
     assert f"漏掉 1/{found - 1}（确认有的加上漏掉的，看不清的 1 下不算在内）" in text
     lines = []
-    mm.score_segments([dict(s, hits=s["hits"][:1])], [{"segment": "1", "row": "1", "video_t": "0", "hit": "1", "answer": "unsure"}], lines)
+    mm.score_segments([dict(s, hits=s["hits"][:1])], [{"segment": "1", "row": "1", "video_t": "0", "hit": "1", "answer": "unsure"}],
+                      [], {}, lines)
     assert "证据不足" in "".join(lines)                                  # nothing to divide by
 
 
@@ -243,11 +279,11 @@ def test_at_most_seven_clips_the_gravest_first_and_the_rest_not_settled(tmp_path
     assert "给你看的 7 段里有 8 处，其余 7 处只记录" in text
 
 
-def test_the_owners_own_differences_are_open_and_the_verdict_stays_the_blind_one(tmp_path):
+def test_the_owners_own_differences_are_open_and_the_blind_count_stays(tmp_path):
     labels = folder(tmp_path)
     fill(labels, wrong=6)
     labels.mark({"segment": 1, "video_t": labels.segments[0]["video_start"] + 5, "answer": "missing"})
-    assert "**未达标**" in report(labels)
+    assert "**结论：待逐个解释（还有 1 处）**" in report(labels)
     codes = [x["code"] for c in mm.load(labels.out, "review") for x in c["items"]]
     assert codes[0] == "missing" and set(codes[1:]) == {"blind"}        # a missing hit first
     assert "程序离这里最近的是第" in mm.load(labels.out, "review")[0]["items"][0]["what"]
@@ -261,7 +297,7 @@ def test_the_owners_own_differences_are_open_and_the_verdict_stays_the_blind_one
         labels.mark({"segment": 1, "video_t": 10.0, "answer": "missing"})
     mm.score(labels.out)
     text = (labels.out / "report.md").read_text(encoding="utf-8")
-    assert "一致率 44/50 = 0.8800" in text and "**未达标**" in text and "是当时标错了，那样是 50/50。上面的结论不变" in text
+    assert "一致率 24/30 = 0.8000" in text and "**结论：待逐个解释（还有 1 处）**" in text and "是当时标错了，那样是 30/30。上面的数不变" in text
     assert {p.name: p.read_bytes() for p in (labels.out / "sealed").iterdir()} == sealed
 
 
@@ -278,7 +314,7 @@ def test_the_report_tells_how_long_it_took(tmp_path):
     fill(labels, unsure=1)
     labels.sample({"sample": cards(labels)[1], "response": "dodge", "timing": {"seconds": 90, "plays": 3, "slow": 2}})
     text = report(labels)
-    assert "录像段 3 段，共 120 秒" in text and "样本 13 张" in text
+    assert "录像段 6 段，共 240 秒" in text and "样本 16 张" in text
     assert f"最慢的是 {cards(labels)[1]}（101 秒）" in text and "慢放 2 次，重播 2 次，看不清 1 张" in text
 
 
@@ -392,7 +428,7 @@ def test_a_rehearsal_may_be_scored_by_other_code(tmp_path, checkout):
 
 
 @pytest.mark.parametrize("name, change, why", [
-    ("key", lambda k: [x for x in k if x["group"] == "check"] + [x for x in k if x["group"] == "inferred"][:49], "in 49 cards"),
+    ("key", lambda k: [x for x in k if x["group"] == "check"] + [x for x in k if x["group"] == "inferred"][:29], "in 29 cards"),
     ("key", lambda k: [dict(x, unit=next(y["unit"] for y in k if y["group"] == "inferred")) if x["group"] == "inferred" else x for x in k],
      "1 different inferred units"),
     ("key", lambda k: [x for x in k if x["unit"] != 2], "the log does not support"),
@@ -401,7 +437,8 @@ def test_a_rehearsal_may_be_scored_by_other_code(tmp_path, checkout):
     ("segments", lambda s: s[:2], "not one segment per fight"),
     ("segments", lambda s: [dict(s[0], video_end=s[0]["video_end"] + 40)] + s[1:], "segment 1 is not 20 s"),
     ("segments", lambda s: [dict(x, hits=x["hits"][1:]) for x in s], "does not list the hits"),
-    ("manifest", lambda m: {**m, "fights": [m["fights"][0], m["fights"][0], m["fights"][2]]}, "the plan says")])
+    ("manifest", lambda m: {**m, "fights": [m["fights"][0], *m["fights"][:5]]}, "the plan says"),
+    ("manifest", lambda m: {**m, "fights": [dict(f, save="charm") for f in m["fights"]]}, "the plan says")])
 def test_a_formal_draw_that_is_not_the_plans_is_not_sealed(tmp_path, name, change, why):
     labels = folder(tmp_path)
     rewrite(labels, name, change)
@@ -416,17 +453,22 @@ def test_the_formal_measurement_is_the_plans(tmp_path):
     log = {n: tmp_path / f"{n}.csv" for n in "ab"}
     for n, p in log.items():
         p.write_text(n, encoding="utf-8")
-    recordings = [{"name": "a", "log": str(log["a"]), "video": __file__, "fights": {"genichiro-ashina": [1, 2]}},
-                  {"name": "b", "log": str(log["b"]), "video": __file__, "fights": {"isshin-sword-saint": [1]}}]
+    recordings = [{"name": "a", "save": "main", "log": str(log["a"]), "video": __file__,
+                   "fights": {"genichiro-ashina": [1], "isshin-sword-saint": [1, 2]}},
+                  {"name": "b", "save": "charm", "log": str(log["b"]), "video": __file__, "fights": {"genichiro-ashina": [1, 2, 3]}}]
     config = {"mode": "formal", **mm.PLAN, "commit": FROZEN, "recordings": recordings}
     mm.check_config(config)
-    twice = {**recordings[0], "fights": {"genichiro-ashina": [1, 1, 2]}}
-    one = {**recordings[0], "fights": {"genichiro-ashina": [1]}}
-    for change, why in (({"inferred": 30}, "inferred = 30"), ({"segment_s": 60}, "segment_s = 60"), ({"commit": "0"}, "frozen commit"),
-                        ({"recordings": recordings[:1]}, "fights"), ({"segments": 1}, "one segment"), ({"mode": "x"}, "mode"),
-                        ({"recordings": [{**recordings[0], "video": "gone.mp4"}]}, "not there: gone.mp4"),
+    assert mm.PLAN_FIGHTS == {"genichiro-ashina": 4, "isshin-sword-saint": 2}
+    twice = {**recordings[0], "fights": {"genichiro-ashina": [1, 1], "isshin-sword-saint": [1, 2]}}
+    isshin = {**recordings[0], "fights": {"isshin-sword-saint": [1, 2]}}
+    castle = {**recordings[0], "name": "copy", "fights": {"genichiro-ashina": [1]}}
+    for change, why in (({"inferred": 50}, "inferred = 50"), ({"segment_s": 60}, "segment_s = 60"), ({"commit": "0"}, "frozen commit"),
+                        ({"recordings": recordings[:1]}, "the charm save's fights {}"), ({"segments": 1}, "one segment"),
+                        ({"mode": "x"}, "mode"), ({"recordings": [{**recordings[0], "video": "gone.mp4"}]}, "not there: gone.mp4"),
                         ({"recordings": [twice, recordings[1]]}, "listed twice"),
-                        ({"recordings": [one, {**one, "name": "copy"}, recordings[1]]}, "the same log")):
+                        ({"recordings": [{**recordings[0], "save": "x"}, recordings[1]]}, "save 'x'"),
+                        ({"recordings": [{**recordings[1], "save": "main"}, recordings[0]]}, "the charm save's fights"),
+                        ({"recordings": [isshin, castle, recordings[1]]}, "the same log")):
         with pytest.raises(SystemExit, match=why):
             mm.check_config({**config, **change})
     (tmp_path / "there").mkdir()
@@ -447,6 +489,11 @@ def test_a_formal_run_takes_the_first_fights_after_the_freeze_each_once():
     assert "left out without a reason" in check([chosen[0], fight(3000, 4), chosen[2]], [left_out])[0]
     assert check([chosen[0], fight(3000, 4), chosen[2]], [{**left_out, "reason": "录像损坏"}]) == []
     assert check(chosen, [fight(900, 9, reason=None), fight(4000, 5, reason=None), fight(2000.4, 1, "copy", reason=None)]) == []
+    saves = [dict(chosen[0], save="main", wolf_postmax=420), dict(chosen[1], save="charm", wolf_postmax=120),
+             dict(chosen[2], save="main", wolf_postmax=420)]
+    assert check(saves) == []
+    assert "not one save" in check([dict(saves[0], wolf_postmax=300), *saves[1:]])[0]      # two saves in one recording
+    assert "one save in both" in check([saves[0], dict(saves[1], wolf_postmax=420), saves[2]])[0]
 
 
 # ---------------------------------------------------------------------------------------------------- the labels

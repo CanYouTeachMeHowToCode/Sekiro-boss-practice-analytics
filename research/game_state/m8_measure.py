@@ -1,32 +1,37 @@
-"""The M8 measurement (research/failure_attribution/plan_m8.md, step 3 "测量规则", the simple plan of 2026-12-14): draw what the
-owner looks at, seal the labels, score them against the frozen analysis.
+"""The M8 measurement (research/failure_attribution/plan_m8.md, step 3 "测量规则" and step 4's second round, owner 2026-12-16):
+draw what the owner looks at, seal the labels, score them against the frozen analysis.
 
 Usage: python -I m8_measure.py prepare <config.json> <out dir>
        python -I m8_measure.py seal <out dir>                   (the labelling page's button does the same)
        python -I m8_measure.py score <out dir>
 
-What is told apart, each with its own answer:
-  1. the responses the game gave a verdict on (GIVEN: deflect, guard, Mikiri, lightning): what else the log says of them
-     (m8_settlement.py), graded, all of them. No accuracy and no pass mark: the log agreeing with itself is not a person
-     having seen it
-     (the ones it has nothing for, or something against, are cards too, and one it supports per fight, at random: so few
-     that they only keep the owner from knowing what a card is)
-  2. the responses inferred from what Wolf was doing (INFERRED), labelled by the owner, blind: `inferred` of them drawn at
-     random from all in the fights. This has the pass mark
-  3. whether hits are missing or too many: in a short segment of each fight the page shows the hits the program found, not
-     its answers, and the owner says which are missing or not there
-  4. what is left open (m8_settlement.scan() and the owner's own differences): all listed by what it would change, at most
-     REVIEW clips of it shown to the owner after the score, and the rest reported as not looked at, never as right
+The second round goes by the log (owner, 2026-12-16: the log can be the ground truth). Two saves, each its own recording and
+log (PLAN_SAVES: the main save without Kuro's Charm, and one with it). What is told apart, each with its own answer:
+  A. the automatic check of every hit of the fights, nothing drawn (m8_settlement.scan()): no animation of Wolf's the class
+     table does not know, no evidence against a verdict of the game, no action the independent recount reads otherwise
+     (MUST_BE_NONE); every other open item of priority 1-4 explained from the log; the responses the game gave a verdict
+     on (GIVEN) graded by what else the log says of them, the ones it has nothing for listed. Part of the verdict
+  B. whether hits are missing or too many: in a segment of each fight the page shows the hits the program found, not its
+     answers, and the owner says which are missing or not there; each mark explained from the log. Part of the verdict
+  C. the responses inferred from what Wolf was doing (INFERRED), labelled by the owner, blind: `inferred` of them drawn at
+     random from all in the fights, with every verdict of the game the log has nothing for, or something against, and one
+     it supports per fight (so the owner cannot tell what a card is). A diagnosis, no pass mark: each difference is
+     looked up in the log
+  what is left open (A, B and C's differences) is listed by what it would change, at most REVIEW clips of it shown to
+  the owner after the score. Claude looks each item to explain up in the log and writes the answer in explained.csv
+  (item, answer: right when the program is, wrong when it is not, why); the verdict (verdict()) is passed when A finds
+  none of MUST_BE_NONE and every item to explain is right, failed when any is wrong, and waits until all are.
 
 config.json:
-    {"mode": "formal", "commit": "<the frozen commit>", "seed": 20261213, "segment_s": 20, "inferred": 50,
-     "recordings": [{"name": "...", "log": "<fights_*.csv>", "video": "<mp4>", "offset": <t_unix - video time, from
-                     measure_prep.py offset>, "fights": {"genichiro-ashina": [1, 2]},
+    {"mode": "formal", "commit": "<the frozen commit>", "seed": 20261213, "segment_s": 20, "inferred": 30,
+     "recordings": [{"name": "...", "save": "main" or "charm", "log": "<fights_*.csv>", "video": "<mp4>",
+                     "offset": <t_unix - video time, from measure_prep.py offset>, "fights": {"genichiro-ashina": [1]},
                      "skipped": {"genichiro-ashina": {"3": "why"}}}]}
     fights: the boss's fights in the log that are measured, by their number in it (measure_prep.py checks).
     skipped: earlier fights that are left out, each with its reason (a broken recording or log, shorter than a segment);
     a formal run refuses to pass over one without it.
-    mode "formal" is held to the plan (PLAN, PLAN_FIGHTS: the first ones after the freeze, each once) and to a clean checkout
+    mode "formal" is held to the plan (PLAN, PLAN_SAVES: the first ones after the freeze, each once, the fights of a save
+    all of one Wolf's posture maximum and the saves' different) and to a clean checkout
     of `commit`, when it is prepared, sealed and scored; "rehearsal" may be smaller (a "segments" count too), says so in the
     report and never gives a verdict.
 
@@ -44,7 +49,8 @@ tables and the hashes as one batch in <out dir>/sealed/, once. Nothing is scored
 before that. score reads the sealed labels, writes report.md and the clips for the owner to look at (review.json, shown by
 the page). What the owner says of them goes to review_truth.csv, and another score puts it in the report; the sealed labels
 and the verdict stay. Every note the owner wrote (on a card, a segment mark or a review) is shown with its clip and listed in
-the report, for Claude to answer one by one before any conclusion (owner, 2026-12-16).
+the report, for Claude to answer one by one before any conclusion (owner, 2026-12-16). explained.csv is Claude's, read by
+every score; the sealed labels never change.
 
 A measurement unit is one hit of the program (Fight.hits), or several of one occurrence and animation whose windows open
 within UNIT_S of each other (a blade and the shockwave it throws two frames later), which the video cannot tell apart.
@@ -68,15 +74,20 @@ sys.path.insert(0, str(REPO / "analysis"))
 sys.path.insert(0, str(HERE))
 from sekiro_analysis.gamelog import attribution as fa, bosses, fights  # noqa: E402
 
-# what the plan fixes for the formal measurement (owner, 2026-12-13 and 2026-12-14)
-PLAN = {"seed": 20261213, "segment_s": 20, "inferred": 50}
-PLAN_FIGHTS = {"genichiro-ashina": 2, "isshin-sword-saint": 1}
+# what the plan fixes for the formal measurement (owner, 2026-12-13 and 2026-12-14; the second round 2026-12-16)
+PLAN = {"seed": 20261213, "segment_s": 20, "inferred": 30}
+# the saves and their fights: the main save without Kuro's Charm, and one with it, which has only castle Genichiro
+PLAN_SAVES = {"main": {"genichiro-ashina": 1, "isshin-sword-saint": 2}, "charm": {"genichiro-ashina": 3}}
+PLAN_FIGHTS = dict(sum((Counter(v) for v in PLAN_SAVES.values()), Counter()))
+# A: none of these at all, anywhere in the fights; the other open items of priority 1-4, and B's marks, are explained
+MUST_BE_NONE = ("unknown", "conflict", "again")
+TO_EXPLAIN_OWN = ("missing", "extra")
+EXPLAINED_FIELDS = ["item", "answer", "why"]
+EXPLAINED_ANSWERS = {"right": "程序对", "wrong": "程序错"}
 PLAN_FILE = "research/failure_attribution/plan_m8.md"
 NOT_THE_PLAN = "not the formal measurement of the plan, nothing was written:\n  "
 UNIT_S = 0.1                    # hits of one occurrence and animation opening this close are one unit
 EDGE_S = 0.25                   # a missing hit this close to a segment's edge is left out
-JUDGEABLE_MIN = 45              # fewer judgeable ones of the inferred 50 and the result is "evidence insufficient"
-BAR = 0.90
 REVIEW = 7                      # at most this many clips are shown after the score
 ONE_CLIP_S = 1.5                # what is open this close together is looked at in one clip
 REAL = ("damage", "posture_break", "death", "both_recoil")
@@ -190,6 +201,7 @@ def build_units(config):
     units, fight_list, members_of, left_open, passed = [], [], {}, [], []
     for rec in config["recordings"]:
         shift = shift_of(rec)
+        wolf = [(t, w[2]) for t, w, _ in fights.read_frames(rec["log"]) if w is not None]
         all_bosses = {slug: [] for slug in PLAN_FIGHTS} if config["mode"] == "formal" else {}      # to see a fight left out
         for slug, wanted in {**all_bosses, **rec["fights"]}.items():
             boss = bosses.get(slug)
@@ -206,7 +218,9 @@ def build_units(config):
                 f, found, anomalies = result[fi - 1]
                 at = f.start_s + shift                                    # the fight's start in the video
                 place = {"recording": rec["name"], "boss": slug, "fight": fi}
-                fight_list.append({**place, "video_start": at, "video_end": at + f.duration_s, "posture_scale": scale,
+                maxima = Counter(m for t, m in wolf if f.start_s <= t <= f.start_s + f.duration_s)
+                fight_list.append({**place, "save": rec.get("save"), "video_start": at, "video_end": at + f.duration_s,
+                                   "posture_scale": scale, "wolf_postmax": maxima.most_common(1)[0][0] if maxima else None,
                                    "unix_start": at + rec["offset"], "unix_end": at + f.duration_s + rec["offset"]})
                 volley = Counter((h.occurrence, h.animation) for h in f.hits if h.kind == "bullet")
                 last, unit_of = st.last_actions(log, f), {}
@@ -264,14 +278,18 @@ def where(x):
 def plan_problems(config):
     """What of a formal config is not the plan's."""
     wrong = [f"{k} = {config.get(k)}, the plan says {v}" for k, v in PLAN.items() if config.get(k) != v]
-    count = Counter()
+    count = {save: Counter() for save in PLAN_SAVES}
     for r in config["recordings"]:
+        if r.get("save") not in PLAN_SAVES:
+            wrong.append(f"{r['name']}: save {r.get('save')!r}, the plan's saves are {', '.join(PLAN_SAVES)}")
+            continue
         for slug, ns in r["fights"].items():
-            count[slug] += len(ns)
+            count[r["save"]][slug] += len(ns)
             if len(set(ns)) != len(ns):
                 wrong.append(f"{r['name']}: a fight of {slug} is listed twice, {ns}")
-    if dict(count) != PLAN_FIGHTS:
-        wrong.append(f"fights {dict(count)}, the plan says {PLAN_FIGHTS}")
+    for save, want in PLAN_SAVES.items():
+        if dict(+count[save]) != want:
+            wrong.append(f"the {save} save's fights {dict(+count[save])}, the plan says {want}")
     if "segments" in config:
         wrong.append('every fight gets one segment; remove "segments"')
     return wrong
@@ -303,6 +321,13 @@ def fight_problems(fight_list, passed, frozen_at):
     name = lambda f: f"{f['recording']} {f['boss']} {f['fight']}"
     wrong = [f"{name(a)} and {name(b)} are the same fight" for i, a in enumerate(fight_list) for b in fight_list[:i] if overlap(a, b)]
     wrong += [f"{name(f)} was fought before the freeze" for f in fight_list if f["unix_start"] < frozen_at]
+    maxima = {}
+    for f in fight_list:
+        maxima.setdefault(f.get("save"), set()).add(f.get("wolf_postmax"))
+    wrong += [f"the {save} save's fights have Wolf's posture maximum {sorted(m, key=str)}: not one save"
+              for save, m in maxima.items() if len(m) > 1]
+    if len(maxima) > 1 and len(set().union(*maxima.values())) < len(maxima):
+        wrong.append("two saves have the same Wolf's posture maximum: one save in both?")
     for p in passed:
         mine = [f for f in fight_list if f["boss"] == p["boss"]]
         if frozen_at <= p["unix_start"] < max((f["unix_start"] for f in mine), default=0) and not p["reason"] and \
@@ -312,12 +337,15 @@ def fight_problems(fight_list, passed, frozen_at):
 
 
 def drawn_problems(config, fight_list, units, evidence, segments, key, samples):
-    """What of a formal draw is not the plan's: three fights with a segment and all its hits each, the inferred units drawn,
+    """What of a formal draw is not the plan's: each save's fights with a segment and all its hits each, the inferred units drawn,
     every verdict of the game the log does not support, and one it does per fight."""
     by_id = {u["id"]: u for u in units}
     wrong = []
-    if dict(Counter(f["boss"] for f in fight_list)) != PLAN_FIGHTS or len({where(f) for f in fight_list}) != len(fight_list):
-        wrong.append(f"the fights are {[where(f) for f in fight_list]}, the plan says {PLAN_FIGHTS}")
+    per_save = {}
+    for f in fight_list:
+        per_save.setdefault(f.get("save"), Counter())[f["boss"]] += 1
+    if {k: dict(v) for k, v in per_save.items()} != PLAN_SAVES or len({where(f) for f in fight_list}) != len(fight_list):
+        wrong.append(f"the fights are {[(f.get('save'), *where(f)) for f in fight_list]}, the plan says {PLAN_SAVES}")
     if sorted(where(s) for s in segments) != sorted(where(f) for f in fight_list):
         wrong.append("not one segment per fight")
     for s in segments:
@@ -565,15 +593,46 @@ def mmss(t):
     return f"{int(t // 60)}:{t % 60:05.2f}"
 
 
-def verdict(mode, drawn, labelled, judged, right):
-    """What the inferred cards say: only the plan's 50, all of them filled in, can pass or fail."""
+def to_explain(found):
+    """The open items the verdict needs explained from the log: A's of priority 1-4 other than MUST_BE_NONE, and the hits
+    the owner marked missing or not there in B."""
+    import m8_settlement as st
+    return [x for x in found if x["code"] in TO_EXPLAIN_OWN or
+            (x["code"] in st.KINDS and x["priority"] <= 4 and x["code"] not in MUST_BE_NONE)]
+
+
+def read_explained(out, found):
+    """explained.csv, Claude's answers from the log: {item: row}. An item that is not open or an answer that is not one of
+    EXPLAINED_ANSWERS stops the score."""
+    rows, known = read_csv(Path(out) / "explained.csv"), {x["item"] for x in found}
+    if bad := [r.get("item") for r in rows if r.get("item") not in known or r.get("answer") not in EXPLAINED_ANSWERS]:
+        raise SystemExit(f"explained.csv: not an open item, or not right / wrong: {', '.join(map(str, bad))}")
+    if len({r["item"] for r in rows}) != len(rows):
+        raise SystemExit("explained.csv: an item is there twice")
+    return {r["item"]: r for r in rows}
+
+
+def verdict(mode, auto, explain, explained):
+    """The second round's (owner, 2026-12-16): failed when A finds any of MUST_BE_NONE, or an item to explain turns out to
+    be the program's error; passed when every one of them is the program's right answer; until then it waits."""
     if mode != "formal":
         return "演练，不下结论"
-    if drawn != PLAN["inferred"] or labelled != drawn:
-        return "样本不合规，不下结论"
-    if judged < JUDGEABLE_MIN:
-        return "证据不足（能判断的不够）"
-    return "达标" if right / judged >= BAR else "未达标"
+    if auto or any(explained.get(x["item"], {}).get("answer") == "wrong" for x in explain):
+        return "未达标"
+    pending = sum(explained.get(x["item"], {}).get("answer") != "right" for x in explain)
+    return f"待逐个解释（还有 {pending} 处）" if pending else "达标"
+
+
+def score_auto(found, explain, explained, lines):
+    """A: what the automatic check of every hit of the fights found."""
+    import m8_settlement as st
+    count = Counter(x["code"] for x in found)
+    mine = [x for x in explain if x["code"] not in TO_EXPLAIN_OWN]
+    done = Counter(explained.get(x["item"], {}).get("answer") for x in mine)
+    lines += ["### A. 自动核对：每场每一下都查，不抽样", "", "| 要求 | 结果 |", "|---|---|"]
+    lines += [f"| {st.KINDS[c][1]}：必须是 0 | {count[c]}{'' if not count[c] else '，不通过'} |" for c in MUST_BE_NONE]
+    lines += [f"| 其余 1–4 级待查项：逐个对日志查明 | {len(mine)} 处：程序对 {done['right']}，程序错 {done['wrong']}，"
+              f"还没查 {len(mine) - done['right'] - done['wrong']} |", ""]
 
 
 def score_given(units, key, evidence, labels, lines):
@@ -588,8 +647,8 @@ def score_given(units, key, evidence, labels, lines):
             label, u = labels.get(k["sample"], {}).get("response"), by_id[k["unit"]]
             cards["unsure" if label == "unsure" else "same" if label == u["response"] else "other"] += 1
     total = sum((sum(r.values()) for r in rows.values()))
-    lines += ["### 1. 游戏有判定的应对：日志里的旁证", "",
-              "不算准确率，也不下达标结论：旁证和识别来自同一份日志，一致只说明日志自己说得通，不等于有人看过。", "",
+    lines += ["#### 游戏有判定的应对：日志里的旁证", "",
+              "不算准确率：旁证和识别来自同一份日志，一致只说明日志自己说得通，不等于有人看过。矛盾的算在上表里，没有痕迹的都列在第 4 节。", "",
               "| 程序说是 | 一共 | " + " | ".join(GRADES.values()) + " |", "|---|---|---|---|---|---|"]
     lines += [f"| {ZH[c]} | {sum(rows[c].values())} | " + " | ".join(str(rows[c][g]) for g in GRADES) + " |" for c in GIVEN]
     seen = sum(cards.values())
@@ -614,15 +673,14 @@ def score_inferred(manifest, units, key, labels, lines, reviewed):
     lo, hi = wilson(right, len(judged))
     pool, fights_n = sum(u["response"] in INFERRED for u in units), len(manifest["fights"])
     unsure = sum(r == "unsure" for r, _ in cards)
-    lines += ["", "### 2. 程序推断的应对：你盲标", "",
+    lines += ["", "### C. 盲标：程序推断的应对（诊断，不作门槛）", "",
               f"- {fights_n} 场里一共 {pool} 个单位，随机抽了 {len(cards)} 个：一致 {right}，不同 {len(judged) - right}，看不清 {unsure}。",
-              f"- 一致率 {right}/{len(judged)} = {right / max(1, len(judged)):.4f}（不四舍五入看是否 ≥ {BAR}），Wilson 95% 区间 {lo:.3f}–{hi:.3f}，"
-              "只描述这几场，不能推到别的玩家或 Boss。"
-              f"**{verdict(manifest['mode'], len(cards), sum(r is not None for r, _ in cards), len(judged), right)}**。",
+              f"- 一致率 {right}/{len(judged)} = {right / max(1, len(judged)):.4f}，Wilson 95% 区间 {lo:.3f}–{hi:.3f}，"
+              "只描述这几场，不能推到别的玩家或 Boss。每处不同都对日志查原因（第 4 节“你和程序不同”）。",
               f"- 一致里有 {late} 个，你标的是那个动作，程序因为隔得太久记成“没观察到应对”：隔了多久由日志算，算一致。"]
     wrong_then = sum(u["id"] in reviewed for r, u in judged if not agrees(r, u))
     if wrong_then:
-        lines.append(f"- 复核后你说 {wrong_then} 个是当时标错了，那样是 {right + wrong_then}/{len(judged)}。上面的结论不变。")
+        lines.append(f"- 复核后你说 {wrong_then} 个是当时标错了，那样是 {right + wrong_then}/{len(judged)}。上面的数不变。")
     lines += ["", "| 程序说是 | 一共 | 抽到 | 一致 | 你标成别的 | 看不清 |", "|---|---|---|---|---|---|"]
     for c in INFERRED:                                  # every class, the ones with no card too
         mine = [(r, u) for r, u in cards if u["response"] == c]
@@ -636,9 +694,10 @@ def score_inferred(manifest, units, key, labels, lines, reviewed):
                      f"- {f['recording']} {BOSS_ZH[f['boss']]}第 {f['fight']} 场：{sum(agrees(r, u) for r, u in here)}/{len(here)}")
 
 
-def score_segments(segments, rows, lines):
-    """Missing hits and hits that are not there, in the segments. One the owner was not sure of is not counted as there."""
-    lines += ["", "### 3. 有没有漏掉或多出来", "", "| 段 | 程序找到 | 你确认有 | 你说没有 | 看不清 | 你说漏了 | 边界不计 |", "|---|---|---|---|---|---|---|"]
+def score_segments(segments, rows, explain, explained, lines):
+    """B: missing hits and hits that are not there, in the segments. One the owner was not sure of is not counted as there.
+    Each hit marked missing or not there is explained from the log."""
+    lines += ["", "### B. 录像段：有没有漏掉或多出来", "", "| 段 | 程序找到 | 你确认有 | 你说没有 | 看不清 | 你说漏了 | 边界不计 |", "|---|---|---|---|---|---|---|"]
     total = Counter()
     for s in segments:
         mine = [r for r in rows if r["segment"] == str(s["id"])]
@@ -655,7 +714,11 @@ def score_segments(segments, rows, lines):
         lines += ["", f"- 漏掉 {total['missing']}/{real}（确认有的加上漏掉的，看不清的 {total['unsure']} 下不算在内），Wilson 95% 区间 {lo:.1%}–{hi:.1%}。"]
     else:
         lines += ["", "- 没有一下能确认，证据不足。"]
-    lines.append("- 辅助发现，不作达标条件：段短，金框又有提示作用，没发现问题，也不能说明整场没有漏。")
+    marks = [x for x in explain if x["code"] in TO_EXPLAIN_OWN]
+    done = Counter(explained.get(x["item"], {}).get("answer") for x in marks)
+    lines.append(f"- 你标的漏了或没有的 {len(marks)} 处，逐个对日志查明：程序对 {done['right']}，程序错 {done['wrong']}，"
+                 f"还没查 {len(marks) - done['right'] - done['wrong']}。")
+    lines.append("- 段短，金框又有提示作用：这里没发现问题，也不能说明整场没有漏；整场的由 A 查。")
 
 
 def items(units, key, segments, evidence, seg_rows, labels):
@@ -715,12 +778,14 @@ def clips(found):
     return out
 
 
-def score_open(found, shown_clips, answers, lines):
-    """Everything left open, by kind: how much of it was looked at, and what the rest could change."""
+def score_open(found, shown_clips, answers, explained, lines):
+    """Everything left open, by kind: how much of it was looked at, and what the rest could change; the ones the verdict
+    needs explained, and what the log said of each."""
     import m8_settlement as st
     kinds = {**st.KINDS, **OWN_KINDS}
     asked = {x["item"] for c in shown_clips for x in c["items"]}
-    lines += ["", "### 4. 还没有定论的地方", "", "全部由程序扫出来。没看过的就是没核实，不算对。", "",
+    lines += ["", "### 4. 还没有定论的地方", "", "全部由程序扫出来，加上你和程序不同的。没看过、没查过的就是没核实，不算对。"
+              "“日志里查明”是 Claude 对日志查的（explained.csv），“复核”是你看片段说的。", "",
               "| 优先级 | 是什么 | 一共 | 程序对 | 程序不对 | 看不出来 | 没看过 | 会影响什么 |", "|---|---|---|---|---|---|---|---|"]
     open_high = Counter()
     for code in sorted({x["code"] for x in found}, key=lambda c: (kinds[c][0], list(kinds).index(c))):
@@ -733,17 +798,27 @@ def score_open(found, shown_clips, answers, lines):
     if not found:
         lines.append("| — | 没有 | 0 | 0 | 0 | 0 | 0 | — |")
     lines += ["", f"给你看的 {len(shown_clips)} 段里有 {len(asked)} 处，其余 {len(found) - len(asked)} 处只记录。"]
+    open_high = Counter({k: n for k, n in open_high.items()})
+    for x in found:                                 # what the log settled is not open
+        if x["priority"] <= 3 and explained.get(x["item"]) and answers.get(x["item"], {}).get("answer") in (None, "unsure"):
+            open_high[x["name"]] -= 1
+    open_high = +open_high
     if open_high:
         lines.append(f"**优先级 1–3 还有 {sum(open_high.values())} 处没有核实**（{'、'.join(f'{k} {n}' for k, n in open_high.items())}）："
                      "相关的那几下，M8 的应对和 M7 的建议都只能记成未知。")
     else:
         lines.append("优先级 1–3 的都核实过了，或者没有。")
     if found:
-        lines += ["", "| 编号 | 优先级 | 是什么 | 录像 | 这一下 | 程序的 | 你说的 | 你的备注 | 日志里（秒，相对这一下） | 复核 |",
-                  "|---|---|---|---|---|---|---|---|---|---|"]
+        lines += ["", "| 编号 | 优先级 | 是什么 | 录像 | 这一下 | 程序的 | 你说的 | 你的备注 | 日志里（秒，相对这一下） | 日志里查明 | 复核 |",
+                  "|---|---|---|---|---|---|---|---|---|---|---|"]
         lines += [f"| {x['item']} | {x['priority']} | {x['name']}{'：' + x['what'] if x['what'] else ''} | {x['recording']} {mmss(x['video_t'])} | "
                   f"{x['hit']} | {x['program']} | {x['yours'] or '—'} | {cell(x['note']) or '—'} | {x['facts'] or '—'} | "
+                  f"{explained_cell(explained.get(x['item']))} | "
                   f"{REVIEW_ANSWERS.get(answers.get(x['item'], {}).get('answer'), '没看过')} |" for x in found]
+
+
+def explained_cell(row):
+    return f"{EXPLAINED_ANSWERS[row['answer']]}：{cell(row.get('why'))}" if row else "—"
 
 
 def cell(text):
@@ -814,11 +889,17 @@ def score(out):
     found = items(units, key, segments, evidence, seg_rows, labels)
     chosen = clips(found)
     answers = {r["item"]: r for r in read_csv(out / "review_truth.csv")}
+    explained, explain = read_explained(out, found), to_explain(found)
+    auto = [x for x in found if x["code"] in MUST_BE_NONE]
     reviewed = {x["units"][0] for x in found if x["code"] in ("blind", "against") and answers.get(x["item"], {}).get("answer") == "right"}
+    lines += [f"**结论：{verdict(manifest['mode'], auto, explain, explained)}**", "",
+              "达标的条件（你定，2026-12-16）：A 自动核对里“必须是 0”的三项都是 0，A 其余 1–4 级待查项和 B 里你标的每一处，"
+              "对日志查明都是程序对；有一处是程序错就未达标。C 只作诊断。", ""]
+    score_auto(found, explain, explained, lines)
     score_given(units, key, evidence, labels, lines)
+    score_segments(segments, seg_rows, explain, explained, lines)
     score_inferred(manifest, units, key, labels, lines, reviewed)
-    score_segments(segments, seg_rows, lines)
-    score_open(found, chosen, answers, lines)
+    score_open(found, chosen, answers, explained, lines)
     score_notes(units, key, labels, seg_rows, answers, lines)
     score_time(read_csv(out / "sealed" / "timing.csv"), lines)
     (out / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")

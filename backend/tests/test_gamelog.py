@@ -388,11 +388,12 @@ def test_wolfs_posture_tells_a_guard_pressed_in_the_frame_of_the_hit():
 
 
 def test_the_posture_scale_is_calibrated_on_the_logs_deflects():
-    """settle(): the median over the log's deflects of melee hits with one AtkStam, pressed earlier; at least five."""
+    """settle(): the median over the log's deflects of melee hits with one AtkStam, pressed earlier; at least five; for
+    each save in the log apart (told by Wolf's posture maximum), the whole log's for a save with too few."""
     from sekiro_analysis.gamelog import responses
 
-    def hit(unit=None, repress=None):
-        h = {"response": "deflect", "flags": []}
+    def hit(unit=None, repress=None, save=120):
+        h = {"response": "deflect", "flags": [], "_save": save}
         if unit is not None:
             h["_unit"] = unit
         if repress is not None:
@@ -402,11 +403,18 @@ def test_the_posture_scale_is_calibrated_on_the_logs_deflects():
     candidate = {"lost": 70, "left": 50, "stam": {9}, "cost_hp": False, "physical_only": True}
     one = [hit(3.4), hit(3.5), hit(repress=dict(candidate))]
     two = [hit(3.44), hit(3.3), hit(3.6)]
-    assert responses.settle([one, two]) == 3.44
+    assert responses.settle([one, two]) == {120: 3.44}
     assert one[2]["response"] == "guard" and one[2]["flags"] == ["repress"]     # 70 / (9 x 3.44) = 2.26
-    assert all("_unit" not in h and "_repress" not in h for h in one + two)
+    assert all(k not in h for h in one + two for k in ("_unit", "_repress", "_save"))
     few = [hit(3.44), hit(repress=dict(candidate))]
-    assert responses.settle([few]) is None and few[1]["response"] == "deflect"   # too few: the HP, none lost
+    assert responses.settle([few]) == {120: None} and few[1]["response"] == "deflect"   # too few: the HP, none lost
+    # two saves in one log: the main save's 4.0 would call the charm save's guard (70 = 2.26 x 9 x 3.44) a deflect's
+    main = [hit(4.0, save=420) for _ in range(5)]
+    charm = [hit(3.44), hit(3.43), hit(3.45), hit(3.44), hit(3.46), hit(repress=dict(candidate))]
+    assert responses.settle([main, charm]) == {420: 4.0, 120: 3.44} and charm[-1]["response"] == "guard"
+    main = [hit(4.0, save=420) for _ in range(5)]
+    lone = [hit(repress=dict(candidate), save=300)]                     # a save with no deflects: the whole log's
+    assert responses.settle([main, lone])[420] == 4.0 and lone[0]["response"] == "guard"   # 70 / 36 = 1.94
 
 
 def test_a_press_right_after_a_deflect_is_the_layer_and_the_guard_raised_from_it():

@@ -75,7 +75,7 @@ A failure (attribution.merge) is traced to the hits of its events; an event that
 """
 import csv
 from bisect import bisect_left, bisect_right
-from collections import defaultdict
+from collections import Counter, defaultdict
 from functools import lru_cache
 from itertools import combinations
 from pathlib import Path
@@ -141,7 +141,8 @@ UNKNOWN_SPAN = 1.0              # unknown animations of his this long before a h
 # (tables/attack_posture.csv, from the game's attack params) times what one AtkStam costs on the save, is about 1 for a
 # deflect and 2 for a guard (a shot's 0.92 and 1.87). What one AtkStam costs differs by save (4.0 on the owner's main
 # save, 3.44 on the save with Kuro's Charm, 3.53 to 3.56 on a tester's): settle() takes the median over a log's deflects
-# of melee hits with one AtkStam.
+# of melee hits with one AtkStam, for each save in it apart (a save told by Wolf's posture maximum in the fight; owner,
+# 2026-12-16), or over the whole log when a save has too few.
 DEFLECTED, GUARDED = (0.8, 1.2), (1.7, 2.3)
 CALIBRATE = 5                   # at least this many deflects to calibrate a log
 POSTURE_WINDOW = (0.08, 0.03)   # Wolf's posture falls from this long before a hit's contact to this long after it
@@ -513,18 +514,26 @@ def repressed(c, scale):
 
 def settle(fights_hits):
     """Settles the deflects pressed in the frame of their hit that read_hits() left open, over the hits of all the
-    fights of one log: first what one AtkStam costs Wolf's posture on its save, the median over its deflects of melee
-    hits with one AtkStam pressed earlier (at least CALIBRATE), then repressed(). Returns that scale, or None."""
-    units = [h["_unit"] for hits in fights_hits for h in hits if "_unit" in h]
-    scale = median(units) if len(units) >= CALIBRATE else None
+    fights of one log: first what one AtkStam costs Wolf's posture on each save in it (read_hits() puts a fight's save
+    on its hits), the median over its deflects of melee hits with one AtkStam pressed earlier (at least CALIBRATE; with
+    fewer, the whole log's), then repressed(). Returns {save: its scale or None}."""
+    units = defaultdict(list)
+    for hits in fights_hits:
+        for h in hits:
+            if "_unit" in h:
+                units[h["_save"]].append(h["_unit"])
+    every = [u for us in units.values() for u in us]
+    whole = median(every) if len(every) >= CALIBRATE else None
+    scales = {save: median(us) if len(us) >= CALIBRATE else whole for save, us in units.items()}
     for hits in fights_hits:
         for h in hits:
             h.pop("_unit", None)
+            save = h.pop("_save", None)
             c = h.pop("_repress", None)
-            if c is not None and h["response"] == "deflect" and repressed(c, scale):
+            if c is not None and h["response"] == "deflect" and repressed(c, scales.get(save, whole)):
                 h["response"] = "guard"
                 h["flags"].insert(0, "repress")
-    return scale
+    return scales
 
 
 def read_hits(frames, ov, start, end, occs, events, rows):
@@ -566,6 +575,8 @@ def read_hits(frames, ov, start, end, occs, events, rows):
     guarded = guarded_reactions(frames, start, end)
     drops = wolf_posture_drops(frames, start, end)
     drop_t = [t for t, _, _ in drops]
+    maxima = Counter(w[2] for _, w, _ in frames[start:end] if w is not None)     # the save: Wolf's posture maximum
+    save = maxima.most_common(1)[0][0] if maxima else None
     hit_of = {}
     for hi, h in enumerate(hits):
         for c in h["contacts"]:
@@ -635,8 +646,9 @@ def read_hits(frames, ov, start, end, occs, events, rows):
             if pressed_in_frame(press, ref):
                 h["_repress"] = {"lost": lost, "left": left, "stam": stam, "cost_hp": cost_hp,
                                  "physical_only": physical_only}
+                h["_save"] = save
             elif h["kind"] == "attack" and len(stam) == 1 and 0 not in stam and lost and left > 0 and not h["flags"]:
-                h["_unit"] = lost / min(stam)
+                h["_unit"], h["_save"] = lost / min(stam), save
         guarded_in_time = bool(press and press[2] and ref - press[1] > FRAME / 2)
         leaks = not physical_only and (h["char"], h["anim"]) not in perils
         if not verdicts and "death" in kinds and guarded_in_time and leaks:
