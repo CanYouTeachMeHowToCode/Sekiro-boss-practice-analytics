@@ -38,7 +38,7 @@ SAVE_OF = {"m": "main", "c": "charm"}
 GRADE = {"says": {}, "values": {}, "number": 1}
 
 
-def folder(tmp_path, mode="formal", inferred=30, left_open=(), unclear=(), mixed=(), listed=True):
+def folder(tmp_path, mode="formal", inferred=30, left_open=(), unclear=(), mixed=(), resolved=(), listed=True):
     """A folder drawn as prepare draws it, from made-up fights: in each 100 hits, 2.5 s apart, every third of them inferred.
     The log supports the others but two: unit 1 (nothing for it) and unit 2 (something against it). unclear: units of one
     hit whose own response is unclear (verdicts of two kinds), in the open list when `listed`; mixed: units of two hits
@@ -61,6 +61,8 @@ def folder(tmp_path, mode="formal", inferred=30, left_open=(), unclear=(), mixed
         units[i].update(response="unclear", hit_responses=["unclear"], outcomes=["contact"])
     for i in mixed:
         units[i].update(response="unclear", hit_responses=["deflect", "guard"], numbers=[1, 2], kinds=["attack", "attack"])
+    for i in resolved:                  # a shockwave "none" and the blade that met him "dodge": the unit's answer is "dodge"
+        units[i].update(response="dodge", hit_responses=["none", "dodge"], numbers=[1, 2], kinds=["bullet", "attack"])
     for f in fights:
         mine = [u for u in units if mm.where(u) == mm.where(f)]
         f["hits"] = sum(len(u["numbers"]) for u in mine)
@@ -606,3 +608,14 @@ def test_a_card_of_hits_named_differently_and_cant_tell_are_counted_apart(tmp_pa
     (tmp_path / "one").mkdir()
     one = folder(tmp_path / "one", unclear=[0])                     # an inferred unit, now a hit A fails on: no card either
     assert 0 not in [unit_of(one, c) for c in cards(one)] and len(cards(one)) == 30
+    # merged hits named differently, the unit's answer one of theirs (the 2026-12-17 rehearsal's Isshin 3045): every
+    # inferred unit so; none is drawn, and a formal draw stops
+    every = [u for u in range(600) if u % 100 % 3 == 0]
+    (tmp_path / "met").mkdir()
+    met = folder(tmp_path / "met", mode="rehearsal", resolved=every)
+    assert cards(met) == []
+    fill(met)
+    assert "合成一个测量单位的几下，程序各自认出了不同的应对：204 个单位" in report(met)
+    (tmp_path / "formal").mkdir()
+    with pytest.raises(SystemExit, match="only 0 inferred units, the plan draws 30"):
+        folder(tmp_path / "formal", resolved=every)

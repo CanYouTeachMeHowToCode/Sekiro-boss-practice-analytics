@@ -102,8 +102,9 @@ RESPONSES = ["deflect", "guard", "mikiri", "lightning", "dodge", "jump", "prosth
              "none", "unclear"]
 GIVEN = RESPONSES[:4]           # the game's own verdict
 INFERRED = RESPONSES[4:]        # read from what Wolf was doing
-# the inferred cards are drawn from these: not "unclear", which is A's (a hit with verdicts of two kinds) or counted apart (a
-# unit of hits named differently), so neither takes one of the `inferred` places (owner, 2026-12-17)
+# the inferred cards are drawn from units with these answers and hits that all agree (drawable()): not "unclear", which is
+# A's (a hit with verdicts of two kinds), and no unit whose hits the recognition named differently (mixed()), whatever
+# answer unit_answer() gave it, so the merging takes none of the `inferred` places (owner, 2026-12-17)
 CARDED = [r for r in INFERRED if r != "unclear"]
 ZH = {"deflect": "弹开", "guard": "格挡", "mikiri": "识破", "lightning": "雷反", "dodge": "垫步", "jump": "跳",
       "prosthetic": "义手忍具", "combat_art": "战技", "attack": "进攻", "guard_up": "举刀没挡到", "none": "没观察到应对", "unclear": "看不出来",
@@ -370,7 +371,7 @@ def drawn_problems(config, fight_list, units, evidence, segments, key, samples):
     drawn = {g: [k["unit"] for k in key if k["group"] == g] for g in ("inferred", "check", "control")}
     both = sum(drawn.values(), [])
     if len(drawn["inferred"]) != config["inferred"] or len(set(both)) != len(both) or len(both) != len(key) or \
-            any(by_id.get(i, {}).get("response") not in CARDED for i in drawn["inferred"]):
+            any(not drawable(by_id[i]) if i in by_id else True for i in drawn["inferred"]):
         wrong.append(f"{len(set(drawn['inferred']))} different inferred units in {len(drawn['inferred'])} cards, the plan draws "
                      f"{config['inferred']}")
     if sorted(drawn["check"]) != unsupported(units, evidence):
@@ -451,7 +452,7 @@ def draw(config, units, fight_list, evidence):
         s = {"id": len(segments) + 1, "recording": f["recording"], "boss": f["boss"], "fight": f["fight"],
              "boss_zh": BOSS_ZH[f["boss"]], "video_start": round(start, 3), "video_end": round(start + length, 3)}
         segments.append({**s, "hits": listed(units, s)})
-    pool = [u for u in units if u["response"] in CARDED]
+    pool = [u for u in units if drawable(u)]
     if formal and len(pool) < config["inferred"]:
         raise SystemExit(f"only {len(pool)} inferred units, the plan draws {config['inferred']}: nothing was written")
     key = [{"unit": u["id"], "group": "inferred"} for u in rng.sample(pool, min(config["inferred"], len(pool)))]
@@ -625,10 +626,16 @@ def read_explained(out, found):
 
 
 def mixed(u):
-    """A unit of several hits the recognition named differently, none of them unclear: the card's one answer cannot be
-    each hit's, so it is counted apart and is no failure of the recognition (owner, 2026-12-17)."""
+    """A unit of several hits the recognition named differently, none of them unclear (a shockwave "none" and the blade that
+    met him "dodge", say): the card's one answer cannot be each hit's, so it is counted apart, is no failure of the
+    recognition and is never an inferred card (owner, 2026-12-17)."""
     rs = u.get("hit_responses", [u["response"]])
     return "unclear" not in rs and len(set(rs)) > 1
+
+
+def drawable(u):
+    """Whether a unit can be one of the inferred cards: an inferred answer other than unclear, and not mixed()."""
+    return u["response"] in CARDED and not mixed(u)
 
 
 def hit_counts(manifest, units, found):
@@ -720,16 +727,16 @@ def score_inferred(manifest, units, key, labels, lines, reviewed):
     right: told beside, never in the verdict."""
     by_id = {u["id"]: u for u in units}
     every = [(labels.get(k["sample"], {}).get("response"), by_id[k["unit"]]) for k in key if k["group"] == "inferred"]
-    apart = [(r, u) for r, u in every if u["response"] == "unclear"]      # A's or counted apart, not C's to judge
-    cards = [(r, u) for r, u in every if u["response"] != "unclear"]
+    apart = [(r, u) for r, u in every if not drawable(u)]      # never drawn (drawable()); counted apart if they were
+    cards = [(r, u) for r, u in every if drawable(u)]
     judged = [(r, u) for r, u in cards if r not in (None, "unsure")]
     right = sum(agrees(r, u) for r, u in judged)
     late = sum(agrees(r, u) and r != u["response"] for r, u in judged)
     lo, hi = wilson(right, len(judged))
-    pool, fights_n = sum(u["response"] in INFERRED for u in units), len(manifest["fights"])
+    pool, fights_n = sum(drawable(u) for u in units), len(manifest["fights"])
     unsure = sum(r == "unsure" for r, _ in cards)
     lines += ["", "### C. 盲标：程序推断的应对（诊断，不作门槛）", "",
-              f"- {fights_n} 场里一共 {pool} 个单位，随机抽了 {len(every)} 个：一致 {right}，不同 {len(judged) - right}，看不清 {unsure}"
+              f"- {fights_n} 场里可抽的推断单位一共 {pool} 个（不含记成看不出来的、几下应对不同的），随机抽了 {len(every)} 个：一致 {right}，不同 {len(judged) - right}，看不清 {unsure}"
               + (f"；另有 {len(apart)} 张的单位程序记成“看不出来”（逐击认不出来的算在 A；几下应对不同的单独统计，其中你标的是某一下的应对 "
                  f"{sum(r in u.get('hit_responses', []) for r, u in apart)} 张），不算一致也不算不同" if apart else "") + "。",
               f"- 一致率 {right}/{len(judged)} = {right / max(1, len(judged)):.4f}，Wilson 95% 区间 {lo:.3f}–{hi:.3f}，"
