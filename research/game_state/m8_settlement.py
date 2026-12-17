@@ -357,7 +357,7 @@ def facts(log, fight, hit):
     """What the log has around a hit, in words, for whoever looks at it: Wolf's starts and what he lost, in seconds from
     the hit's window."""
     opened, end = fight.start_s + hit.time_s, fight.start_s + max(hit.end_s, hit.contact_s or 0) + 0.2
-    zh = {"deflect": "弹开", "guard": "格挡", "guard_input": "举刀", "mikiri": "识破", "jump": "跳", "jump_kick": "空中踢", "step": "垫步",
+    zh = {"deflect": "弹开", "guard": "格挡", "guard_input": "按防御键", "mikiri": "识破", "jump": "跳", "jump_kick": "空中踢", "step": "垫步",
           "own_attack": "出刀", "prosthetic": "忍具", "combat_art": "战技", "own_attack_deflected": "刀被弹开", "deathblow": "忍杀", "hit": "受击",
           "posture_break": "被打崩", "grabbed": "被抓", "death": "死亡", "revival": "复活", "lightning": "雷", "movement": "走动",
           "recovery": "起身", "item": "用道具", "final_deathblow": "忍杀", "unknown": "没见过的动画"}

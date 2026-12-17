@@ -201,7 +201,7 @@ input[type=text]{background:#0f1115;color:#e6e6e6;border:1px solid #444;border-r
 <div id="body"></div></div></div>
 <script>
 const D=__DATA__; let MARKS=D.marks, DONE=new Set(D.done), LAB=D.labels, SAM=D.samples, SAID=D.reviewed; const SEG=D.segments;
-const RESP=[['deflect','弹开','刀碰上了，完美弹开'],['guard','格挡','刀碰上了，没弹准'],['mikiri','识破','踩住突刺'],['lightning','雷反','在空中接住雷'],['dodge','垫步','垫步、闪身；倒地或受击时按垫步键起身也算'],['jump','跳','起跳，还没落地'],['prosthetic','义手忍具',''],['combat_art','战技',''],['attack','进攻','你出了刀，或刀刚被他弹开'],['guard_up','举刀','按着防御，没弹开也没格挡上；挨了打也算'],['none','没有动作','走、跑（按住垫步键冲刺也算跑）、站着、已经落地、松开了防御、刚被打中'],['unsure','看不清','']];
+const RESP=[['deflect','弹开','刀碰上了，完美弹开'],['guard','格挡','刀碰上了，没弹准'],['mikiri','识破','踩住突刺'],['lightning','雷反','在空中接住雷'],['dodge','垫步','垫步、闪身；倒地或受击时按垫步键起身也算'],['jump','跳','起跳，还没落地'],['prosthetic','义手忍具',''],['combat_art','战技',''],['attack','进攻','你出了刀，或刀刚被他弹开'],['guard_up','举刀没挡到','按着防御，刀上没接到攻击：没打到你，或者挡不住（危招、按晚了、从背后）'],['none','没有动作','走、跑（按住垫步键冲刺也算跑）、站着、已经落地、松开了防御、刚被打中'],['unsure','看不清','']];
 const RK=['1','2','3','4','5','6','7','8','9','0','-','='], SAY=[['right','程序对'],['wrong','程序不对'],['unsure','看不出来']];
 const $=id=>document.getElementById(id), v=$('v');
 let rec=null, seg=null, cur=null, clip=null, tab='segs', stopAt=null, then_=null, busy=false, lastPlay=null, watched=new Set(), lit=null;

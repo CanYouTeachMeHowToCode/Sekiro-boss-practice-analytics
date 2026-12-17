@@ -8,15 +8,15 @@
 
 1. **游戏的判定**：这一下碰到狼时（近身攻击在判定开始前 0.1 秒到结束后 0.1 秒内；射击按顺序对到每一发），狼开始了弹开、格挡、识破或接雷的动画，应对就是它。
    - 补按：上一次按防御的窗口已过、又在挨打那一帧补按，游戏按格挡结算、动画却是弹开 → 记**格挡**（注明补按）。
-   - 补按只在交了护身符的存档里认得出：没交护身符时格挡不掉血，补按按格挡结算也不掉血，和真完美弹开在日志里分不开（记弹开）。
+   - 补按看狼扣的架势（你定的，2026-12-16）：是这一招 AtkStam 折算后的 1.7–2.3 倍记格挡，0.8–1.2 倍仍是弹开；一点 AtkStam 扣多少架势，每份日志用普通弹开的中位数校准（至少 5 次）。架势判断不了（狼的架势已经空了，或者日志里普通弹开太少）才看扣血：交了护身符的存档补按会掉格挡的血；没交护身符时格挡不掉血，就认不出来（记弹开）。
    - 死亡盖住判定：这一下把狼打死、防御窗口还开着、这一招带完美弹开挡不住的非物理伤害、不是危字攻击 → 记**弹开**（注明死亡盖住了判定）。
    - 举着刀被打崩（`DeflectGuardBreak`）→ 记**格挡**，结果加"被打崩"。
-   - 招式雷反（樱舞）：狼最后的动作是他的攻击（招式），雷碰到他但没掉血，随后 Boss 被反回去的雷击中 → 记**雷反**（注明招式）。只有受击叠加层不算。
-2. **狼在做什么**：没有判定时，看这一下到来之前（到碰到为止；没碰到时到判定结束，射击到大约飞到的时刻）狼**最后开始**的那个动作：垫步（判定开始前 0.4 秒内）、跳（1.2 秒内起跳且判定开始前没落地）、义手忍具（1.0 秒内）、进攻（1.0 秒内）、举刀（1.0 秒内按防御且判定开始前没松手）。只看最后一个动作：它过期了、或者是移动、落地、松开防御、识破反击这类动作，就没有应对，不会退回去用更早的动作；弹开、格挡和待机不打断举着的刀。判定开始之后才开始的动作也算（判定期间垫步、按防御），挨打那一帧才开始的不算（来不及了）；被前一下打中之后，之前的动作不再算数。
+   - 招式雷反（樱舞）：狼最后的动作是战技，雷碰到他但没掉血，随后 Boss 被反回去的雷击中（狼用任何方式把雷扔回去后 3 秒内，Boss 一帧掉了满血的 10% 以上）→ 记**雷反**（注明招式）。只有受击叠加层不算。
+2. **狼在做什么**：没有判定时，看这一下到来之前（到碰到为止；没碰到时到判定结束，射击到大约飞到的时刻）狼**最后开始**的那个动作：垫步（判定开始前 0.4 秒内）、跳（1.2 秒内起跳且判定开始前没落地）、义手忍具（1.0 秒内）、战技（1.0 秒内）、进攻（1.0 秒内）、举刀没挡到（1.0 秒内按防御且判定开始前没松手）。只看最后一个动作：它过期了、或者是移动、落地、松开防御、识破反击这类动作，就没有应对，不会退回去用更早的动作；弹开、格挡和待机不打断举着的刀。判定开始之后才开始的动作也算（判定期间垫步、按防御），挨打那一帧才开始的不算（来不及了）；被前一下打中之后，之前的动作不再算数。
 3. 都没有：**没观察到应对**。判定自相矛盾（同一下有两种判定）：**看不出来**。
 4. 分类表里没有的狼动画（新版本或没见过的动作）出现在这一下附近时，这一下注明"未知动画"，测量时单独统计。
 
-每一下另记按键证据：最后一次按防御是哪一种（第几次连按）、离挨打多久、完美弹开窗口还开着没有。弹开、格挡动画里有一段 0.3 秒（力度小和中的从 0 秒起，大的从 0.4 秒起，特大的从 1.0 秒起；弹开飞行物和拼刀演出没有），这时再按播的是叠加层 `AddHardDeflectGuard`（299060），它自己带 0.3 秒窗口；这一段结束时，游戏凭这次按键自动举刀（多为 50203002），不是又按了一次，所以按键时刻算叠加层开始的时刻。它只作按键证据，不算"举刀"这个应对（你定，2026-12-13）。
+每一下另记按键证据：最后一次按防御是哪一种（第几次连按）、离挨打多久、完美弹开窗口还开着没有。弹开、格挡动画里有一段 0.3 秒（力度小和中的从 0 秒起，大的从 0.4 秒起，特大的从 1.0 秒起；弹开飞行物和拼刀演出没有），这时再按播的是叠加层 `AddHardDeflectGuard`（299060），它自己带 0.3 秒窗口；这一段结束时，游戏凭这次按键自动举刀（多为 50203002），不是又按了一次，所以按键时刻算叠加层开始的时刻。它只作按键证据，不算"举刀没挡到"这个应对（你定，2026-12-13）。
 
 ## 弹开（游戏判定）
 
@@ -44,7 +44,7 @@
 
 ## 格挡（游戏判定）
 
-没弹准：交了护身符会掉血。举着刀被打崩也算格挡。
+没弹准：交了护身符会掉血（一心的 3003 例外，格挡本来就不掉血）。举着刀被打崩也算格挡。不管防御是刚按的、按住多久（长按），还是连按后窗口过了，游戏都一样结算：狼的架势扣弹开的 2 倍，Boss 播被格挡的反应（2026-12-16 按你说的核对，两份存档和测试者A的日志里 212 下近身格挡，没有一次播被弹开的反应）。
 
 | 动画 | 状态名 | 日志里开始次数 | 说明 |
 |---|---|---|---|
@@ -61,6 +61,12 @@
 | 50120302 | StandDeflectEasyLarge_R | 1 |  |
 | 50129930 | StandDeflectEasyRepartitionOsa | 1 | Repartition 的格挡版，双方震开 |
 | 50129910 | StandDeflectEasyRepartitionRival | 1 | Repartition 的格挡版，双方震开 |
+| 50120100 | StandDeflectEasySmall_V1_F | 0 |  |
+| 50120103 | StandDeflectEasySmall_V2_F | 0 |  |
+| 50120200 | StandDeflectEasyMiddle_V1_F | 0 |  |
+| 50120203 | StandDeflectEasyMiddle_V2_F | 0 |  |
+| 50120204 | StandDeflectEasyMiddle_V2_L | 0 |  |
+| 50120700 | StandDeflectEasyExLarge | 0 |  |
 | 50190150 | （日志里没出现过） | 0 | 防御被打崩，结果加被打崩 |
 
 ## 识破（游戏判定）
@@ -76,6 +82,7 @@
 | 242511800 | a000_511800 | 23 |  |
 | 228511100 | a000_511100 | 1 |  |
 | 227511100 | a000_511100 | 1 |  |
+| 242511100 | a000_511100 | 0 |  |
 
 ## 雷反（游戏判定）
 
@@ -101,7 +108,17 @@
 | 213300 | GroundStep_N | 207 |  |
 | 213304 | GroundStep_R | 126 |  |
 | 213302 | GroundStep_B | 98 |  |
+| 206120 | StandStepFromDown_FaceDown_N | 31 |  |
+| 206100 | StandStepFromDamage_F | 26 |  |
 | 213303 | GroundStep_L | 24 |  |
+| 206121 | StandStepFromDown_FaceDown_B | 11 |  |
+| 206110 | StandStepFromDown_FaceUp_N | 10 |  |
+| 206123 | StandStepFromDown_FaceDown_R | 10 |  |
+| 206122 | StandStepFromDown_FaceDown_L | 9 |  |
+| 206111 | StandStepFromDown_FaceUp_B | 6 |  |
+| 206113 | StandStepFromDown_FaceUp_R | 4 |  |
+| 206112 | StandStepFromDown_FaceUp_L | 3 |  |
+| 206101 | StandStepFromDamage_B | 2 |  |
 
 ## 跳
 
@@ -130,6 +147,8 @@
 | 201384 | WallPositioningJumpStart_F_L | 1 | 起跳 |
 | 201000 | ForwardGroundJumpReady | 1 | 起跳 |
 | 201010 | ForwardGroundJumpStart | 1 | 起跳 |
+| 201106 | GroundJumpReady_B_L | 0 | 起跳 |
+| 201116 | GroundJumpStart_B_L | 0 | 起跳 |
 
 落地的动画不算起跳，只用来判断"已经落地了"：
 
@@ -143,6 +162,8 @@
 | 201147 | LandGroundPositioningJump_B_R | 1 | 落地 |
 | 201145 | LandGroundPositioningJump_F_R | 1 | 落地 |
 | 201142 | LandGroundPositioningJump_L | 1 | 落地 |
+| 201055 | GroundJumpLandReady_F | 0 | 落地 |
+| 201146 | LandGroundPositioningJump_B_L | 0 | 落地 |
 
 ## 义手忍具
 
@@ -159,6 +180,28 @@
 | 70400120 | GroundSubAttackCombo3Release | 1 | 704 段：手里剑 |
 | 70401000 | SprintSubAttack | 1 | 704 段：手里剑 |
 | 70401100 | SprintToSubAttackRelease | 1 | 704 段：手里剑 |
+| 71400000 | GroundSubAttackCombo1 | 0 |  |
+| 71400100 | GroundSubAttackCombo1Release | 0 |  |
+| 71410000 | GroundSubAttackDeriveAttackCombo1 | 0 |  |
+
+## 战技
+
+判定开始前 1.0 秒内用的战技（你定的，2026-12-16：单独一类，状态名含 SpecialAttack）。按动画编号段记是哪一种，比如 1103 是樱舞；樱舞把雷打回去照旧记雷反（注明招式）。
+
+| 动画 | 状态名 | 日志里开始次数 | 说明 |
+|---|---|---|---|
+| 110316700 | GroundSpecialAttackJumpReady | 20 | 1103 段 |
+| 110316710 | GroundSpecialAttackJumpStart | 20 | 1103 段 |
+| 110316730 | GroundSpecialAttackJumpFallLoop | 20 | 1103 段 |
+| 110316740 | LandGroundSpecialAttackJumpFallLoop | 2 | 1103 段 |
+| 102316000 | GroundSpecialAttackCombo1 | 0 | 1023 段 |
+| 102316010 | GroundSpecialAttackCombo2 | 0 | 1023 段 |
+| 102316100 | GroundSpecialAttackCombo1Release | 0 | 1023 段 |
+| 102316200 | AirSpecialAttack | 0 | 1023 段 |
+| 106316000 | GroundSpecialAttackCombo1 | 0 | 1063 段 |
+| 106316010 | GroundSpecialAttackCombo2 | 0 | 1063 段 |
+| 106316110 | GroundSpecialAttackCombo2Release | 0 | 1063 段 |
+| 106316200 | AirSpecialAttack | 0 | 1063 段 |
 
 ## 进攻
 
@@ -185,16 +228,14 @@
 | 50313104 | GroundStepAttackRelease_R | 31 | 你的攻击 |
 | 50302011 | SprintAttack_R | 27 | 你的攻击 |
 | 50302111 | SprintAttackRelease_R | 26 | 你的攻击 |
-| 110316700 | GroundSpecialAttackJumpReady | 20 | 你的攻击 |
-| 110316710 | GroundSpecialAttackJumpStart | 20 | 你的攻击 |
-| 110316730 | GroundSpecialAttackJumpFallLoop | 20 | 你的攻击 |
 | 50300030 | GroundAttackCombo4 | 15 | 你的攻击 |
 | 50313000 | GroundStepAttack_N | 8 | 你的攻击 |
 | 50300040 | GroundAttackCombo5 | 6 | 你的攻击 |
 | 50313100 | GroundStepAttackRelease_N | 5 | 你的攻击 |
-| 110316740 | LandGroundSpecialAttackJumpFallLoop | 2 | 你的攻击 |
 | 50313003 | GroundStepAttack_L | 1 | 你的攻击 |
 | 50313103 | GroundStepAttackRelease_L | 1 | 你的攻击 |
+| 50308020 | AirComboAttack3 | 0 | 你的攻击 |
+| 50313002 | GroundStepAttack_B | 0 | 你的攻击 |
 
 | 动画 | 状态名 | 日志里开始次数 | 说明 |
 |---|---|---|---|
@@ -211,22 +252,42 @@
 | 50304011 | HardDeflectAtkSmallL | 121 | 你的刀被弹开 / 挡住 |
 | 50304111 | HardDeflectAtkReleaseSmall_L | 91 | 你的刀被弹开 / 挡住 |
 | 50142000 | AirDeflectedAdd | 79 | 你的刀被弹开 / 挡住 |
+| 50304010 | HardDeflectAtkSmallF | 0 | 你的刀被弹开 / 挡住 |
+| 50304020 | HardDeflectAtkMiddleF | 0 | 你的刀被弹开 / 挡住 |
+| 50304021 | HardDeflectAtkMiddleL | 0 | 你的刀被弹开 / 挡住 |
+| 50304022 | HardDeflectAtkMiddleR | 0 | 你的刀被弹开 / 挡住 |
+| 50304110 | HardDeflectAtkReleaseSmall_F | 0 | 你的刀被弹开 / 挡住 |
+| 50304120 | HardDeflectAtkReleaseMiddle_F | 0 | 你的刀被弹开 / 挡住 |
+| 50304121 | HardDeflectAtkReleaseMiddle_L | 0 | 你的刀被弹开 / 挡住 |
+| 50304122 | HardDeflectAtkReleaseMiddle_R | 0 | 你的刀被弹开 / 挡住 |
 
-## 举刀
+## 举刀没挡到
 
 判定开始前 1.0 秒内按了防御、判定开始前没松手，游戏却没给弹开、格挡、识破的判定（你定的，12-09 测试录像 5:58.0）。多数是没够到你；碰到了却没判定的很少（危字攻击挡不住、挨打那一帧补按、可能从侧面或背后来）。
 
-按防御（每按一次开始一个举刀动画，连按时窗口变短，这是连按惩罚；窗口来自狼的动画事件表 TAE 里的 SpEffect 105010）：
+按防御（每按一次开始一个举起防御的动画，连按时窗口变短，这是连按惩罚；窗口来自狼的动画事件表 TAE 里的 SpEffect 105010）：
 
 | 动画 | 状态名 | 日志里开始次数 | 说明 |
 |---|---|---|---|
-| 50203000 | StandToDeflectGuard | 1432 | 完美弹开窗口 0.2 秒 |
-| 50203002 | StandToDeflectGuard1Reverse | 680 | 完美弹开窗口 0.2 秒 |
-| 50203005 | StandToDeflectGuard2 | 121 | 完美弹开窗口 0.1 秒 |
-| 50203006 | StandToDeflectGuard3 | 34 | 完美弹开窗口 0.0667 秒 |
+| 50203000 | StandToDeflectGuard | 1432 | 完美弹开窗口 0–0.2 秒 |
+| 50203002 | StandToDeflectGuard1Reverse | 680 | 完美弹开窗口 0–0.2 秒 |
+| 50203005 | StandToDeflectGuard2 | 121 | 完美弹开窗口 0–0.1 秒 |
+| 50203006 | StandToDeflectGuard3 | 34 | 完美弹开窗口 0–0.0667 秒 |
+| 50206200 | StandHitToDeflectGuard | 13 | 完美弹开窗口 0.5–0.7 秒 |
 | 50203007 | StandToDeflectGuard4 | 4 | 没有完美弹开窗口 |
-| 50203300 | FreeFallDeflect | 2 | 完美弹开窗口 0.2 秒 |
-| 50203001 | SprintToDeflectGuard | 1 | 完美弹开窗口 0.4 秒 |
+| 50203300 | FreeFallDeflect | 2 | 完美弹开窗口 0–0.2 秒 |
+| 50203001 | SprintToDeflectGuard | 1 | 完美弹开窗口 0–0.4 秒 |
+| 50206202 | StandDeflectGuardFromDamage_L | 1 | 完美弹开窗口 0.5–0.7 秒 |
+| 50203100 | （日志里没出现过） | 0 | 完美弹开窗口 0–0.2 秒 |
+| 50203400 | （日志里没出现过） | 0 | 完美弹开窗口 0–0.2 秒 |
+| 50206201 | StandDeflectGuardFromDamage_B | 0 | 完美弹开窗口 0.5–0.7 秒 |
+| 50206203 | StandDeflectGuardFromDamage_R | 0 | 完美弹开窗口 0.5–0.7 秒 |
+| 76405010 | （日志里没出现过） | 0 | 完美弹开窗口 0–0.4 秒 |
+| 76405011 | （日志里没出现过） | 0 | 完美弹开窗口 0–0.4 秒 |
+| 76405012 | （日志里没出现过） | 0 | 完美弹开窗口 0–0.4 秒 |
+| 76405060 | （日志里没出现过） | 0 | 完美弹开窗口 0–0.8 秒 |
+| 76421000 | （日志里没出现过） | 0 | 完美弹开窗口 0–0.4 秒 |
+| 76421040 | （日志里没出现过） | 0 | 完美弹开窗口 0–0.4 秒 |
 
 松手（之后就不算举着刀）：
 
@@ -265,6 +326,10 @@
 | 50206202 | StandDeflectGuardFromDamage_L | 1 |  |
 | 100203 | StandDamageMiddle_B | 1 |  |
 | 193020 | GroundDeathStartElectricShockWeak | 1 | 雷电（地上） |
+| 100701 | StandDamageExLargeBlowStart_B | 0 |  |
+| 100721 | StandDamageExLargeBlowLand_B | 0 |  |
+| 50206201 | StandDeflectGuardFromDamage_B | 0 |  |
+| 50206203 | StandDeflectGuardFromDamage_R | 0 |  |
 
 **被打崩**
 
@@ -273,6 +338,8 @@
 | 190000 | DamageBreakStagger_F | 10 |  |
 | 50190100 | DeflectGuardBreak | 6 | 防御被打崩（算格挡） |
 | 191000 | StandDamageBreakDamage | 1 |  |
+| 190001 | DamageBreakStagger_B | 0 |  |
+| 190011 | StandDamageBreakDown_FaceDown | 0 |  |
 
 **被投**
 
@@ -318,16 +385,16 @@
 
 ## 不算应对的动作
 
-下面这些类别不作为应对（举刀/收刀里只有上面列的按防御、松手两组有用；雷类的接雷、送回、地上被电都已列在上面）。完整的表见 `research/ground_truth/engine/wolf_animations.md`。
+下面这些类别不作为应对（按防御键里只有上面列的按防御、松手两组有用；雷类的接雷、送回、地上被电都已列在上面）。完整的表见 `research/ground_truth/engine/wolf_animations.md`。
 
 | 类别 | 种数 | 日志里开始次数 |
 |---|---|---|
-| 举刀/收刀（guard_input） | 13 | 2472 |
-| 忍杀（deathblow） | 24 | 108 |
+| 按防御键（guard_input） | 17 | 2472 |
+| 忍杀（deathblow） | 25 | 108 |
 | 最终忍杀（final_deathblow） | 6 | 28 |
 | 复活（revival） | 6 | 86 |
-| 道具（item） | 1 | 98 |
-| 起身（recovery） | 11 | 113 |
-| 移动（movement） | 56 | 3251 |
-| 非战斗（non_combat） | 32 | 8660 |
+| 道具（item） | 5 | 98 |
+| 起身（recovery） | 1 | 1 |
+| 移动（movement） | 62 | 3251 |
+| 非战斗（non_combat） | 33 | 8660 |
 | 不清楚（unknown） | 1 | 2 |

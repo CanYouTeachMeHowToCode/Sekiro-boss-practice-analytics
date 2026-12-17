@@ -49,7 +49,7 @@ R = Path("C:/Users/wuyil/.sekiro-research")
 CLASSES = {  # class -> (Chinese label, what it means for M8)
     "deflect": ("弹开", "你弹开了对方的攻击"),
     "guard": ("格挡", "你防住了，但没弹准"),
-    "guard_input": ("举刀/收刀", "按下或放开防御键的动作，本身不是结果"),
+    "guard_input": ("按防御键", "按下或放开防御键的动作，本身不是结果"),
     "mikiri": ("识破", "识破反击"),
     "jump": ("跳", "起跳、落地"),
     "jump_kick": ("跳踢/踩头", "空中踢、蹬对方起跳"),

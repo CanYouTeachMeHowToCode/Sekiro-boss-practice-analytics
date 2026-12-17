@@ -349,7 +349,7 @@ def write_md(rows, out_md):
     open_enemy = [r for r in todo if r["family"] == "enemy" and ("提议" in r["basis"] or "要看录像" in r["basis"])]
     md += ["## 要你定的", "",
            f"1. **和应对有关的提议**（第二节）：{len(resp_all)} 个，其中 Boss 战里可能出现的 {len(in_fight)} 个，重点看这些。",
-           f"2. **伞的防御**（第二节末）：按刀的防御归（弹开、格挡、举刀、被打崩，记下是伞），还是都算义手忍具。",
+           f"2. **伞的防御**（第二节末）：按刀的防御归（弹开、格挡、按防御键、被打崩，记下是伞），还是都算义手忍具。",
            f"3. **新加的名字规则**（第五节）：{len(PRE_RULES) + len(POST_RULES)} 条，归了 {len(new_rule)} 个。",
            f"4. **按敌人分的那组**（第四节）：按编号规律归；其中写着“提议”或“要看录像”的 {len(open_enemy)} 个，是以前就没定下来的几种忍杀。",
            f"5. **“按了防御”改成从 TAE 生成**（第六节）：{sum(bool(r['deflect_window']) for r in rows)} 个动画会打开完美弹开窗口，现在的手写表只有 8 个。",
@@ -368,12 +368,12 @@ def write_md(rows, out_md):
         md.append(f"| {zh.get(c, c)} | {len(rs)} | {sum(r['how'] == 'decided' for r in rs)} | {sum(r['how'] != 'decided' for r in rs)} |")
     resp = [r for r in todo if r["class"] in RESPONSE - {"prosthetic", "combat_art"} | {"item"} and r["family"] == "base"]
     md += ["", f"## 二、重点看：和应对有关的提议（{len(resp)} 个）", "",
-           "弹开、格挡、识破、雷、跳、你的攻击、你的刀被弹开、举刀、垫步、道具。", "",
+           "弹开、格挡、识破、雷、跳、你的攻击、你的刀被弹开、按防御键、垫步、道具。", "",
            "| 类别 | 名字 | 个数 | 动画 | 依据 | TAE 里有 | 场景 |", "|---|---|---|---|---|---|---|"]
     md += [f"| {zh.get(c, c)} | {s} | {n} | {ids} | {b} | {t} | {e} |" for c, s, n, ids, b, t, e in merged(resp)]
     umbrella = [r for r in todo if r["group"] == f"a{UMBRELLA:03d}" and r["class"] != "prosthetic"]
     md += ["", f"### 伞（义手忍具 764 号段）的防御（{len(umbrella)} 个，要你定）", "",
-           "伞的防御和刀的一样：举伞会打开完美弹开窗口，弹开、格挡、被打破各有动画。提议按刀的防御归（弹开、格挡、举刀、被打崩），"
+           "伞的防御和刀的一样：举伞会打开完美弹开窗口，弹开、格挡、被打破各有动画。提议按刀的防御归（弹开、格挡、按防御键、被打崩），"
            "另外记下用的是伞；不同意的话，这些都算“义手忍具”。", "",
            "| 提议 | 名字 | 个数 | 动画 | 弹开窗口 |", "|---|---|---|---|---|"]
     for c, s, n, ids, b, t, e in merged(umbrella):

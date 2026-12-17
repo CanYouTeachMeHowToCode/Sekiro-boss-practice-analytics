@@ -85,7 +85,7 @@ RESPONSES = ["deflect", "guard", "mikiri", "lightning", "dodge", "jump", "prosth
 GIVEN = RESPONSES[:4]           # the game's own verdict
 INFERRED = RESPONSES[4:]        # read from what Wolf was doing
 ZH = {"deflect": "弹开", "guard": "格挡", "mikiri": "识破", "lightning": "雷反", "dodge": "垫步", "jump": "跳",
-      "prosthetic": "义手忍具", "combat_art": "战技", "attack": "进攻", "guard_up": "举刀", "none": "没观察到应对", "unclear": "看不出来",
+      "prosthetic": "义手忍具", "combat_art": "战技", "attack": "进攻", "guard_up": "举刀没挡到", "none": "没观察到应对", "unclear": "看不出来",
       "unsure": "看不清", "damage": "掉血", "posture_break": "被打崩", "death": "死亡", "both_recoil": "双方震开",
       "contact": "碰到没掉血", "no_contact": "没接触"}
 BOSS_ZH = {"genichiro-ashina": "天守阁弦一郎", "isshin-sword-saint": "一心", "genichiro-way-of-tomoe": "巴流弦一郎",
