@@ -43,7 +43,7 @@ The report identifies the fixture (SHA-256), the commit and table revisions, the
 
 ## Status
 
-**A0 verified on 2026-12-13**, uncommitted on `feature/agent-a0-replay` from `dev` 5351f52. Fixture SHA-256 `857b6a70…6ee62`, tables `genichiro_attack_windows.csv` and `genichiro_tomoe_actions.csv` as of that commit.
+**A0 verified on 2026-12-13** on `feature/agent-a0-replay` from `dev` 5351f52, committed as 8121160. Fixture SHA-256 `857b6a70…6ee62`, tables `genichiro_attack_windows.csv` and `genichiro_tomoe_actions.csv` as of that commit.
 
 - **Fixture.** 1,200 samples, 402 of them repeats (the first 6.7 s do not move). 13 candidates, 11 warnings, 11 reached. The two `3004` candidates are cancelled without a warning at 0.25 s, three entries after `3101` begins. No late, unresolved, gap, stale or discontinuous entries.
 - **All 1,200 prefixes** give the full run's events up to their last sample.
@@ -66,9 +66,10 @@ The report identifies the fixture (SHA-256), the commit and table revisions, the
 
 ## Where this goes
 
-1. **Observe.** Replay logs, then run in shadow mode with decisions recorded only.
-2. **Act.** Calibrate a separate local controller, evaluate defense, then add positioning, pressure and finishing. Keep all active controls outside the companion.
-3. **Learn if useful.** Compare a learned tactical policy against a frozen rule policy with the same observations, controller and test protocol. Keep deterministic timing and arbitration in both versions.
+1. **Observe.** Replay logs, then run in shadow mode with decisions recorded only, alongside the player's own inputs.
+2. **Act.** Measure end-to-end input latency with a separate local controller, then deflect one attack. Evaluate melee defense, aiming for 95% on common attacks, with projectiles and rare moves as a separate task. Start conservative single attacks once basic defense and safe stopping hold up, then win the rematch independently. Keep all active controls outside the companion.
+3. **First no-damage win (A8, planned).** Beat the Way of Tomoe rematch once on its own, without Wolf losing HP. This follows the first independent win and runs in parallel with the post-fight evaluation (A7). It does not wait for the projectile and rare-move task (A4) or for automatic re-entry, which comes before unattended batches. A first no-damage win and consistent no-damage play are judged separately. [Test plan and modes](ARCHITECTURE.md)
+4. **Learn if useful.** Compare a learned tactical policy against a frozen rule policy with the same observations, controller and test protocol. Keep deterministic timing and arbitration in both versions.
 
 ## Reuse
 
