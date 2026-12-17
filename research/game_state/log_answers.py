@@ -44,7 +44,7 @@ The events come from Wolf's HP in the log instead of the HUD:
     failure. In the 2026-11-30 lightning log: three jump reversals, each -81 HP, the charge one frame after the loss
     and the send 0.73 s after the charge; a reversal with the Sakura Dance combat art takes no HP and has none of these
     states; a jump started too late was hit on the ground (-81 knocked back, -496 shock), one failure. Check, printed:
-    the reversed lightning striking Genichiro, seen as c7110 losing REVERSAL_HP or more in one frame to more than 1 HP
+    the reversed lightning striking Genichiro, seen as c7110 losing a share of his HP after a send (fights.reversal_strikes)
     (3612-4128 in the logs; a drop to 1 is a deathblow, and the drop in the first PLACEHOLDER_S of c7110 is his
     placeholder HP being set); it came 0.95-0.97 s after each reversal's HP loss. The video version's sign, the 打雷
     glyph over Genichiro, is that strike.

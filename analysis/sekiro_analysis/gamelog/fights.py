@@ -28,9 +28,7 @@ The events come from Wolf's state in the log (the owner approved these rules, 20
     gets up).
   - lightning reversal (the owner's rule of 2026-11-13; castle Genichiro, Boss.reversal): an HP loss is a reversal, not a failure, when Wolf starts one
     of CHARGE_ANIMS (caught in the air) within CHARGE_AFTER of it and then one of SEND_ANIMS (sent back) within
-    SEND_WITHIN, unless it killed him. Check: the reversed lightning striking Genichiro, seen as c7110 losing
-    REVERSAL_HP or more in one frame to more than 1 HP (not in the first PLACEHOLDER_S of c7110, while his placeholder
-    HP is set).
+    SEND_WITHIN, unless it killed him. Check: the reversed lightning striking Genichiro (reversal_strikes()).
 Phase (Boss.phases): a character's phase goes up by one each time its HP refills after a deathblow, and a later
 character takes over once seen. Castle Genichiro: c7100 is phase 1 until his first deathblow (his HP refills from 1),
 phase 2 after; c7110 is phase 3. A fight runs from a new instance of Boss.attempt (c7100; or the start of the log)
@@ -94,7 +92,8 @@ REVIVALS = {110030: "GroundRevival_F", 110031: "GroundRevival_B", 111030: "Crouc
 CHARGE_ANIMS = {102900: "AirDamageElectroChargeStart", 102930: "AirDamageElectroChargeWeakStart"}
 SEND_ANIMS = {50308900: "AirElectroReceiveAttack", 50308910: "AirWeakElectroReceiveAttack"}
 CHARGE_AFTER, SEND_WITHIN = 0.1, 2.0
-REVERSAL_HP, REVERSAL_WINDOW, PLACEHOLDER_S = 3000, (0.3, 3.0), 3.0   # the check: Genichiro struck by the lightning
+REVERSAL_SHARE, REVERSAL_WINDOW, PLACEHOLDER_S = 0.10, (0.3, 3.0), 3.0   # the boss struck by the lightning sent back
+SENT_WITHIN = 3.0       # the strike comes this long after Wolf sent the lightning back at most (0.22-1.42 s in the logs)
 BREAK_AFTER_HIT = 1.0  # a hit can break the posture when its hit reaction ends (2026-11-28 log 132.07 -> 132.80 s)
 GONE = 3.0             # the boss not seen for this long: the fight is over
 REFILL = 500           # an HP rise of more than this is the refill after a deathblow
@@ -356,23 +355,45 @@ def own_occurrences(ov):
     return out, cut
 
 
-def reversal_times(frames, start, end, boss=bosses.GENICHIRO):
-    """Times at which Boss.reversal (Genichiro's c7110) loses REVERSAL_HP or more in one frame, to more than 1 HP: the
-    reversed lightning striking him. None for a boss without the rule."""
-    out, prev, first = [], None, None
+def sending():
+    """Wolf's animations that send a lightning back, whatever the way (owner, 2026-12-16): the attacks of his while
+    charged (ElectroReceiveAttack, in the air or landing) and every combat art (the Sakura Dance, 1103, sends it back
+    with no charge animation of his)."""
+    from . import responses             # it builds on this module
+    return set(SEND_ANIMS) | {a for a, (state, cls, _) in responses.wolf_classes().items()
+                              if cls == "combat_art" or "ElectroReceiveAttack" in state}
+
+
+def reversal_strikes(frames, start, end, boss=bosses.GENICHIRO):
+    """[(time, HP lost)] at which Boss.reversal (the boss whose lightning Wolf can send back) is struck by it (owner,
+    2026-12-16): Wolf sent a lightning back, whatever the way (sending()), at most SENT_WITHIN before, and that boss
+    character lost REVERSAL_SHARE or more of its full HP (the most that instance had in the fight) in one frame, to more
+    than 1 HP; not in the first PLACEHOLDER_S, while his placeholder HP is set. A share, not an amount: the strike costs
+    the same share of the boss's HP on any save (castle Genichiro 17.1% and 17.3% of his phase-3 HP on two saves, 3612 of
+    21087 and 2327 of 13419; Isshin 14.3%), Wolf's other blows 6.1% at most; Isshin's HP set at a phase change (34%)
+    comes with no lightning sent. The strike came 0.22-0.25 s after a sending ElectroReceiveAttack began, 1.37-1.42 s
+    after a Sakura Dance. None for a boss without the rule."""
+    out, prev, first, full = [], None, None, {}
     if not boss.reversal:
         return out
+    sent = [frames[k][0] for k, _ in wolf_starts(frames, start, end, sending())]
     for k in range(start, end):
         t, _, present = frames[k]
         b = present.get(boss.reversal)
         if b is None:
             continue
         first = t if first is None else first
-        if prev is not None and prev[0] == b[0] and prev[1] - b[1] >= REVERSAL_HP and b[1] > 1 and \
-                t - first > PLACEHOLDER_S:
-            out.append(t)
+        full[b[0]] = max(full.get(b[0], 0), b[1])
+        if prev is not None and prev[0] == b[0] and prev[1] - b[1] >= REVERSAL_SHARE * full[b[0]] and b[1] > 1 and \
+                t - first > PLACEHOLDER_S and any(0 <= t - s <= SENT_WITHIN for s in sent):
+            out.append((t, prev[1] - b[1]))
         prev = (b[0], b[1])
     return out
+
+
+def reversal_times(frames, start, end, boss=bosses.GENICHIRO):
+    """The times of reversal_strikes()."""
+    return [t for t, _ in reversal_strikes(frames, start, end, boss)]
 
 
 def wolf_events(frames, ov, start, end):
@@ -533,17 +554,21 @@ def analyze(path, boss="genichiro-ashina"):
     from . import responses             # it builds on this module
     boss = bosses.get(boss) if isinstance(boss, str) else boss
     frames = read_frames(path, boss)
-    out = []
+    read = []
     for n, f in enumerate(split_fights(frames, boss), 1):
         sub = frames[f["start"]:f["end"]]
         if len(sub) < MIN_FRAMES or not any(b for _, _, b in sub):
             continue
-        t0 = sub[0][0]
         ov = LogOverlay(f"fight-{n}", sub, boss)
         events = wolf_events(frames, ov, f["start"], f["end"])
         rows = fa.merge(events, boss)
         occs, cut = move_occurrences(ov, rows)
-        found, links, stray = responses.read_hits(frames, ov, f["start"], f["end"], occs, events, rows)
+        read.append((f, sub, ov, events, rows, occs, cut,
+                     responses.read_hits(frames, ov, f["start"], f["end"], occs, events, rows)))
+    responses.settle([found for *_, (found, _, _) in read])     # what Wolf's posture says, calibrated on the whole log
+    out = []
+    for f, sub, ov, events, rows, occs, cut, (found, links, stray) in read:
+        t0 = sub[0][0]
         by_key = {e["key"]: e for e in events}
         failures = []
         for i, r in enumerate(rows):

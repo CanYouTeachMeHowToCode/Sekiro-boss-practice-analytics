@@ -12,8 +12,11 @@ animation. Other records of the same moment, each a channel of its own (evidence
                  types he is told), 12100 his posture broke on the deflect, 13800 / 13100 he was caught by a Mikiri. In the
                  local logs every one of 144 Mikiris has one of the last two, and none of 1442 deflects
   wolf_posture   what Wolf's posture lost against the attack's worth (attack_posture.csv, AtkStam): a guard costs twice
-                 what a deflect does, a Mikiri nothing. One AtkStam's worth is the save's, calibrated in each log
-  struck         the reversed lightning costs the boss HP about a second after a catch
+                 what a deflect does, a Mikiri nothing. One AtkStam's worth is the save's, calibrated in each log. The
+                 analysis reads it too for a deflect pressed in the frame of its hit (responses.repressed(), owner
+                 2026-12-16): for those it is no independent check
+  struck         the boss struck by the lightning Wolf sent back: a share of his full HP lost right after Wolf sent it,
+                 by any means (fights.reversal_strikes())
   airborne       Wolf was off the ground when he caught it
 A record counts for the nearest hit only. Graded against the recognition's answer:
   strong     two channels or more speak for it, and for nothing else
@@ -53,7 +56,6 @@ REACTIONS = (((8600, 8699), "deflect"), ((9600, 9699), "deflect"), ((12100, 1210
              ((9700, 9799), "guard"), ((13800, 13800), "mikiri"), ((13100, 13100), "mikiri"))
 DEFLECTED, GUARDED = (0.8, 1.2), (1.7, 2.3)     # Wolf's loss over the attack's worth (a shot's is 0.94 and 1.87)
 CALIBRATE = 5                       # at least this many deflects to calibrate a log
-STRUCK_HP = 1500                    # the least HP a reversed lightning cost the boss in one frame (2625-4011 in the logs)
 RISE, TRAVEL = 0.3, 0.5             # metres: off the ground; a step that went somewhere (in the logs 98% and 99% do)
 REVERSE_SLACK = 0.1
 NEAR_LIMIT = 2 * FRAME              # an action this close to the age at which it stops counting
@@ -157,15 +159,15 @@ class Log:
         self.timeline = responses.wolf_timeline(frames, 0, len(frames))
         self.times = [t for t, _ in self.timeline]
         self.boss_drops, self.wolf_drops = [], []           # (t, posture lost, left), (t, posture lost, HP lost, left)
-        self.boss_hp, self.strikes = [], []                 # (t, HP lost or gained); (t, HP lost) of a blow of STRUCK_HP
+        self.boss_hp = []                                   # (t, HP lost or gained)
+        # (t, HP lost) of the boss struck by a lightning Wolf sent back: the analysis's rule (owner, 2026-12-16)
+        self.strikes = fights.reversal_strikes(frames, 0, len(frames), boss)
         for k in range(1, len(self.t)):
             for key, (hp, post) in self.chars[k].items():
                 if key in self.chars[k - 1]:
                     hp0, post0 = self.chars[k - 1][key]
                     if hp != hp0:
                         self.boss_hp.append((self.t[k], hp0 - hp))
-                    if hp0 - hp >= STRUCK_HP:
-                        self.strikes.append((self.t[k], hp0 - hp))
                     if post0 - post > DROP and hp == hp0 and hp > 0:
                         self.boss_drops.append((self.t[k], post0 - post, post))
             if self.wolf[k] and self.wolf[k - 1]:

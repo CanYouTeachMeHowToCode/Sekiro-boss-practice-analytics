@@ -54,11 +54,13 @@ is a deflect, flagged died: his death animation replaced the deflect's (owner, 2
 121, a hit's is 236).
 A hit that killed Wolf while the boss that struck reacted at the same moment as to an attack Wolf guarded (87xx, 97xx) is a
 guard, flagged died: the chip damage of a guard took his last HP (owner, 2026-12-16; guard_that_killed()).
-A deflect that cost HP like a guard is a guard, flagged repress (owner, 2026-12-12; repressed()): pressed again in the
-very frame the hit landed, after the earlier press's window had lapsed. A deflect that costs HP for another reason stays
-a deflect: the Mortal Blade's slashes (judges 420, 421 of the Way of Tomoe) carry magic damage (AtkMag 128 beside
-AtkPhys 32), which a deflect does not stop (the owner: only the Suzaku's Lotus Umbrella or Divine Confetti does), and
-Owl's 3017 slash fire damage (AtkFire 104 beside AtkPhys 104): the three other deflects with an HP loss in the logs.
+A deflect pressed again in the very frame the hit landed, after the earlier press's window had lapsed, that the game
+settled as a guard is a guard, flagged repress (owner, 2026-12-12; repressed()). Wolf's posture tells it (owner,
+2026-12-16): a guard costs twice a deflect's (by_posture()); his HP only where the posture cannot tell, since a guard
+costs none with Kuro's Charm. A deflect that costs HP for another reason stays a deflect: the Mortal Blade's slashes
+(judges 420, 421 of the Way of Tomoe) carry magic damage (AtkMag 128 beside AtkPhys 32), which a deflect does not stop
+(the owner: only the Suzaku's Lotus Umbrella or Divine Confetti does), and Owl's 3017 slash fire damage (AtkFire 104
+beside AtkPhys 104): the three other deflects with an HP loss in the logs.
 A deflect or guard with the Loaded Umbrella counts as the sword's (owner, 2026-12-16), flagged umbrella, its tool 764;
 so does a guard raised with it (guard_up, tool 764).
 Each hit also keeps Wolf's guard behind it (press_before()): which press, how long before, and whether its window
@@ -72,11 +74,12 @@ What came of it (outcomes):
 A failure (attribution.merge) is traced to the hits of its events; an event that falls to no hit says why.
 """
 import csv
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from functools import lru_cache
 from itertools import combinations
 from pathlib import Path
+from statistics import median
 
 from . import attribution as fa
 from . import fights
@@ -134,6 +137,14 @@ LEADS = {"dodge": STEP_LEAD, "jump": JUMP_LEAD, "prosthetic": TOOL_LEAD, "combat
 # starts that do not end what he was doing: his deflects and guards (he stays in guard), the guard's own moves, idle
 TRANSPARENT = ("deflect", "guard", "guard_input", "non_combat")
 UNKNOWN_SPAN = 1.0              # unknown animations of his this long before a hit's window are flagged on it
+# Wolf's posture tells a deflect from a guard (owner, 2026-12-16): what a hit cost it, over the attack's AtkStam
+# (tables/attack_posture.csv, from the game's attack params) times what one AtkStam costs on the save, is about 1 for a
+# deflect and 2 for a guard (a shot's 0.92 and 1.87). What one AtkStam costs differs by save (4.0 on the owner's main
+# save, 3.44 on the save with Kuro's Charm, 3.53 to 3.56 on a tester's): settle() takes the median over a log's deflects
+# of melee hits with one AtkStam.
+DEFLECTED, GUARDED = (0.8, 1.2), (1.7, 2.3)
+CALIBRATE = 5                   # at least this many deflects to calibrate a log
+POSTURE_WINDOW = (0.08, 0.03)   # Wolf's posture falls from this long before a hit's contact to this long after it
 
 
 @lru_cache(maxsize=None)
@@ -156,6 +167,55 @@ def non_physical():
     from the game's attack params): a perfect deflect stops the physical part only, so these cost HP when deflected."""
     return {(r["boss"], r["character"], int(r["anim"]))
             for r in csv.DictReader(open(TABLES / "non_physical_attacks.csv", encoding="utf-8"))}
+
+
+@lru_cache(maxsize=None)
+def attack_stam():
+    """(boss, character, animation) -> the AtkStam values of each of its hits, in the order of hit_windows()
+    (attack_posture.csv; a hit whose judges differ can have several)."""
+    groups = defaultdict(dict)
+    for r in csv.DictReader(open(TABLES / "attack_posture.csv", encoding="utf-8")):
+        start = float(r["start_s"])
+        key = ("bullet", start) if r["kind"] == "bullet" else ("attack", r["hit"])
+        g = groups[(r["boss"], r["character"], int(r["anim"]))].setdefault(key, [start, r["kind"], set()])
+        g[0] = min(g[0], start)
+        g[2] |= {int(x) for x in r["atk_stam"].split()}
+    return {k: [v[2] for v in sorted(g.values(), key=lambda v: (v[0], v[1]))] for k, g in groups.items()}
+
+
+def stam_of(h):
+    """The AtkStam values of hit h (enumerate_hits()); empty when the table has none."""
+    got = attack_stam().get((h["boss"], h["char"], h["anim"]))
+    return got[h["number"] - 1] if got and h["number"] <= len(got) else set()
+
+
+def wolf_posture_drops(frames, start, end):
+    """[(t, posture lost, posture left)] of each frame start..end in which Wolf's posture fell."""
+    out, prev = [], None
+    for t, wolf, _ in frames[start:end]:
+        if wolf is not None and prev is not None and wolf[1] < prev[1]:
+            out.append((t, prev[1] - wolf[1], wolf[1]))
+        prev = wolf
+    return out
+
+
+def posture_at(drops, times, t):
+    """What Wolf's posture lost at a contact at t (its largest fall in POSTURE_WINDOW) and what it left: (0, 0) when it
+    did not fall."""
+    lo, hi = bisect_left(times, t - POSTURE_WINDOW[0]), bisect_right(times, t + POSTURE_WINDOW[1])
+    return max(((lost, left) for _, lost, left in drops[lo:hi]), default=(0, 0))
+
+
+def by_posture(lost, left, stam, scale):
+    """What Wolf's posture says of a hit: "deflect" or "guard" when its loss over each AtkStam value times the save's
+    scale falls in one range only (DEFLECTED, GUARDED; a deflect that emptied it lost less than its worth), else None
+    (no scale, no AtkStam, no fall)."""
+    if not (lost and scale and stam - {0}):
+        return None
+    ratios = [lost / (s * scale) for s in stam if s]
+    as_deflect = any(DEFLECTED[0] <= r <= DEFLECTED[1] for r in ratios) and left > 0
+    as_guard = any(GUARDED[0] <= r <= GUARDED[1] for r in ratios)
+    return None if as_deflect == as_guard else ("deflect" if as_deflect else "guard")
 
 
 def wolf_class(anim):
@@ -430,15 +490,41 @@ def press_before(timeline, times, t):
     return None, None
 
 
-def repressed(press, t, physical_only):
-    """A deflect that cost HP like a guard (owner, 2026-12-12): the guard was pressed in the very frame the hit landed,
-    and the attack carries no damage a deflect lets through (non_physical()). The game took a guard's HP and posture and
-    played its sound, but Wolf's animation and the sparks were a deflect's (the 12-09 test video at 7:40.9 and 18:43.1;
-    the HP and posture it cost equal a guard's of the same attack). The HP loss is what tells it: of the 14 deflects
-    and guards in the local logs whose press came in the hit's frame, 10 cost a guard's HP and 4 nothing (three of
-    castle Genichiro's 3044 shots, one of Owl's 3005). 20 more looked pressed in that frame until the guard raised from
-    a kept REPRESS was read as the press it is (2026-12-13); none of them cost HP."""
-    return bool(press and abs(t - press[1]) <= FRAME + 0.005 and physical_only)
+def pressed_in_frame(press, t):
+    """Whether the guard behind a hit at t (press_before()) was pressed in the very frame the hit landed. 20 more looked
+    pressed in that frame until the guard raised from a kept REPRESS was read as the press it is (2026-12-13)."""
+    return bool(press and abs(t - press[1]) <= FRAME + 0.005)
+
+
+def repressed(c, scale):
+    """Whether a deflect pressed in the frame of its hit (pressed_in_frame()) was a guard (owner, 2026-12-12): the game
+    took a guard's HP and posture and played its sound, but Wolf's animation and the sparks were a deflect's (the 12-09
+    test video at 7:40.9 and 18:43.1; the HP and posture it cost equal a guard's of the same attack). Of the 14 deflects
+    and guards in the local logs pressed in the hit's frame, 10 cost a guard's HP and posture (1.83 to 2.02 times a
+    deflect's), 4 nothing and a deflect's posture (0.92 to 1.00: three of castle Genichiro's 3044 shots, one of Owl's
+    3005). The posture tells it (owner, 2026-12-16; by_posture()), since a guard costs no HP with Kuro's Charm; where it
+    cannot, the HP does, for an attack that carries no damage a deflect lets through (non_physical()).
+    c: {"lost", "left", "stam", "cost_hp", "physical_only"} of the hit; scale: settle()'s."""
+    said = by_posture(c["lost"], c["left"], c["stam"], scale)
+    if said is not None:
+        return said == "guard"
+    return c["cost_hp"] and c["physical_only"]
+
+
+def settle(fights_hits):
+    """Settles the deflects pressed in the frame of their hit that read_hits() left open, over the hits of all the
+    fights of one log: first what one AtkStam costs Wolf's posture on its save, the median over its deflects of melee
+    hits with one AtkStam pressed earlier (at least CALIBRATE), then repressed(). Returns that scale, or None."""
+    units = [h["_unit"] for hits in fights_hits for h in hits if "_unit" in h]
+    scale = median(units) if len(units) >= CALIBRATE else None
+    for hits in fights_hits:
+        for h in hits:
+            h.pop("_unit", None)
+            c = h.pop("_repress", None)
+            if c is not None and h["response"] == "deflect" and repressed(c, scale):
+                h["response"] = "guard"
+                h["flags"].insert(0, "repress")
+    return scale
 
 
 def read_hits(frames, ov, start, end, occs, events, rows):
@@ -446,7 +532,8 @@ def read_hits(frames, ov, start, end, occs, events, rows):
     no hit. frames: the whole log's (the fight is start..end); occs: fights.move_occurrences(); events:
     fights.wolf_events(); rows: attribution.merge() of the events.
     Returns (hits, links, stray): hits are dicts in time order; links[failure row] = (hit indexes, [(event type, t,
-    why it has no hit)]); stray = [(t, animation, kind)]."""
+    why it has no hit)]); stray = [(t, animation, kind)]. A deflect pressed in the frame of its hit stays a deflect
+    until settle() has read all the log's fights."""
     hits = enumerate_hits(occs)
     contacts = []
     timeline = wolf_timeline(frames, start, end)
@@ -477,6 +564,8 @@ def read_hits(frames, ov, start, end, occs, events, rows):
     times, every_t = [t for t, _ in timeline], [t for t, _ in everything]
     deflect_deathblows(hits, everything, every_t)
     guarded = guarded_reactions(frames, start, end)
+    drops = wolf_posture_drops(frames, start, end)
+    drop_t = [t for t, _, _ in drops]
     hit_of = {}
     for hi, h in enumerate(hits):
         for c in h["contacts"]:
@@ -534,15 +623,20 @@ def read_hits(frames, ov, start, end, occs, events, rows):
         types = {e["type"] for e in h["events"]}
         cost_hp = any(c["kind"] == "damage" for c in h["contacts"])
         physical_only = (h["boss"], h["char"], h["anim"]) not in non_physical()
-        if h["response"] == "deflect" and cost_hp and repressed(press, ref, physical_only):
-            h["response"] = "guard"
-            h["flags"].append("repress")
         brolly = [c["anim"] for c in verdicts if c.get("anim") and c["anim"] // 1_000_000 == UMBRELLA]
         if brolly:                                  # a deflect or guard with the umbrella (owner, 2026-12-16)
             h["flags"].append("umbrella")
             h["tool"] = brolly[0] // 100_000
         if any(c.get("broke") for c in verdicts):
             h["flags"].append("broke")
+        if h["response"] == "deflect":             # Wolf's posture: what settle() needs
+            lost, left = posture_at(drops, drop_t, ref)
+            stam = stam_of(h)
+            if pressed_in_frame(press, ref):
+                h["_repress"] = {"lost": lost, "left": left, "stam": stam, "cost_hp": cost_hp,
+                                 "physical_only": physical_only}
+            elif h["kind"] == "attack" and len(stam) == 1 and 0 not in stam and lost and left > 0 and not h["flags"]:
+                h["_unit"] = lost / min(stam)
         guarded_in_time = bool(press and press[2] and ref - press[1] > FRAME / 2)
         leaks = not physical_only and (h["char"], h["anim"]) not in perils
         if not verdicts and "death" in kinds and guarded_in_time and leaks:
@@ -589,7 +683,7 @@ def read_hits(frames, ov, start, end, occs, events, rows):
 
 def struck_after(ov, t, claimed):
     """The first time after t, within fights.REVERSAL_WINDOW, that Boss.reversal (the boss Wolf can strike with his own
-    lightning) lost REVERSAL_HP or more in one frame and that no other hit claimed: a lightning sent back. None for a
+    lightning) was struck by a lightning Wolf sent back (fights.reversal_strikes()) and that no other hit claimed. None for a
     boss without lightning or when there is none."""
     lo, hi = fights.REVERSAL_WINDOW
     return next((x for x in getattr(ov, "struck", ()) if lo <= x - t <= hi and x not in claimed), None)

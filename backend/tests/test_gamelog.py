@@ -34,6 +34,7 @@ TABLES = {
     "wolf_classes.csv": "engine/wolf_classes.csv",
     "wolf_presses.csv": "engine/wolf_presses.csv",
     "non_physical_attacks.csv": "engine/non_physical_attacks.csv",
+    "attack_posture.csv": "engine/attack_posture.csv",
 }
 LOG = Path(__file__).parent / "data" / "companion_phase3_lightning.csv.gz"
 # 76 s of the owner's second fight of 2026-12-02 (game numbers only): the first deathblow, the bird, a Mikiri Counter that
@@ -351,19 +352,61 @@ def test_a_deflect_pressed_again_in_the_frame_of_the_hit_is_a_guard():
     the frame the hit landed. The game took a guard's HP, posture and sound; the animation was a deflect's."""
     from sekiro_analysis.gamelog import responses
 
-    def read(timeline, t, physical_only=True):
+    def read(timeline, t):
         press, earlier = responses.press_before(timeline, [x for x, _ in timeline], t)
-        return press, earlier, responses.repressed(press, t, physical_only)
+        return press, earlier, responses.pressed_in_frame(press, t)
 
     press, earlier, again = read([(10.0, 50203000), (10.234, 50203005)], 10.234)
     assert press == (50203005, 10.234, True) and earlier == (50203000, 10.0) and again
     assert read([(9.0, 50203000), (9.4, 50203010), (10.234, 50203000)], 10.234)[2]     # what came before does not matter
-    assert not read([(10.0, 50203000), (10.234, 50203005)], 10.234, physical_only=False)[2]   # the Mortal Blade leaks
     assert not read([(10.0, 50203000)], 10.15)[2]                            # one press, in its window
     assert read([(10.0, 50203000), (10.05, 50203010)], 10.15)[:2] == (None, None)   # let go before the hit
     assert read([(10.0, 50203000), (10.1, 50203005), (10.15, 50203006), (10.2, 50203007)], 10.21)[0][2] is False
     # the deflect with damage the game plays then (12-09 test video 18:43.1, owner 2026-12-12) is a deflect's animation
     assert responses.wolf_classes()[50130300][:2] == ("HardDeflectDmgLarge", "deflect")
+
+
+def test_wolfs_posture_tells_a_guard_pressed_in_the_frame_of_the_hit():
+    """Owner, 2026-12-16: a guard costs twice a deflect's posture, and with Kuro's Charm no HP. Castle Genichiro's 3000
+    has AtkStam 9; one AtkStam costs 4.0 on the owner's main save, so a deflect of it costs 36 and a guard 72. Where the
+    posture cannot tell, the HP does, for an attack whose damage a deflect stops."""
+    from sekiro_analysis.gamelog import responses
+
+    assert responses.stam_of({"boss": "genichiro-ashina", "char": "c7100", "anim": 3000, "number": 1}) == {9}
+
+    def again(lost, cost_hp, scale=4.0, physical_only=True, left=50):
+        return responses.repressed({"lost": lost, "left": left, "stam": {9}, "cost_hp": cost_hp,
+                                    "physical_only": physical_only}, scale)
+
+    assert again(72, cost_hp=False)                 # a guard's posture with the charm: no HP lost
+    assert not again(36, cost_hp=True, physical_only=False)     # a deflect's, the Mortal Blade's magic let through
+    assert not again(36, cost_hp=True)              # the posture outweighs the HP
+    assert not again(50, cost_hp=False)             # 1.4 times: in neither range, and no HP lost
+    assert again(0, cost_hp=True, scale=None)       # not calibrated: the HP
+    assert not again(0, cost_hp=True, scale=None, physical_only=False)
+    assert responses.by_posture(30, 0, {9}, 4.0) is None        # a deflect that emptied his posture lost less: unknown
+
+
+def test_the_posture_scale_is_calibrated_on_the_logs_deflects():
+    """settle(): the median over the log's deflects of melee hits with one AtkStam, pressed earlier; at least five."""
+    from sekiro_analysis.gamelog import responses
+
+    def hit(unit=None, repress=None):
+        h = {"response": "deflect", "flags": []}
+        if unit is not None:
+            h["_unit"] = unit
+        if repress is not None:
+            h["_repress"] = repress
+        return h
+
+    candidate = {"lost": 70, "left": 50, "stam": {9}, "cost_hp": False, "physical_only": True}
+    one = [hit(3.4), hit(3.5), hit(repress=dict(candidate))]
+    two = [hit(3.44), hit(3.3), hit(3.6)]
+    assert responses.settle([one, two]) == 3.44
+    assert one[2]["response"] == "guard" and one[2]["flags"] == ["repress"]     # 70 / (9 x 3.44) = 2.26
+    assert all("_unit" not in h and "_repress" not in h for h in one + two)
+    few = [hit(3.44), hit(repress=dict(candidate))]
+    assert responses.settle([few]) is None and few[1]["response"] == "deflect"   # too few: the HP, none lost
 
 
 def test_a_press_right_after_a_deflect_is_the_layer_and_the_guard_raised_from_it():
@@ -379,14 +422,14 @@ def test_a_press_right_after_a_deflect_is_the_layer_and_the_guard_raised_from_it
     assert read(chain[:3], 10.4) == ((299060, 10.2, True), (50203000, 10.0))            # 0.2 s, in the layer's 0.3 s
     press, earlier = read(chain, 10.417)                                    # the guard raised in the frame of the hit
     assert press == (299060, 10.2, True) and earlier == (50203000, 10.0)
-    assert not responses.repressed(press, 10.417, True)                     # ... is no press in that frame
+    assert not responses.pressed_in_frame(press, 10.417)                   # ... is no press in that frame
     assert read(chain, 10.6)[0] == (299060, 10.2, True)                     # the window of the guard raised after it
     assert read(chain, 10.7)[0] == (299060, 10.2, False)
     assert read([(10.0, 299060), (11.0, 50203000)], 11.05)[0] == (50203000, 11.0, True)         # later: a new press
     let_go = [(9.0, 50203000), (9.8, 299060), (9.9, 50203010), (10.0, 50203000)]    # let go in between: a new press too
     press, earlier = read(let_go, 10.0)
     assert press == (50203000, 10.0, True) and earlier == (299060, 9.8)
-    assert responses.repressed(press, 10.0, True)                           # ... in the frame of the hit
+    assert responses.pressed_in_frame(press, 10.0)                         # ... in the frame of the hit
     assert responses.is_layer(299060)                                       # evidence of the press, no action of his
 
 
