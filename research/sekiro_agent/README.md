@@ -1,6 +1,6 @@
 # Sekiro Agent
 
-**Research prototype · A0 offline replay · Genichiro, Way of Tomoe**
+**Research prototype · A0 offline replay (complete) · Genichiro, Way of Tomoe**
 
 Can we warn about an upcoming attack using only the frames seen so far, then cancel the pending response if the boss changes course?
 
@@ -43,11 +43,13 @@ The report identifies the fixture (SHA-256), the commit and table revisions, the
 
 ## Status
 
+**A0 complete on 2026-12-17.** A1, shadow mode, is the next stage. It has not started.
+
 **A0 verified on 2026-12-13** on `feature/agent-a0-replay` from `dev` 5351f52, committed as 8121160. Fixture SHA-256 `857b6a70…6ee62`, tables `genichiro_attack_windows.csv` and `genichiro_tomoe_actions.csv` as of that commit.
 
 - **Fixture.** 1,200 samples, 402 of them repeats (the first 6.7 s do not move). 13 candidates, 11 warnings, 11 reached. The two `3004` candidates are cancelled without a warning at 0.25 s, three entries after `3101` begins. No late, unresolved, gap, stale or discontinuous entries.
 - **All 1,200 prefixes** give the full run's events up to their last sample.
-- **28 tests pass.** They cover the fixture's hits one by one, and the same fixture with every row and sample repeated, a 10 s pause inside a lead zone, every other sample dropped, a gap over a window and a gap over a cut play. They also cover a log that starts mid-combo, a cut log, a cut gzip, a CSV cut inside its last row, a stale read, an out-of-order sample and rows of castle Genichiro's c7110. Synthetic records cover a restart from zero, time going back inside one entry, a warning then a cancel, one missed frame that is not a stop, a skipped lead zone, one past with two futures, and a new instance.
+- **33 tests pass.** Since b59992c (2026-12-17) they include the fixture read at 30 and 20 Hz, every second or third sample at each phase: each warning comes on the first kept sample at or after the full log's warning, before its window. They also cover the fixture's hits one by one, and the same fixture with every row and sample repeated, a 10 s pause inside a lead zone, every other sample dropped, a gap over a window and a gap over a cut play. They also cover a log that starts mid-combo, a cut log, a cut gzip, a CSV cut inside its last row, a stale read, an out-of-order sample and rows of castle Genichiro's c7110. Synthetic records cover a restart from zero, time going back inside one entry, a warning then a cancel, one missed frame that is not a stop, a skipped lead zone, one past with two futures, and a new instance.
 
 **Rules the counts rest on.** All are in the [threats.py](threats.py) docstring.
 
@@ -64,9 +66,31 @@ The report identifies the fixture (SHA-256), the commit and table revisions, the
 - The lead is in animation time. Animation speed changes are not modelled.
 - Gaps, stale reads, late starts and restarts have only been tested on changed or synthetic input; the fixture has none of them.
 
+### Sampling checks (2026-12-17)
+
+Three kinds of evidence, kept apart.
+
+**In the repository: the fixture read more sparsely.** The fixture is sampled about every 16.6 ms (60 Hz). With every second or third sample kept, at each phase, every outcome is unchanged and no gap appears. The shortest lead is measured against the full log's window. `python -m pytest -q -s research/sekiro_agent/tests -k sparse` prints the 30 and 20 Hz values:
+
+| Sampling | 60 Hz (all) | 30 Hz | 20 Hz |
+| --- | ---: | ---: | ---: |
+| Shortest lead | 99.8 ms | 82.1 ms | 66.0 ms |
+
+**Synthetic stress test on the fixture.** Consecutive samples are dropped from each warning's sample, one replay per window. Each dropped sample costs about 16–17 ms of lead: 82–84 ms remain after one, 16–17 ms after five. After six, about 100 ms, all 11 warnings are late. This ran with a diagnostic script kept outside the repository.
+
+**On this machine only: two development logs.** Five Way of Tomoe fights from the owner's own play on 2026-12-07 and 2026-12-09. The logs stay local; no M8 measurement data or tester logs were used.
+
+| Samples | Candidates | Warnings | Reached | Cancelled | Late / gap / unresolved |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 26,126 | 188 | 156 | 156 | 32 | 0 / 0 / 0 |
+
+Sampling intervals have p99 18.0 ms and a longest of 30.2 ms. The shortest observed lead is 83.1 ms. That warning, for `3004`, lost one frame: two reads fell inside one game frame and the next came two frames later, so the frame at 100 ms to go was never the newest seen. The reader is not in step with the game's frames. Repeated reads, a ring identical to the previous one, are 34% of the fixture's samples and 41% and 2% of the two logs. The cause of the difference has not been investigated.
+
+**Limits.** The offline checks cover only the melee windows A0 supports now. A warning in time does not mean a deflect would succeed. Real input latency is still to be measured in A2.
+
 ## Where this goes
 
-1. **Observe.** Replay logs, then run in shadow mode with decisions recorded only, alongside the player's own inputs.
+1. **Observe.** Replay logs (A0, complete), then run in shadow mode (A1, next, not started) with decisions recorded only, alongside the player's own inputs.
 2. **Act.** Measure end-to-end input latency with a separate local controller, then deflect one attack. Evaluate melee defense, aiming for 95% on common attacks, with projectiles and rare moves as a separate task. Start conservative single attacks once basic defense and safe stopping hold up, then win the rematch independently. Keep all active controls outside the companion.
 3. **First no-damage win (A8, planned).** Beat the Way of Tomoe rematch once on its own, without Wolf losing HP. This follows the first independent win and runs in parallel with the post-fight evaluation (A7). It does not wait for the projectile and rare-move task (A4) or for automatic re-entry, which comes before unattended batches. A first no-damage win and consistent no-damage play are judged separately. [Test plan and modes](ARCHITECTURE.md)
 4. **Learn if useful.** Compare a learned tactical policy against a frozen rule policy with the same observations, controller and test protocol. Keep deterministic timing and arbitration in both versions.
