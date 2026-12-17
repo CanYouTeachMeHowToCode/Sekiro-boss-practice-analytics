@@ -185,3 +185,31 @@ def test_every_unknown_animation_in_a_fight_is_open_not_only_one_before_a_hit():
     timeline = [(99.0, 999002), (104.8, 999001), (110.0, 300), (112.5, 999003), (121.0, 999004)]
     log = NS(timeline=timeline, times=[t for t, _ in timeline])
     assert st.unknown_elsewhere(log, fight) == [(12.5, 999003)]          # in the fight, not flagged on a hit, not known
+
+
+def test_a_hit_with_verdicts_of_two_kinds_is_open_once_whatever_else_is_in_the_fight():
+    """d3640e1 had the check of Hit.response "unclear" inside the loop over the unknown animations elsewhere (owner,
+    2026-12-17): it was not reported with none of those, reported for the last hit once per unknown animation, and failed
+    with no hit. A deflect at 0.70 s and a guard at 0.75 s fell to the second hit here."""
+    from types import SimpleNamespace as NS
+    from sekiro_analysis.gamelog import fights, responses
+    assert responses.wolf_class(50130102) == "deflect" and responses.wolf_class(50120100) == "guard"
+
+    def hit(t, response, wolf):
+        return fights.Hit(time_s=t, end_s=t + 0.2, phase=1, occurrence=0, animation=3000, kind="attack", number=1,
+                          response=response, tool=None, outcomes=("contact",), contact_s=t + 0.1, wolf=wolf, events=(),
+                          failure=None)
+    hits = [hit(5.0, "deflect", ((50130102, 0.7),)), hit(10.0, "unclear", ((50130102, 0.7), (50120100, 0.75))),
+            hit(20.0, "guard", ((50120100, 0.1),))]
+
+    def scan(hits, unknown_at=()):
+        timeline = [(100.0 + t, 999000 + n) for n, t in enumerate(unknown_at)]
+        log = NS(timeline=timeline, times=[t for t, _ in timeline], reactions=[], boss_drops=[], wolf_drops=[])
+        fight = NS(start_s=100.0, duration_s=60.0, hits=hits, failures=[], unmatched_responses=[], hp_drops=())
+        return st.scan(log, fight, {})
+    for unknown_at in ((), (30.0, 40.0)):
+        found = scan(hits, unknown_at)
+        assert [(a["t"], a["hits"]) for a in found if a["code"] == "unclear"] == [(10.0, [1])]
+        assert "50130102（deflect）、50120100（guard）" in next(a["what"] for a in found if a["code"] == "unclear")
+        assert sum(a["code"] == "unknown" for a in found) == len(unknown_at)
+    assert [a["code"] for a in scan([], (30.0,))] == ["unknown"]                  # no hit at all

@@ -453,10 +453,11 @@ def scan(log, fight, found):
                 add("two", h.contact_s, [i, *rivals])
         if "unknown" in h.flags:
             add("unknown", h.time_s, [i], "、".join(str(a) for a, _ in h.wolf if responses.wolf_class(a) == "unknown"))
+        if h.response == "unclear":                     # verdicts of two kinds fell to this hit: once per hit
+            add("unclear", h.time_s, [i], "、".join(f"{a}（{responses.wolf_class(a)}）" for a, _ in h.wolf
+                                                    if responses.wolf_class(a) in responses.RESPONDED))
     for t, a in unknown_elsewhere(log, fight):
         add("unknown", t, [], f"狼的动画 {a}（附近没有 Boss 的攻击）")
-        if h.response == "unclear":
-            add("unclear", h.time_s, [i])
     for i, e in found.items():
         if e["grade"] == "conflict":
             add("conflict", hits[i].contact_s, [i], in_words(e))

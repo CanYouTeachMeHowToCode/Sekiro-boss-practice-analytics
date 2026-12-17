@@ -28,7 +28,7 @@ def unit(uid, t, response="deflect", where=("v", "genichiro-ashina", 1), **more)
     return {"id": uid, "recording": where[0], "boss": where[1], "fight": where[2], "occurrence": uid, "animation": 3000,
             "numbers": [1], "kinds": ["attack"], "volley": 0, "video_t0": t, "video_t1": t + 0.1, "fired": False, "arrives": None,
             "move": "招", "response": response, "outcomes": ["contact" if response in mm.GIVEN else "no_contact"],
-            "expired": None, "facts": "-0.10 垫步", "flags": [], **more}
+            "hit_responses": [response], "expired": None, "facts": "-0.10 垫步", "flags": [], **more}
 
 
 # the plan's six fights, each 260 s long: the main save's (recording m) and the charm save's (recording c)
@@ -38,9 +38,11 @@ SAVE_OF = {"m": "main", "c": "charm"}
 GRADE = {"says": {}, "values": {}, "number": 1}
 
 
-def folder(tmp_path, mode="formal", inferred=30, left_open=()):
+def folder(tmp_path, mode="formal", inferred=30, left_open=(), unclear=(), mixed=(), listed=True):
     """A folder drawn as prepare draws it, from made-up fights: in each 100 hits, 2.5 s apart, every third of them inferred.
-    The log supports the others but two: unit 1 (nothing for it) and unit 2 (something against it)."""
+    The log supports the others but two: unit 1 (nothing for it) and unit 2 (something against it). unclear: units of one
+    hit whose own response is unclear (verdicts of two kinds), in the open list when `listed`; mixed: units of two hits
+    the recognition named a deflect and a guard. Units below 100 are the first fight's."""
     out = tmp_path / "run"
     out.mkdir()
     units, found, fights = [], {}, []
@@ -54,6 +56,16 @@ def folder(tmp_path, mode="formal", inferred=30, left_open=()):
             if u["response"] == "deflect":
                 found[str(u["id"])] = [{**GRADE, "grade": "strong"}]
     units[4]["response"] = "lightning"
+    units[4]["hit_responses"] = ["lightning"]
+    for i in unclear:
+        units[i].update(response="unclear", hit_responses=["unclear"], outcomes=["contact"])
+    for i in mixed:
+        units[i].update(response="unclear", hit_responses=["deflect", "guard"], numbers=[1, 2], kinds=["attack", "attack"])
+    for f in fights:
+        mine = [u for u in units if mm.where(u) == mm.where(f)]
+        f["hits"] = sum(len(u["numbers"]) for u in mine)
+        f["unclear_hits"] = [u["video_t0"] for u in mine if "unclear" in u["hit_responses"]]
+    left_open = [*left_open, *({"code": "unclear", "video_t": units[i]["video_t0"], "units": [i]} for i in unclear if listed)]
     found["1"], found["2"], found["4"] = [{**GRADE, "grade": "none"}], [{**GRADE, "grade": "conflict"}], [{**GRADE, "grade": "weak"}]
     config = {"mode": mode, **mm.PLAN, "inferred": inferred, "commit": FROZEN,
               "recordings": [{"name": "m", "save": "main", "video": "none.mp4",
@@ -91,8 +103,9 @@ def fill(labels, unsure=0, wrong=0, skip=0, answers=None):
     for k in mm.load(labels.out, "key"):
         n = mine.index(k["sample"]) - skip if k["sample"] in mine else 10_000
         if n >= 0:
+            said = units[k["unit"]]["response"] if units[k["unit"]]["response"] != "unclear" else units[k["unit"]]["hit_responses"][0]
             labels.sample({"sample": k["sample"], "response": "unsure" if n < unsure else "jump" if n < unsure + wrong else
-                           (answers or {}).get(k["unit"], units[k["unit"]]["response"]), "timing": {"seconds": 10 + n % 3, "plays": 1}})
+                           (answers or {}).get(k["unit"], said), "timing": {"seconds": 10 + n % 3, "plays": 1}})
 
 
 def report(labels):
@@ -432,6 +445,8 @@ def test_a_rehearsal_may_be_scored_by_other_code(tmp_path, checkout):
     ("key", lambda k: [dict(x, unit=next(y["unit"] for y in k if y["group"] == "inferred")) if x["group"] == "inferred" else x for x in k],
      "1 different inferred units"),
     ("key", lambda k: [x for x in k if x["unit"] != 2], "the log does not support"),
+    ("units", lambda us: [dict(u, response="unclear", hit_responses=["dodge", "jump"]) if u["response"] == "dodge" else u
+                          for u in us], "inferred units in"),          # a drawn card whose unit is mixed
     ("key", lambda k: [x for x in k if x["group"] != "control"], "one supported verdict of the game per fight"),
     ("evidence", lambda e: {**e, "units": {k: v for k, v in e["units"].items() if k != "5"}}, "the log does not support"),
     ("segments", lambda s: s[:2], "not one segment per fight"),
@@ -537,3 +552,57 @@ def test_a_listed_hit_has_one_answer_and_a_moment_one_row(tmp_path):
 def test_every_kind_of_open_item_has_its_words():
     for code, (priority, name, question, effect) in {**st.KINDS, **mm.OWN_KINDS}.items():
         assert 1 <= priority <= 5 and name and effect and (question or priority == 5), code
+
+
+# ------------------------------------------------------------------------------------- one hit the recognition cannot tell
+
+
+def test_one_hit_with_a_deflect_and_a_guard_fails_the_round(tmp_path):
+    """Owner, 2026-12-17: a hit whose own response is unclear (a deflect at 0.70 s and a guard at 0.75 s fell to it, so the
+    recognition says "看不出来"; test_m8_settlement has that hit) must be none in the second round. Everything else passes (no other open item, no
+    mark, every card as the program says): the round fails, whether the open list has it or not; counted from the hits."""
+    for name, args, expected in (("clean", {}, "**结论：达标**"),
+                                 ("listed", {"unclear": [10]}, "**结论：未达标**"),
+                                 ("missing from the list", {"unclear": [10], "listed": False}, "**结论：未达标**")):
+        (tmp_path / name).mkdir()
+        labels = folder(tmp_path / name, **args)
+        fill(labels)
+        text = report(labels)
+        assert expected in text.split("### A.")[0], name
+        if args:
+            assert "| 逐击认不出来（同一下有两种判定，这一下的应对是“看不出来”）：必须是 0 | 按逐击数据 1 下，待查清单 " \
+                   f"{1 if args.get('listed', True) else 0} 处，不通过 |" in text, name
+    assert "| 逐击认不出来（同一下有两种判定，这一下的应对是“看不出来”）：必须是 0 | 按逐击数据 0 下，待查清单 0 处 |" in \
+           (tmp_path / "clean/run/report.md").read_text(encoding="utf-8")
+
+
+def test_an_unclear_item_with_no_such_hit_or_hits_that_do_not_add_up_give_no_verdict(tmp_path):
+    labels = folder(tmp_path, left_open=[{"code": "unclear", "video_t": 30.0, "units": [10]}])    # listed, not in the hits
+    fill(labels)
+    text = report(labels)
+    assert "**结论：逐击数据和待查清单对不上，不下结论**" in text and "认不出来的一下：各场 0，测量单位里 0，待查清单 1" in text
+    (tmp_path / "two").mkdir()
+    other = folder(tmp_path / "two")
+    rewrite(other, "manifest", lambda m: {**m, "fights": [dict(m["fights"][0], hits=99), *m["fights"][1:]]})
+    fill(other)
+    text = report(other)
+    assert "**结论：逐击数据和待查清单对不上，不下结论**" in text and "各场一共 599 下，测量单位里 600 下" in text
+
+
+def test_a_card_of_hits_named_differently_and_cant_tell_are_counted_apart(tmp_path):
+    """Two recognised hits in one unit, a deflect and a guard: the card's one answer cannot be both. Counted apart, no
+    failure of the recognition; such a unit is never drawn, so the inferred cards stay 30 that can be judged (owner,
+    2026-12-17); the round still passes. "Can't tell" is listed too."""
+    labels = folder(tmp_path, mixed=list(range(0, 100, 3)))           # the first fight's 34 inferred units
+    units = {u["id"]: u for u in mm.load(labels.out, "units")}
+    drawn = [unit_of(labels, c) for c in cards(labels)]
+    assert len(drawn) == 30 and all(units[i]["response"] in mm.CARDED for i in drawn) and not [i for i in drawn if i < 100]
+    fill(labels, unsure=2)
+    text = report(labels)
+    assert "**结论：达标**" in text
+    assert "合成一个测量单位的几下，程序各自认出了不同的应对：34 个单位。一张卡只能答一个应对，它们不抽成推断卡，不占 C 的 30 张。" in text
+    assert "你标“看不清”的卡片：2 张" in text and "随机抽了 30 个：一致 28，不同 0，看不清 2。" in text and "另有" not in text
+    assert not [x for c in mm.load(labels.out, "review") for x in c["items"] if x["code"] == "blind"]
+    (tmp_path / "one").mkdir()
+    one = folder(tmp_path / "one", unclear=[0])                     # an inferred unit, now a hit A fails on: no card either
+    assert 0 not in [unit_of(one, c) for c in cards(one)] and len(cards(one)) == 30
