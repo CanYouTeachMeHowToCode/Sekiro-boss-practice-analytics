@@ -59,6 +59,12 @@ from . import bosses, chains
 CASTLE = bosses.GENICHIRO.characters                # castle Genichiro's, under the names the research scripts import
 OLD_HPMAX = bosses.GENICHIRO.old_hpmax              # the older log: the owner's save (2026-11-28)
 RESURRECT_QUIET = 0.5
+# Wolf's own items that cost him HP or posture (owner, 2026-12-17): the cost is no failure and no hit. Animation ->
+# (earliest, latest) seconds after it began that the cost lands. ItemCandyAttackBuffSacrifice, Yashariku's Sugar and
+# Spiritfall: they halve his HP and posture (the ones above half); its TAE consumes the item at 1.2-1.3 s, and in the
+# 2026-12-17 log the cost came 1.28-1.32 s after the start, four times. ItemSuicide, Bite Down and Hidden Tooth: they
+# take his life; its TAE's effect (SpEffect 113011) at 2.07-2.1 s, not seen in a log yet
+SELF_COST = {250900: (1.2, 1.4), 250400: (2.0, 2.3)}
 BREAK_FROM, BREAK_ANIM = 30, 0.1
 # Wolf's posture-break animations: the states his behavior graph names *DamageBreak* or *DeflectBreak* / *GuardBreak*
 # (c0000.behbnd), the first animation of each break only (the Land* / FallLoop parts follow it;
@@ -270,6 +276,29 @@ def wolf_starts(frames, start, end, anims):
     return sorted(out)
 
 
+def own_costs(frames, start, end):
+    """[(frame index, the item's animation)] at which Wolf's HP or posture fell to a cost of his own item (SELF_COST): in
+    its window after the item's animation began, with no other animation of his begun since (a layer aside; a blow that
+    lands then plays a hit reaction, and the cost of the sugar comes at one moment)."""
+    from . import responses             # it builds on this module
+    out, prev, item = [], None, None
+    for k in range(start, end):
+        t, wolf, _ = frames[k]
+        if wolf is None:
+            continue
+        for a in started(prev[3] if prev else [], wolf[3]):
+            if a in SELF_COST:
+                item = (t, a)
+            elif not responses.is_layer(a):
+                item = None
+        if prev is not None and item and (wolf[0] < prev[0] or wolf[1] < prev[1]):
+            lo, hi = SELF_COST[item[1]]
+            if lo - 1 / 60 <= t - item[0] <= hi + 1 / 60:
+                out.append((k, item[1]))
+        prev = wolf
+    return out
+
+
 def refill_times(frames, start, end):
     """Times at which Wolf's posture value jumps from BREAK_FROM or less back to its maximum in one frame."""
     out, prev = [], None
@@ -399,8 +428,9 @@ def reversal_times(frames, start, end, boss=bosses.GENICHIRO):
 def wolf_events(frames, ov, start, end):
     """Damage, death and posture-break events of one fight, with attribution's fields (frame = index into the
     fight's frames)."""
-    events, prev, quiet_until, reversals = [], None, -1.0, []
+    events, prev, quiet_until, reversals, own_hp = [], None, -1.0, [], []
     breaks = {k: (a, refilled) for k, a, refilled in break_starts(frames, start, end)}
+    own = dict(own_costs(frames, start, end))
     lightning = wolf_starts(frames, start, end, CHARGE_ANIMS.keys() | SEND_ANIMS.keys())
     charged = [frames[k][0] for k, a in lightning if a in CHARGE_ANIMS]
     sent = [frames[k][0] for k, a in lightning if a in SEND_ANIMS]
@@ -439,6 +469,10 @@ def wolf_events(frames, ov, start, end):
                     reversals.append((t, prev, hp))
                     prev = hp
                     continue
+                if k in own:                    # his own item's cost (SELF_COST): no failure
+                    own_hp.append((t, prev, hp))
+                    prev = hp
+                    continue
                 d = {"key": f"e{len(events):03d}", "type": "damage", "frame": i, "t": t, "time_s": f"{t:.2f}",
                      "phase": ov.phase[i], "hp_before": prev, "hp_after": hp, "post_after": post}
                 d["ans"] = fa.answer(ov, d, d["phase"])
@@ -449,6 +483,8 @@ def wolf_events(frames, ov, start, end):
                                    "note": "not resurrected"})
         prev = hp
     ov.reversals = reversals
+    ov.own_hp = own_hp                  # (t, HP before, HP after) his own items cost
+    ov.own_costs = [(frames[k][0], a) for k, a in sorted(own.items())]
     ov.struck = reversal_times(frames, start, end, ov.boss)
     return events
 
@@ -524,13 +560,16 @@ class Fight:
     cut_plays: int                                  # plays stopped before their first damage window (not counted)
     chain_mismatches: int                           # 对不上 in the chain check: a sign something was misread
     reversals: int                                  # lightning reversals that cost HP (not failures)
-    # every time Wolf's HP went down, as the HP bar shows it (hits and the HP lightning reversals cost): (seconds into
-    # the fight, HP before, HP after); align.py matches a recording of the fight against them
+    # every time Wolf's HP went down, as the HP bar shows it (hits, the HP lightning reversals cost and his own items'):
+    # (seconds into the fight, HP before, HP after); align.py matches a recording of the fight against them
     hp_drops: tuple[tuple[float, int, int], ...] = ()
     hits: tuple[Hit, ...] = ()                      # every hit of the occurrences, in time order (M8)
     # Wolf's verdicts (deflect, guard, Mikiri, lightning catch) that fell to no hit: (seconds into the fight, animation,
     # class); a sign of a hit the occurrences missed
     unmatched_responses: tuple[tuple[float, int, str], ...] = ()
+    # the HP or posture Wolf's own items cost him (SELF_COST; owner, 2026-12-17): (seconds into the fight, the item's
+    # animation); no failure and no hit
+    own_costs: tuple[tuple[float, int], ...] = ()
 
 
 def is_won(frames, ov):
@@ -605,6 +644,7 @@ def analyze(path, boss="genichiro-ashina"):
             chain_mismatches=sum(r["verdict"] == "对不上" for r in ov.chain_rows), reversals=len(ov.reversals),
             hp_drops=tuple(sorted([(round(e["t"] - t0, 3), e["hp_before"], e["hp_after"])
                                    for e in events if e["type"] == "damage"]
-                                  + [(round(t - t0, 3), a, b) for t, a, b in ov.reversals])),
-            hits=hits, unmatched_responses=tuple((round(t - t0, 3), a, k) for t, a, k in stray)))
+                                  + [(round(t - t0, 3), a, b) for t, a, b in ov.reversals + ov.own_hp])),
+            hits=hits, unmatched_responses=tuple((round(t - t0, 3), a, k) for t, a, k in stray),
+            own_costs=tuple((round(t - t0, 3), a) for t, a in ov.own_costs)))
     return out

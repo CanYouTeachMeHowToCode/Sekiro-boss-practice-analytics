@@ -539,12 +539,16 @@ def test_guard_animations_no_earlier_log_had_are_guards():
 def test_every_animation_a_boss_fight_can_have_is_classed():
     """The completeness review of Wolf's animations (owner, 2026-12-16): the table has every animation of the game's files
     a boss fight can have (1704 of 2327), each with a class; the scenes no boss fight has, the non-combat states and cut
-    scenes, and what the game cannot play are left out."""
+    scenes, and what the game cannot play are left out. Every item Wolf can use is in, whatever the scene (owner,
+    2026-12-17: 37 more, the Homeward Idol's among them); not the leftovers no item of Sekiro's uses."""
     from sekiro_analysis.gamelog import responses
 
     table = responses.wolf_classes()
-    assert len(table) >= 1700 and not {cls for _, cls, _ in table.values()} & {"unknown", "unused", ""}
-    assert not [s for s, _, _ in table.values() if any(k in s for k in ("Swim", "Dive", "Hang", "Eavesdrop", "Telescope"))]
+    assert len(table) >= 1741 and not {cls for _, cls, _ in table.values()} & {"unknown", "unused", ""}
+    assert not [s for s, c, _ in table.values() if c != "item" and any(k in s for k in ("Swim", "Dive", "Hang", "Eavesdrop", "Telescope"))]
+    items = {a for a, (_, c, _) in table.items() if c == "item"}
+    assert {251500, 251510, 250900, 250400, 251900, 250700, 251700} <= items      # Homeward Idol, sugar, Bite Down...
+    assert not {711500, 711600, 900030} & set(table)                               # ItemBloodMessage..., ItemDebug0
     cls = {a: c for a, (_, c, _) in table.items()}
     assert cls[50132102] == "deflect" and cls[50122102] == "guard"                    # in the air: AirDeflectHard/EasySmall
     assert cls[50190500] == cls[50190502] == "deflect"                                 # HardDeflectStagger_F, _R, as _L
@@ -876,3 +880,24 @@ def test_the_hp_bar_series_gives_its_drops():
     levels = [0.8] * 20 + [0.6] * 2 + [0.55] * 18 + [None] * 5 + [0.55] * 15
     drops = align.drops_of_series(times, levels)
     assert len(drops) == 1 and drops[0].t == pytest.approx(20 / 30) and drops[0].after == 0.55
+
+
+def test_wolfs_own_items_cost_is_no_failure_and_no_hit():
+    """Owner, 2026-12-17: Yashariku's Sugar halves his HP and posture 1.2-1.4 s into ItemCandyAttackBuffSacrifice (1.28-1.32
+    s in the log of that night); the cost is his own, not a blow. A drop out of that window, or after another animation of
+    his began (a hit reaction), is not it; a layer over the item (a face blend) changes nothing."""
+    from sekiro_analysis.gamelog import fights
+
+    def run(drop_at, also=()):
+        frames = []
+        for k in range(240):                                    # 4 s at 60 frames a second
+            t = k / 60
+            entries = [(a, round(t - s, 4), round(t - s + 1 / 60, 4)) for a, s in ((250900, 0.5), *also) if t >= s]
+            hp, post = (560, 210) if t >= drop_at - 1e-9 else (1120, 420)
+            frames.append((t, (hp, post, 420, entries), {}))
+        return [frames[k][0] for k, _ in fights.own_costs(frames, 0, len(frames))]
+
+    assert run(0.5 + 1.3) == [pytest.approx(1.8)]
+    assert run(0.5 + 1.8) == []                                 # too late for the sugar's cost
+    assert run(0.5 + 1.3, also=((100100, 1.6),)) == []          # a hit reaction began in between: a blow
+    assert run(0.5 + 1.3, also=((790020, 1.6),)) == [pytest.approx(1.8)]    # a face blend over it

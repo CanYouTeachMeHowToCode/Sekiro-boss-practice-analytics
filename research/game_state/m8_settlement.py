@@ -157,6 +157,8 @@ class Log:
                 self.reactions += [(t, reaction(a), a) for a in fights.started(prev.get(c, []), v[2]) if reaction(a)]
                 prev[c] = v[2]
         self.timeline = responses.wolf_timeline(frames, 0, len(frames))
+        # what his own items cost him (fights.SELF_COST; owner, 2026-12-17) is no record of a hit
+        self.own = [frames[k][0] for k, _ in fights.own_costs(frames, 0, len(frames))]
         self.times = [t for t, _ in self.timeline]
         self.boss_drops, self.wolf_drops = [], []           # (t, posture lost, left), (t, posture lost, HP lost, left)
         self.boss_hp = []                                   # (t, HP lost or gained)
@@ -170,7 +172,7 @@ class Log:
                         self.boss_hp.append((self.t[k], hp0 - hp))
                     if post0 - post > DROP and hp == hp0 and hp > 0:
                         self.boss_drops.append((self.t[k], post0 - post, post))
-            if self.wolf[k] and self.wolf[k - 1]:
+            if self.wolf[k] and self.wolf[k - 1] and not any(abs(self.t[k] - c) < 0.005 for c in self.own):
                 (hp, post), (hp0, post0) = self.wolf[k], self.wolf[k - 1]
                 if post < post0 or hp < hp0:
                     self.wolf_drops.append((self.t[k], max(0, post0 - post), max(0, hp0 - hp), post))
@@ -419,6 +421,16 @@ def reverse(log, fight):
     return merged
 
 
+def unknown_elsewhere(log, fight):
+    """[(seconds into the fight, animation)]: every start of an animation of Wolf's the class table does not know, anywhere
+    in the fight, but those a hit is flagged with (owner, 2026-12-17: the plan's "no unknown animation of Wolf's in a boss
+    fight", not only those just before a hit; the Homeward Idol had been used with no attack near)."""
+    seen = [(a, h.time_s + dt) for h in fight.hits if "unknown" in h.flags for a, dt in h.wolf]
+    span = log.timeline[bisect_left(log.times, fight.start_s):bisect_left(log.times, fight.start_s + fight.duration_s + FRAME)]
+    return [(round(t - fight.start_s, 3), a) for t, a in span if responses.wolf_class(a) == "unknown"
+            and not any(a == b and abs(t - fight.start_s - x) < 0.02 for b, x in seen)]
+
+
 def scan(log, fight, found):
     """Everything left open in a fight: [{"code", "t" (seconds into the fight), "hits": [index], "what"}]. found:
     evidence()'s."""
@@ -441,6 +453,8 @@ def scan(log, fight, found):
                 add("two", h.contact_s, [i, *rivals])
         if "unknown" in h.flags:
             add("unknown", h.time_s, [i], "、".join(str(a) for a, _ in h.wolf if responses.wolf_class(a) == "unknown"))
+    for t, a in unknown_elsewhere(log, fight):
+        add("unknown", t, [], f"狼的动画 {a}（附近没有 Boss 的攻击）")
         if h.response == "unclear":
             add("unclear", h.time_s, [i])
     for i, e in found.items():

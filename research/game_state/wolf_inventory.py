@@ -48,6 +48,9 @@ import wolf_animations as WA  # noqa: E402
 R = Path("C:/Users/wuyil/.sekiro-research")
 GT = R / "gt_work/c0000"
 TABLE = Path(__file__).resolve().parents[1] / "ground_truth/engine/wolf_classes.csv"
+# the owner's own decisions from before the completeness review (382): marked "decided" in the inventory, which keeps the
+# others' rule as their provenance once the whole table is the table before (every class of it is still checked)
+INVENTORY = TABLE.with_name("wolf_inventory.csv")
 
 # proposed rules for names the table's rules do not class. PRE come before wolf_animations' rules (a name they would class
 # wrongly), POST after them (only for a name none of them classes); first match wins
@@ -78,6 +81,10 @@ ENV = ("Swim", "Dive", "Hang", "Aging", "Swamp", "Wall", "Cover", "CoveAction", 
        "Debug", "Statue", "Telescope")
 # left out by the owner (2026-12-16): an empty reference among the event animations 710200-710207, no animation of its own
 LEFT_OUT = {710208}
+# every item Wolf can use goes in, whatever the scene (owner, 2026-12-17: the Homeward Idol was used in a fight, and its
+# animation, ItemReturnStatue, had been left out with the idol's scenes). No item of Sekiro's uses these: no goods row
+# with a name has their use-animation type (ITEM_BLOOD_MESSAGE*, ITEM_RESERVE_5)
+NO_SUCH_ITEM = ("BloodMessage", "Debug")
 # the enemy groups, by the last six digits // 10,000 (BY_ID first)
 ENEMY_FAMILIES = {50: ("deathblow", "忍杀的起手那一段(50xxxx)"), 51: ("deathblow", "忍杀那一段(51xxxx)"),
                   60: ("grabbed", "被抓、被处决那一段(60xxxx)"), 61: ("grabbed", "被抓、被处决那一段(61xxxx)")}
@@ -196,8 +203,10 @@ def main():
     changed = [(r["anim"], r["state"], r["was"], r["class"]) for r in rows if r["was"] and r["was"] != r["class"]]
     if changed:
         raise SystemExit(f"classes the owner decided would change: {changed}")
+    owner = ({x["anim"] for x in csv.DictReader(open(INVENTORY, encoding="utf-8")) if x["how"] == "decided"}
+             if INVENTORY.exists() else {r["anim"] for r in rows if r["was"]})
     for r in rows:
-        if r["was"]:
+        if r["was"] and str(r["anim"]) in owner:
             r["how"], r["basis"] = "decided", f"{r['basis']}(表里已有,你定过)"
     # the marks of each class among the decided ones, and what a proposal lacks
     for r in rows:
@@ -243,11 +252,14 @@ def main():
 def in_boss_fight(r):
     """Whether a boss fight can have it (owner, 2026-12-16: only those go into the table for now; the rest, left out, shows
     as an unknown animation if it ever comes). Out: what the game cannot play, the scenes of ENV, and a non-combat state
-    or cut scene; an Add... layer stays, it plays all fight long. The owner's decided ones stay."""
+    or cut scene; an Add... layer stays, it plays all fight long. The owner's decided ones stay, and every item's use
+    (owner, 2026-12-17), but those of NO_SUCH_ITEM."""
     if r["was"]:
         return True
     if r["class"] == "unused" or r["anim"] in LEFT_OUT:
         return False
+    if r["class"] == "item":
+        return not any(k in r["state"] for k in NO_SUCH_ITEM)
     if any(k in n for n in (r["state"], *r["other_states"].split()) for k in ENV):
         return False
     return not (r["class"] == "non_combat" and not r["state"].startswith("Add"))

@@ -175,3 +175,13 @@ def test_a_mikiri_named_a_deflect_in_the_excerpts_is_found():
                 for name in {"deflect", "guard", "mikiri"} - {true} if true != "lightning" else ():
                     out[true, name, st.grade(name, {k: set(v) for k, v in x["says"].items()})] += 1
     assert {grade for _, _, grade in out} <= {"conflict", "none"} and out["mikiri", "deflect", "conflict"] == 7
+
+
+def test_every_unknown_animation_in_a_fight_is_open_not_only_one_before_a_hit():
+    """Owner, 2026-12-17: the Homeward Idol was used with no attack near, and its animation was not in the table."""
+    from types import SimpleNamespace as NS
+    flagged = NS(time_s=5.0, flags=("unknown",), wolf=((999001, -0.2),))
+    fight = NS(start_s=100.0, duration_s=20.0, hits=[flagged])
+    timeline = [(99.0, 999002), (104.8, 999001), (110.0, 300), (112.5, 999003), (121.0, 999004)]
+    log = NS(timeline=timeline, times=[t for t, _ in timeline])
+    assert st.unknown_elsewhere(log, fight) == [(12.5, 999003)]          # in the fight, not flagged on a hit, not known

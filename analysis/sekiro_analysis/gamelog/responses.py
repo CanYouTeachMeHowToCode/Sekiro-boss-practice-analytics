@@ -146,6 +146,7 @@ UNKNOWN_SPAN = 1.0              # unknown animations of his this long before a h
 DEFLECTED, GUARDED = (0.8, 1.2), (1.7, 2.3)
 CALIBRATE = 5                   # at least this many deflects to calibrate a log
 POSTURE_WINDOW = (0.08, 0.03)   # Wolf's posture falls from this long before a hit's contact to this long after it
+OWN_COST_REACTION = 0.5         # his reaction to his own item's cost (fights.SELF_COST) starts this long after it at most
 
 
 @lru_cache(maxsize=None)
@@ -545,6 +546,13 @@ def read_hits(frames, ov, start, end, occs, events, rows):
     until settle() has read all the log's fights."""
     hits = enumerate_hits(occs)
     contacts = []
+    own_at = [c for c, _ in getattr(ov, "own_costs", ())]
+    blows = [e["t"] for e in events if e["type"] == "damage"]
+
+    def own_doing(t):
+        """A reaction of his to his own item's cost (Bite Down's death), not to a blow: right after the cost, with no other
+        HP loss between them (the 2026-12-17 log: Isshin's blow killed him 0.47 s after the sugar's cost)."""
+        return any(0 <= t - c <= OWN_COST_REACTION and not any(c < d <= t for d in blows) for c in own_at)
     timeline = wolf_timeline(frames, start, end)
     everything = wolf_timeline(frames, start, end, layers=True)
     for t, a in everything:
@@ -556,6 +564,8 @@ def read_hits(frames, ov, start, end, occs, events, rows):
         elif a in GUARD_BREAKS:
             contacts.append({"t": t, "kind": "guard", "anim": a})
         elif cls in VERDICTS or cls in STRUCK:
+            if cls in STRUCK and own_doing(t):
+                continue                    # what his own item did to him (Bite Down's death): no contact
             contacts.append({"t": t, "kind": cls, "anim": a, "broke": a in STAGGERS})
     by_key = {e["key"]: e for e in events}
     throws = {a for src in (ov, *ov.partners) for (_, a), wins in fa.tables(src.boss).windows.items()
@@ -573,7 +583,7 @@ def read_hits(frames, ov, start, end, occs, events, rows):
     times, every_t = [t for t, _ in timeline], [t for t, _ in everything]
     deflect_deathblows(hits, everything, every_t)
     guarded = guarded_reactions(frames, start, end)
-    drops = wolf_posture_drops(frames, start, end)
+    drops = [d for d in wolf_posture_drops(frames, start, end) if not any(abs(d[0] - c) < 0.005 for c in own_at)]
     drop_t = [t for t, _, _ in drops]
     maxima = Counter(w[2] for _, w, _ in frames[start:end] if w is not None)     # the save: Wolf's posture maximum
     save = maxima.most_common(1)[0][0] if maxima else None
