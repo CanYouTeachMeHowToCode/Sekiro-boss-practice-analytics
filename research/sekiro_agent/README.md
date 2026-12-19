@@ -1,10 +1,10 @@
 # Sekiro Agent
 
-**Research prototype · A0 offline replay (complete) · Genichiro, Way of Tomoe**
+**Research prototype · A0 offline replay (complete) · A1 shadow mode (offline checks pass, live run pending) · Genichiro, Way of Tomoe**
 
 Can we warn about an upcoming attack using only the frames seen so far, then cancel the pending response if the boss changes course?
 
-A0 replays an existing fight log. It reports when an attack window is approaching and whether the animation eventually reaches it. It does not connect to a running game, send inputs, or train a model. The Windows companion stays read-only.
+A0 replays an existing fight log. It reports when an attack window is approaching and whether the animation eventually reaches it. A1 runs the same tracker on the running game, read-only, and records what the agent would do for one attack. Neither sends inputs or trains a model. The Windows companion stays read-only.
 
 中文导读 ｜ 第一阶段只用巴流弦一郎的旧日志验证逐帧预警。最终目标是让高层策略选择战术，规则控制器把握时机，M8 在战后评估。[设计与验收](ARCHITECTURE.md)
 
@@ -39,11 +39,13 @@ The report identifies the fixture (SHA-256), the commit and table revisions, the
 | --- | --- |
 | [threats.py](threats.py) | The online tracker. `ThreatTracker.step(sample)` sees one sample and the static table, and returns that sample's events. `settle()` reports what is still open at the end, apart from them |
 | [replay.py](replay.py) | Reads the log row by row with `fights.open_log` and `fights.entries`. Takes Tomoe's melee windows from `attribution.tables(bosses.TOMOE)`, limited to his approved action table. Also holds the command line, report and prefix check |
+| [shadow.py](shadow.py) | A1: the live reader on a 60 or 120 Hz slot schedule, the one-attack policy and its checks, the session and timing files, the replay of a session and the comparison |
+| [sampling.py](sampling.py) | A1's sampling comparison: one recording replayed as its full, even and odd slots on its own clock and paired hit by hit; native 60 and 120 Hz sessions side by side |
 | [tests/](tests) | The fixture, copies of it with changed input, and synthetic animation records |
 
 ## Status
 
-**A0 complete on 2026-12-17.** A1, shadow mode, is the next stage. It has not started.
+**A0 complete on 2026-12-17.** A1, shadow mode, started on 2026-12-19 (see below): its offline checks pass, including the 60 and 120 Hz sampling comparison; it has not run against the game yet.
 
 **A0 verified on 2026-12-13** on `feature/agent-a0-replay` from `dev` 5351f52, committed as 8121160. Fixture SHA-256 `857b6a70…6ee62`, tables `genichiro_attack_windows.csv` and `genichiro_tomoe_actions.csv` as of that commit.
 
@@ -88,9 +90,71 @@ Sampling intervals have p99 18.0 ms and a longest of 30.2 ms. The shortest obser
 
 **Limits.** The offline checks cover only the melee windows A0 supports now. A warning in time does not mean a deflect would succeed. Real input latency is still to be measured in A2.
 
+## A1 shadow mode
+
+**What it does.** [shadow.py](shadow.py) reads the running game 60 or 120 times a second (`--sample-hz`, default 60) through the M8 reader `research/game_state/sekiro_state.py` (read-only), gives each sample to A0's `ThreatTracker.step()`, and records what the agent would do for one attack, Tomoe's `3004` (Two-Hit Slash) by default. It never presses anything: there is no input code, and every record says `sent: false`.
+
+| Record | When |
+| --- | --- |
+| `seen` | a play of the attack starts, one per hit |
+| `would_press` | the hit's window is within the lead: the agent would press guard now. `press` is true only if the boss is locked on, the sample is fresh (within 50 ms of the one before, no gap, stale or out-of-order read) and the game is in the foreground. Unknown blocks like false; `blocked` lists the checks |
+| `withdrawn` / `dropped` | the play stopped after / before `would_press` |
+| `too_late`, `reached`, `unresolved` | as A0's late, reached and unresolved |
+| `not_supported` | a warning of any other attack, once per hit |
+
+Live records also carry `read_ms` (the read of the frame) and `latency_ms` (read end to decision). Player inputs are not observed (`player_input: not_observed`); Wolf's animations are in the session file. Only the current and earlier samples reach the policy.
+
+**Run it.** From the repository root, with the game at the Way of Tomoe rematch (any Python 3.10+, standard library):
+
+```sh
+python -m research.sekiro_agent.shadow live --out <a folder outside the repository>
+python -m research.sekiro_agent.shadow live --out <out> --sample-hz 120
+python -m research.sekiro_agent.shadow replay --log <out>/session_<id>.csv --decisions <out>/decisions_<id>.jsonl
+python -m research.sekiro_agent.sampling paired --log <out>/session_<id>.csv --out <report folder>
+python -m research.sekiro_agent.sampling runs <out>/summary_*.json --out <report folder>/runs.md
+python -m pytest -q research/sekiro_agent/tests
+```
+
+The live run writes `session_<id>.csv` (the rows it read, companion format plus `fg` and `slot`), `decisions_<id>.jsonl`, `timing_<id>.csv` (one row per read) and `summary_<id>.json`, and stops when the game exits. The replay feeds the session file through the same steps and reports the first record that differs from the live run.
+
+**Shortest live check.** Start the live command, fight the Way of Tomoe rematch for a minute or two with the boss locked on, quit the game. Then: `would_press` records for `3004` with `press: true` while locked on and in the foreground; a `withdrawn` or `dropped` record whenever he cuts `3004` short; `sent` 0 in the summary; the replay's records equal the live run's. Nothing needs to be labelled.
+
+**Verified offline (2026-12-19).** 47 tests: A0's 33 unchanged, and 14 for A1. The frames hold A0's samples and the tracker gives A0's events. On the fixture, `3004` is seen twice and dropped twice without a press, as A0 cancels it; with `--attack 3092` there are seven `would_press`, all blocked by `focus` because the fixture has no foreground column, and seven `reached`. Every prefix of the fixture gives the full run's records; samples read twice decide the same; one past with two futures decides the same until they part. Synthetic records cover a press withdrawn when the play stops, a slow read blocking the press, a boss not locked on, and castle Genichiro's phase 3 (the same `c7110` model) giving no record. A fake live reader over the fixture writes a session that replays to the same records. A scan finds no input or memory-writing call in the agent or its reader.
+
+On the owner's 2026-12-09 development log (local, not the M8 measurement): `3004` seen 18 times, 10 `would_press` and 10 `reached`, 8 dropped, none withdrawn or late; every press blocked by `focus`, which old logs do not have.
+
+**Not verified yet.** No live run against the game. Read and decision latency, sampling intervals and the share of unknown checks on the live game are unmeasured. The lead is still A0's 100 ms of animation time; when a press would actually have to be sent is A2's question.
+
+### Sampling rate: 60 and 120 Hz (2026-12-19)
+
+A second read per game frame can see a new state sooner: on average 4.17 ms instead of 8.33 ms after it is written, in theory. A0's shortest lead (83.1 ms) came from two reads in one game frame. The default stays 60 Hz until the comparison below says otherwise; 240 Hz is not offered. The deflect rate itself is A2's question.
+
+**Reads on a schedule.** Slot k is planned at k / hz seconds after the first read. A slot more than half a period overdue is skipped and counted, never caught up in a burst. `timing_<id>.csv` records, per read, its slot, the slots skipped before it, the planned time, start, read end and decision end on one `perf_counter` clock, the process's CPU time and whether Tomoe's animation record changed. The summary adds the actual rate overall and while Tomoe is loaded (repeated reads count as reads), how often his record changed per second, skipped slots, start lateness, read interval, read duration and read-to-decision time (p50/p95/p99/max with n), and CPU as a share of one core. Game frame time is `not_measured`: nothing reads it.
+
+**Same fight, three streams** (`sampling.py paired`). A 120 Hz session is replayed as its full stream, its even slots and its odd slots: 120 Hz and 60 Hz at two phases 8.33 ms apart. The rows of a read stay together; skipped slots stay gaps; nothing is deduplicated first. The recording is decoded once, so all three keep its clock (`replay.to_samples` would restart each at 0 and hide the 8.33 ms). Each stream has its own tracker and sees only its own reads. Hits are paired only after the replays, by entity, animation, hit and the play's start within two game frames, not by playback number. The reference is the full stream's first sight of each window. The report gives, per stream, candidates, warnings, reached, cancelled, late, unresolved, duplicate warnings and the input's condition; against the full stream, matched and unmatched hits, renumbered plays, missed and extra warnings, outcome changes, the shortest and p05 lead, the median difference and how often the full stream warned earlier, the same or later; and every hit that differs. Even and odd come from one fight, so they are not two samples.
+
+**Native runs** (`sampling.py runs`). The same machine, settings and rematch at 60, 120, 120 and 60 Hz, one reader at a time. Compare the same attack and hit across sessions, not totals. A replay cannot show CPU cost or scheduling; these runs can.
+
+**Deciding.** Take 120 Hz into A2 first if both phases, over several recordings, lengthen the short leads or remove late warnings, and the live runs show no new duplicate or wrong decisions and no visible stutter; keep 60 Hz as the fallback. Otherwise, or with too little evidence, stay at 60 Hz. A duplicate warning, a state going back or a stale action approved is a bug to fix with a regression test, never a threshold to tune.
+
+**Verified offline (2026-12-19).** 61 tests: the 47 above unchanged and 14 for sampling. On the ideal 120 Hz input the full and even streams warn at 100.00 ms and the odd stream at 108.33 ms, 8.33 ms later; the same odd slots replayed on a clock of their own would show 0 ms. A 60 Hz game read at 120 Hz repeats every state and still warns once per hit, the phase that reads the new state second warning 8.33 ms later. A play cut after its warning is cancelled, and a recording cut mid-play leaves its hits unresolved, in all three streams. Skipped slots keep their times. The same animation played twice pairs each play with its own; a play one stream missed does not shift the others. Every prefix of each stream gives its events. The fixture split into even and odd gives A0's sparse check again (shortest lead 83.0 and 82.1 ms). The schedule skips overdue slots, a fake 120 Hz session records every read's timing and replays to its own records, and the scan of the agent's sources (now including `sampling.py`) finds no input or memory-writing call. On the owner's two 60 Hz development logs, split into 30 Hz streams as a check of the tool, all 188 hits pair with none unmatched or renumbered.
+
+**Not measured yet.** No 120 Hz recording and no native run exist. CPU cost, game frame time, scheduling at 120 Hz and the leads it gives are unknown.
+
+**Shortest live steps.** (1) `shadow live --sample-hz 120` through one normal Way of Tomoe rematch, then `sampling paired` on its session: this is the same-fight comparison. (2) Later, during normal practice, sessions at 60, 120, 120 and 60 Hz, then `sampling runs` on their summaries. Nothing needs labelling.
+
+## A2 acceptance order (not started)
+
+A2 starts only after a live A1 run has been checked, and only on the owner's go. Each step passes before the next:
+
+1. **A separate local controller.** Not the companion, not this package's shadow. It runs dry by default; sending needs an explicit flag and the owner's authorisation for that session.
+2. **Stopping first.** A manual stop, losing focus, losing the target, stale observations and the process ending each cancel what is pending and release every input. Tested with guard held, before anything else is sent.
+3. **End-to-end latency.** Observation to decision to send to the game's response (Wolf's guard animation in the ring), over many presses: p50, p95, p99 and jitter. Whether the perfect-deflect window starts when the guard animation starts.
+4. **One attack.** Only then deflect `3004`, with the lead set from step 3. Every attempt is kept: sent or not, a game response or not, deflect, guard, HP lost, no contact, the owner stepping in. A first success shows the chain works, nothing more.
+
 ## Where this goes
 
-1. **Observe.** Replay logs (A0, complete), then run in shadow mode (A1, next, not started) with decisions recorded only, alongside the player's own inputs.
+1. **Observe.** Replay logs (A0, complete), then run in shadow mode (A1, offline checks pass, live run pending) with decisions recorded only. Player inputs are not read yet; Wolf's animations are.
 2. **Act.** Measure end-to-end input latency with a separate local controller, then deflect one attack. Evaluate melee defense, aiming for 95% on common attacks, with projectiles and rare moves as a separate task. Start conservative single attacks once basic defense and safe stopping hold up, then win the rematch independently. Keep all active controls outside the companion.
 3. **First no-damage win (A8, planned).** Beat the Way of Tomoe rematch once on its own, without Wolf losing HP. This follows the first independent win and runs in parallel with the post-fight evaluation (A7). It does not wait for the projectile and rare-move task (A4) or for automatic re-entry, which comes before unattended batches. A first no-damage win and consistent no-damage play are judged separately. [Test plan and modes](ARCHITECTURE.md)
 4. **Learn if useful.** Compare a learned tactical policy against a frozen rule policy with the same observations, controller and test protocol. Keep deterministic timing and arbitration in both versions.
