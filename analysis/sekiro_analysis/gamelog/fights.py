@@ -141,24 +141,39 @@ def open_log(path):
     return open(path, encoding="utf-8")
 
 
+class Frames(list):
+    """The frames read_frames() gives, and `places`: per frame (Wolf's (x, y, z) or None, {model: (x, y, z)}), in the
+    frames' order. Logs of the old format and frames made up in a test have none (an empty list)."""
+    places = ()
+
+
+def _place(r):
+    return (float(r["x"]), float(r["y"]), float(r["z"])) if r.get("x") else None
+
+
 def read_frames(path, boss=bosses.GENICHIRO):
     """[(t, wolf (hp, post, postmax, entries), {model: (chr, hp, entries)})], t in seconds from the start of the log;
-    only the boss's characters."""
+    only the boss's characters. A Frames: their places too (M8: how far a shot flew, 2026-12-19)."""
     with open_log(path) as fh:
         rows = list(csv.DictReader(fh))
-    frames, t0 = [], float(rows[0]["t_perf"])
+    frames, t0 = Frames(), float(rows[0]["t_perf"])
     if "who" in rows[0]:
-        cur, key = None, None
+        cur, key, places = None, None, []
         for r in rows:
             if r["t_perf"] != key:
                 key = r["t_perf"]
                 cur = [float(r["t_perf"]) - t0, None, {}]
                 frames.append(cur)
+                places.append([None, {}])
             if r["who"] == "wolf":
+                places[-1][0] = _place(r)
                 if r["hp"]:
                     cur[1] = (int(r["hp"]), int(r["post"]), int(r["postmax"]), entries(r["raw"]) if r["raw"] else [])
             elif int(r["entity"]) in boss.characters and r["raw"]:
                 cur[2][boss.characters[int(r["entity"])]] = (r["chr"], int(r["hp"]), entries(r["raw"]))
+                if _place(r):
+                    places[-1][1][boss.characters[int(r["entity"])]] = _place(r)
+        frames.places = places
     else:
         for r in rows:
             wolf = (int(r["wolf_hp"]), int(r["wolf_post"]), int(r["wolf_postmax"]),

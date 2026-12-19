@@ -115,6 +115,13 @@ def of_hit(boss, hit):
     return set(), None
 
 
+def entities_of(boss, hit):
+    """The entity IDs of the boss's characters in the hit's phase (Boss.phases): the instance being hit. Castle
+    Genichiro's phase 1-2 instance stays loaded, its posture full, all through phase 3 (round 3, 2026-12-19)."""
+    chars = {c for c, first, last in boss.phases if first <= hit.phase <= last}
+    return {e for e, c in boss.characters.items() if c in chars} or set(boss.characters)
+
+
 def reaction(anim):
     n = anim % 1_000_000
     return next((what for (a, b), what in REACTIONS if a <= n <= b), None)
@@ -179,11 +186,15 @@ class Log:
                 if post < post0 or hp < hp0:
                     self.wolf_drops.append((self.t[k], max(0, post0 - post), max(0, hp0 - hp), post))
 
-    def can_lose(self, t):
-        """Whether a deflect at t would show in the boss's posture: he had some left, and his HP did not change then."""
+    def can_lose(self, t, entities=None):
+        """Whether a deflect at t would show in the boss's posture: the instance hit (`entities`, entities_of(); any
+        when None) had some left, and his HP did not change then. Round 3 (2026-12-19, A1 and A4): any instance was
+        asked, and castle Genichiro's phase 1-2 one, still loaded and full, made a phase-3 deflect with no posture left
+        look like a guard."""
         before, after = WINDOWS["boss_posture"]
         chars = self.chars[max(0, bisect_left(self.t, t - before) - 1)]
-        return any(post > DROP for _, post in chars.values()) and not any(near(self.boss_hp, t, before, after))
+        return any(post > DROP for (e, _), (_, post) in chars.items() if entities is None or int(e) in entities) and \
+            not any(near(self.boss_hp, t, before, after))
 
     def path(self, a, b):
         """Wolf's places from a to b."""
@@ -244,7 +255,7 @@ def evidence(log, fight, scale):
         else:
             if h.kind == "attack" and drops[i]:
                 says["boss_posture"], values["boss_posture"] = {"deflect", "mikiri"}, drops[i][0][1]
-            elif h.kind == "attack" and stam and 0 not in stam and log.can_lose(t) and \
+            elif h.kind == "attack" and stam and 0 not in stam and log.can_lose(t, entities_of(log.boss, h)) and \
                     not any(near(log.boss_drops, t, *WINDOWS["boss_posture"])):
                 says["boss_posture"], values["boss_posture"] = {"guard"}, 0
             for _, what, anim in reactions[i]:
@@ -319,7 +330,7 @@ def flight(log, fight, hit):
     d = log.distance(fight.start_s + hit.time_s)
     if speed is None or d is None:
         return None
-    return max(0.0, d / speed[1] - 0.05), d * 2 / sum(speed) + 0.035, d / speed[0] + 0.08
+    return responses.shot_flight(d, speed)
 
 
 def volleys(log, fight):

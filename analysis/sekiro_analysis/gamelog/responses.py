@@ -95,7 +95,13 @@ ATTACKS = ("own_attack", "own_attack_deflected")    # his own attack, or his att
 THROW_SPAN = 4.0                # a catch's throw damages Wolf this long after the catch's window opened at most
 STRAIGHT_FLIGHT = 0.4           # a shot that flies straight reached Wolf within 0.35 s in every local log; only a bomb
 #                                 thrown on the ground (Owl's 3010, 3064) takes longer, 1.07 to 1.28 s
-BULLET_REACH = 0.3              # when no shot of a volley met Wolf: how long after the shot it may have reached him
+BULLET_REACH = 0.3              # when no shot of a volley met Wolf and the distance or speed is unknown: how long after
+                                # the shot it may have reached him
+# a shot's flight from the distance when it was fired and its speed (attack_posture.csv): earliest d / fastest - EARLY,
+# likeliest 2 d / (slowest + fastest) + OFFSET, latest d / slowest + LATE; on the local logs the likeliest is within
+# 0.04 s of the contact of every shot of a volley that met him (m8_settlement.flight(), which uses this one)
+FLIGHT_EARLY, FLIGHT_OFFSET, FLIGHT_LATE = 0.05, 0.035, 0.08
+NEAR_S = 0.03                   # the places read this close to a moment are its places
 VERDICTS = ("deflect", "guard", "mikiri")           # Wolf's classes that are the game's verdict on a hit
 RESPONDED = VERDICTS + ("lightning",)               # ... and catching a lightning
 MOMENT = 0.1                                        # contacts this close are one moment
@@ -189,6 +195,45 @@ def attack_stam():
         g[0] = min(g[0], start)
         g[2] |= {int(x) for x in r["atk_stam"].split()}
     return {k: [v[2] for v in sorted(g.values(), key=lambda v: (v[0], v[1]))] for k, g in groups.items()}
+
+
+@lru_cache(maxsize=None)
+def shot_speeds():
+    """(boss, character, animation) -> of each of its hits, in the order of hit_windows(): the (slowest, fastest) speed
+    of its projectile in metres a second, or None when one does not fly straight (attack_posture.csv)."""
+    groups = defaultdict(dict)
+    for r in csv.DictReader(open(TABLES / "attack_posture.csv", encoding="utf-8")):
+        start = float(r["start_s"])
+        key = ("bullet", start) if r["kind"] == "bullet" else ("attack", r["hit"])
+        g = groups[(r["boss"], r["character"], int(r["anim"]))].setdefault(key, [start, r["kind"], []])
+        g[0] = min(g[0], start)
+        g[2].append((float(r["speed_min"]), float(r["speed_max"])) if r["speed_min"] else None)
+    return {k: [None if None in v[2] else (min(a for a, _ in v[2]), max(b for _, b in v[2]))
+                for v in sorted(g.values(), key=lambda v: (v[0], v[1]))] for k, g in groups.items()}
+
+
+def shot_flight(distance, speed):
+    """(earliest, likeliest, latest) seconds after a shot was fired that it can have reached Wolf `distance` metres
+    away, at `speed` (slowest, fastest)."""
+    slow, fast = speed
+    return max(0.0, distance / fast - FLIGHT_EARLY), distance * 2 / (slow + fast) + FLIGHT_OFFSET, distance / slow + FLIGHT_LATE
+
+
+def shot_reach(frames, h, times=None):
+    """The likeliest flight of shot h (shot_flight()) from where Wolf and the shooter were when it was fired, or None
+    when the log has no place or the shot no speed. Plan item 31, round 3 (2026-12-19, S020): a shot that met nobody
+    was taken to fly BULLET_REACH, 0.3 s, where the arrow 2.2 m away was past him in 0.135 s at the latest."""
+    places = getattr(frames, "places", ())
+    got = shot_speeds().get((h["boss"], h["char"], h["anim"]))
+    speed = got[h["number"] - 1] if got and h["number"] <= len(got) else None
+    if not places or speed is None:
+        return None
+    times = times if times is not None else [f[0] for f in frames]
+    for k in range(bisect_left(times, h["t0"] - NEAR_S), bisect_right(times, h["t0"] + NEAR_S)):
+        wolf, boss = places[k]
+        if wolf and h["char"] in boss:
+            return shot_flight(sum((a - b) ** 2 for a, b in zip(wolf, boss[h["char"]])) ** 0.5, speed)[1]
+    return None
 
 
 def stam_of(h):
@@ -591,6 +636,7 @@ def read_hits(frames, ov, start, end, occs, events, rows):
     contacts.sort(key=lambda c: c["t"])
     stray = [(c["t"], c["anim"], c["kind"]) for c in assign(hits, contacts) if c["kind"] in RESPONDED]
     times, every_t = [t for t, _ in timeline], [t for t, _ in everything]
+    frame_t = [f[0] for f in frames] if getattr(frames, "places", ()) else None
     deflect_deathblows(hits, everything, every_t)
     guarded = guarded_reactions(frames, start, end)
     drops = [d for d in wolf_posture_drops(frames, start, end) if not any(abs(d[0] - c) < 0.005 for c in own_at)]
@@ -644,7 +690,8 @@ def read_hits(frames, ov, start, end, occs, events, rows):
                 until = min(c["t"] for c in h["contacts"]) - FRAME / 2       # what starts with the hit came too late
             elif h["kind"] == "bullet":
                 seen = sorted(flights[(h["occ"], h["anim"], h["play_t"])])
-                until = h["t0"] + (seen[len(seen) // 2] if seen else BULLET_REACH)
+                reach = seen[len(seen) // 2] if seen else shot_reach(frames, h, frame_t)
+                until = h["t0"] + (reach if reach is not None else BULLET_REACH)
             else:
                 until = h["t1"]
             resp, tool, state = doing(timeline, times, h["t0"], until)

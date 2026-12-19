@@ -995,3 +995,21 @@ def test_a_blow_while_the_sugar_is_on_stays_a_failure_traced_to_its_hit(monkeypa
     assert first.events == (("damage", 22.217), ("damage", 22.384))             # the raw event stays, merged
     assert first.hits and not first.unmatched                                   # both events fall to a hit
     assert all(fight.hits[i].failure == 0 for i in first.hits)
+
+
+def test_a_shot_that_met_nobody_is_timed_by_its_flight():
+    """Round 3 (2026-12-19, S020): castle Genichiro's 3044 fired with Wolf 2.2 m away and met nobody; Wolf had attacked
+    0.48 s before and raised his guard 0.234 s after it was fired. The arrow is past him by 0.135 s at the latest, so
+    what he was doing then was the attack; the fixed 0.3 s (BULLET_REACH) took in the guard raised after it. The flight
+    is the distance's (responses.shot_flight(), which the cross-check uses too); without places, the 0.3 s as before."""
+    from sekiro_analysis.gamelog import responses
+
+    frames = fights.Frames([k / 60, None, {}] for k in range(120))
+    frames.places = [[(0.0, 0.0, 0.0), {"c7100": (2.2, 0.0, 0.0)}] for _ in frames]
+    shot = {"boss": "genichiro-ashina", "char": "c7100", "anim": 3044, "number": 1, "t0": 1.0}
+    reach = responses.shot_reach(frames, shot)
+    earliest, likeliest, latest = responses.shot_flight(2.2, responses.shot_speeds()[("genichiro-ashina", "c7100", 3044)][0])
+    assert reach == likeliest == pytest.approx(0.09, abs=0.01) and latest < 0.234 < responses.BULLET_REACH
+    assert responses.shot_reach(fights.Frames([k / 60, None, {}] for k in range(120)), shot) is None     # no places
+    assert responses.shot_reach([list(f) for f in frames], shot) is None                                 # a plain list
+    assert responses.shot_reach(frames, dict(shot, char="c7110")) is None                                # nobody there

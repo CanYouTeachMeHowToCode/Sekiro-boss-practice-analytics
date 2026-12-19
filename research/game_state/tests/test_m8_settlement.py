@@ -37,7 +37,7 @@ class Log(st.Log):
         self.__dict__.update(records)
         self.times = [t for t, _ in self.timeline]
 
-    def can_lose(self, t):
+    def can_lose(self, t, entities=None):
         return True
 
     def distance(self, t):
@@ -247,3 +247,23 @@ def test_a_hit_with_verdicts_of_two_kinds_is_open_once_whatever_else_is_in_the_f
         assert "50130102（deflect）、50120100（guard）" in next(a["what"] for a in found if a["code"] == "unclear")
         assert sum(a["code"] == "unknown" for a in found) == len(unknown_at)
     assert [a["code"] for a in scan([], (30.0,))] == ["unknown"]                  # no hit at all
+
+
+def test_only_the_instance_being_hit_tells_whether_it_had_posture_left():
+    """Round 3 (2026-12-19), A1 and A4: castle Genichiro's phase 3 deflected with his posture already empty (then a
+    deathblow), the phase 1-2 instance still loaded and full. No posture left to lose is no record of a guard; with
+    posture left, losing none still is."""
+    class Castle(Log):
+        can_lose = st.Log.can_lose
+
+    log = Castle(reactions=[(10.02, "deflect", 12100)], wolf_drops=[(9.98, 36, 0, 384)])
+    log.boss = st.bosses.GENICHIRO
+    phase_3 = hit(9.95, 10.0, "deflect", anim=3076, phase=3)
+    log.chars = [{("1110800", "0xA"): (13183, 5445), ("1110801", "0xB"): (6415, 0)} for _ in log.t]
+    ev = st.evidence(log, fight(phase_3), 4.0)[0]
+    assert "boss_posture" not in ev["says"] and ev["grade"] != "conflict"
+    log.chars = [{("1110800", "0xA"): (13183, 5445), ("1110801", "0xB"): (6415, 300)} for _ in log.t]
+    assert st.evidence(log, fight(phase_3), 4.0)[0]["says"]["boss_posture"] == ["guard"]
+    phase_1 = hit(9.95, 10.0, "deflect", anim=3076, phase=1)
+    log.chars = [{("1110800", "0xA"): (13183, 0), ("1110801", "0xB"): (21087, 7425)} for _ in log.t]
+    assert "boss_posture" not in st.evidence(log, fight(phase_1), 4.0)[0]["says"]
