@@ -236,6 +236,32 @@ def test_dropped_samples_without_a_gap_keep_every_outcome():
             assert 0 < e.window_s - e.elapsed_s <= LEAD_MS / 1000 + TIME_EPS
 
 
+@pytest.mark.parametrize("stride, phase", [(2, 0), (2, 1), (3, 0), (3, 1), (3, 2)])
+def test_sparse_warnings_use_the_first_available_sample(full, stride, phase):
+    """Keep the clock origin. Only after replay, compare each warning with the full log's window.
+    Measuring both ends on the sparse stream can hide time lost before the warning.
+    """
+    gs = groups()
+    kept = [i for i in range(len(gs)) if i == 0 or i % stride == phase]
+    samples, events, settlement, stats = run_rows(rows_of([gs[i] for i in kept]))
+    assert stats["gaps"] == 0
+    assert_outcomes(samples, events, settlement, EXPECTED)
+
+    sparse = replay.threats(events, settlement)
+    margins = []
+    for key, ref in replay.threats(full.events, full.settlement).items():
+        if "warning" not in ref:
+            continue
+        first = next(i for i in kept if i >= ref["warning"].sample)
+        warn = sparse[key]["warning"]
+        assert kept[warn.sample] == first, (key, warn, first)
+        assert warn.t == full.samples[first].t, (key, warn)
+        margin = ref["reached"].t - warn.t
+        assert margin > 0, (key, warn, ref["reached"])
+        margins.append(margin)
+    print(f"stride={stride} phase={phase} shortest lead to full-log window={min(margins) * 1000:.1f} ms")
+
+
 def test_a_gap_over_a_window_is_late_not_backfilled(full):
     warn = next(e for e in full.events if e.kind == "warning" and e.threat[3] == 3092)
     reach = next(e for e in full.events if e.kind == "reached" and e.threat == warn.threat)
