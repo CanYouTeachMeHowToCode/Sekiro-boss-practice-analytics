@@ -31,6 +31,27 @@ def unit(uid, t, response="deflect", where=("v", "genichiro-ashina", 1), **more)
             "hit_responses": [response], "expired": None, "facts": "-0.10 垫步", "flags": [], **more}
 
 
+def recording(where, name, save, rid=None, t=(100.0, 700.0), state=None):
+    """A recording's log, state file and binding as record_session.py writes them: the log's clock from t[0] to t[1], the
+    state read every 10 s in that time (the save's, or `state`), one recording ID in both. Returns its config entry."""
+    where.mkdir(parents=True, exist_ok=True)
+    rid = rid or f"rid-{name}"
+    log, status, binding = where / f"fights_{name}.csv", where / f"status_{name}.jsonl", where / f"recording_{name}.json"
+    log.write_text("t_perf,t_unix,who\n" + "".join(f"{x},{x + 1e9},wolf\n" for x in t), encoding="utf-8")
+    want = state or mm.SAVE_STATE[save]
+    snaps = [{"type": "header", "recording_id": rid}] + [
+        {"t_perf": t[0] + k, "charmless_active": want["charmless"], "demon_bell_active": want["bell"], "flowing_water_effect": True,
+         "ng_cycle": 7, "bosses": [{"entity": 1110800, "seen_s": 5.0, "effects": [5325, *want["difficulty"]],
+                                    "difficulty_effects": want["difficulty"]}]}
+        for k in range(0, int(t[1] - t[0]) + 1, 10)]
+    status.write_text("".join(json.dumps(x) + "\n" for x in snaps), encoding="utf-8")
+    binding.write_text(json.dumps({"recording_id": rid, "version_ok": True, "csv": {"sha256": mm.sha256(log)},
+                                   "status": {"sha256": mm.sha256(status)}}), encoding="utf-8")
+    return {"name": name, "save": save, "log": str(log), "status": str(status), "binding": str(binding), "video": __file__}
+
+
+VERIFIED = {"verdict": "verified", "why": [], "charmless": [True], "bell": [True], "difficulty": [[7951, 7955]]}
+
 # the plan's six fights, each 260 s long: the main save's (recording m) and the charm save's (recording c)
 FIGHTS = [("m", "genichiro-ashina", 1), ("m", "isshin-sword-saint", 1), ("m", "isshin-sword-saint", 2),
           ("c", "genichiro-ashina", 1), ("c", "genichiro-ashina", 2), ("c", "genichiro-ashina", 3)]
@@ -48,8 +69,8 @@ def folder(tmp_path, mode="formal", inferred=30, left_open=(), unclear=(), mixed
     units, found, fights = [], {}, []
     for n, w in enumerate(FIGHTS):
         at = n * 2000.0
-        fights.append({"recording": w[0], "boss": w[1], "fight": w[2], "save": SAVE_OF[w[0]], "wolf_postmax": len(w[0]),
-                       "video_start": at, "video_end": at + 260.0})
+        fights.append({"recording": w[0], "boss": w[1], "fight": w[2], "save": SAVE_OF[w[0]], "state": VERIFIED,
+                       "posture_scale": 4.0, "video_start": at, "video_end": at + 260.0})
         for i in range(100):
             u = unit(len(units), at + 5 + i * 2.5, "dodge" if i % 3 == 0 else "deflect", w)
             units.append(u)
@@ -70,9 +91,9 @@ def folder(tmp_path, mode="formal", inferred=30, left_open=(), unclear=(), mixed
     left_open = [*left_open, *({"code": "unclear", "video_t": units[i]["video_t0"], "units": [i]} for i in unclear if listed)]
     found["1"], found["2"], found["4"] = [{**GRADE, "grade": "none"}], [{**GRADE, "grade": "conflict"}], [{**GRADE, "grade": "weak"}]
     config = {"mode": mode, **mm.PLAN, "inferred": inferred, "commit": FROZEN,
-              "recordings": [{"name": "m", "save": "main", "video": "none.mp4",
+              "recordings": [{**recording(tmp_path / "inputs", "m", "main"),
                               "fights": {"genichiro-ashina": [1], "isshin-sword-saint": [1, 2]}},
-                             {"name": "c", "save": "charm", "video": "none.mp4", "fights": {"genichiro-ashina": [1, 2, 3]}}]}
+                             {**recording(tmp_path / "inputs", "c", "charm"), "fights": {"genichiro-ashina": [1, 2, 3]}}]}
     evidence = {"units": found, "open": [{"recording": "m", "boss": "genichiro-ashina", "fight": 1, "what": "", **a} for a in left_open]}
     segments, key = mm.draw(config, units, fights, evidence)
     by_id = {u["id"]: u for u in units}
@@ -84,7 +105,7 @@ def folder(tmp_path, mode="formal", inferred=30, left_open=(), unclear=(), mixed
     mm.save(out / "manifest.json", {
         "mode": mode, "repository_commit": FROZEN, "repository_clean": True, "plan_commit": PLAN_COMMIT, "config": config,
         "units": len(units), "segments": len(segments), "samples": len(samples), "fights": fights,
-        "sha256": {f"{n}.json": mm.sha256(out / f"{n}.json") for n in files}})
+        "sha256": {f"{n}.json": mm.sha256(out / f"{n}.json") for n in files}, "inputs_sha256": mm.input_hashes(config)})
     return m8_label.Labels(out)
 
 
@@ -467,12 +488,8 @@ def test_a_formal_draw_that_is_not_the_plans_is_not_sealed(tmp_path, name, chang
 
 
 def test_the_formal_measurement_is_the_plans(tmp_path):
-    log = {n: tmp_path / f"{n}.csv" for n in "ab"}
-    for n, p in log.items():
-        p.write_text(n, encoding="utf-8")
-    recordings = [{"name": "a", "save": "main", "log": str(log["a"]), "video": __file__,
-                   "fights": {"genichiro-ashina": [1], "isshin-sword-saint": [1, 2]}},
-                  {"name": "b", "save": "charm", "log": str(log["b"]), "video": __file__, "fights": {"genichiro-ashina": [1, 2, 3]}}]
+    recordings = [{**recording(tmp_path, "a", "main"), "fights": {"genichiro-ashina": [1], "isshin-sword-saint": [1, 2]}},
+                  {**recording(tmp_path, "b", "charm", t=(900.0, 1500.0)), "fights": {"genichiro-ashina": [1, 2, 3]}}]
     config = {"mode": "formal", **mm.PLAN, "commit": FROZEN, "recordings": recordings}
     mm.check_config(config)
     assert mm.PLAN_FIGHTS == {"genichiro-ashina": 4, "isshin-sword-saint": 2}
@@ -485,7 +502,9 @@ def test_the_formal_measurement_is_the_plans(tmp_path):
                         ({"recordings": [twice, recordings[1]]}, "listed twice"),
                         ({"recordings": [{**recordings[0], "save": "x"}, recordings[1]]}, "save 'x'"),
                         ({"recordings": [{**recordings[1], "save": "main"}, recordings[0]]}, "the charm save's fights"),
-                        ({"recordings": [isshin, castle, recordings[1]]}, "the same log")):
+                        ({"recordings": [isshin, castle, recordings[1]]}, "the same log"),
+                        ({"recordings": [{**recordings[0], "status": recordings[1]["status"]}, recordings[1]]}, "not this recording's"),
+                        ({"recordings": [{**recordings[0], "binding": None}, recordings[1]]}, "no state file or binding")):
         with pytest.raises(SystemExit, match=why):
             mm.check_config({**config, **change})
     (tmp_path / "there").mkdir()
@@ -497,20 +516,19 @@ def test_the_formal_measurement_is_the_plans(tmp_path):
 def test_a_formal_run_takes_the_first_fights_after_the_freeze_each_once():
     def fight(start, number, recording="a", boss="genichiro-ashina", **more):
         return {"recording": recording, "boss": boss, "fight": number, "unix_start": start, "unix_end": start + 300.0, **more}
-    chosen = [fight(2000, 1), fight(3000, 2), fight(2400, 1, "b", "isshin-sword-saint")]
+    chosen = [fight(2000, 1, state=VERIFIED), fight(3000, 2, state=VERIFIED), fight(2400, 1, "b", "isshin-sword-saint", state=VERIFIED)]
     check = lambda fights, passed=(): mm.fight_problems(fights, list(passed), FROZEN_AT)
     assert check(chosen) == []
-    assert "the same fight" in check([chosen[0], fight(2000.4, 1, "another log of it"), chosen[2]])[0]
-    assert "before the freeze" in check([fight(900, 1), *chosen[1:]])[0]
+    assert "the same fight" in check([chosen[0], fight(2000.4, 1, "another log of it", state=VERIFIED), chosen[2]])[0]
+    assert "before the freeze" in check([fight(900, 1, state=VERIFIED), *chosen[1:]])[0]
     left_out = fight(2350, 3, reason=None)                          # a lost fight in between, say
-    assert "left out without a reason" in check([chosen[0], fight(3000, 4), chosen[2]], [left_out])[0]
-    assert check([chosen[0], fight(3000, 4), chosen[2]], [{**left_out, "reason": "录像损坏"}]) == []
+    assert "left out without a reason" in check([chosen[0], fight(3000, 4, state=VERIFIED), chosen[2]], [left_out])[0]
+    assert check([chosen[0], fight(3000, 4, state=VERIFIED), chosen[2]], [{**left_out, "reason": "录像损坏"}]) == []
     assert check(chosen, [fight(900, 9, reason=None), fight(4000, 5, reason=None), fight(2000.4, 1, "copy", reason=None)]) == []
-    saves = [dict(chosen[0], save="main", wolf_postmax=420), dict(chosen[1], save="charm", wolf_postmax=120),
-             dict(chosen[2], save="main", wolf_postmax=420)]
-    assert check(saves) == []
-    assert "not one save" in check([dict(saves[0], wolf_postmax=300), *saves[1:]])[0]      # two saves in one recording
-    assert "one save in both" in check([saves[0], dict(saves[1], wolf_postmax=420), saves[2]])[0]
+    # each fight's state, read in its own time, is its save's: Wolf's posture maximum plays no part (plan item 30)
+    unread = {"verdict": "unverified", "why": ["狼的交符、钟鬼一次都没读到"]}
+    assert "状态待核" in check([dict(chosen[0], save="main", state=unread), *chosen[1:]])[0]
+    assert "没有读状态" in check([{k: v for k, v in chosen[0].items() if k != "state"}, *chosen[1:]])[0]
 
 
 # ---------------------------------------------------------------------------------------------------- the labels
@@ -619,3 +637,92 @@ def test_a_card_of_hits_named_differently_and_cant_tell_are_counted_apart(tmp_pa
     (tmp_path / "formal").mkdir()
     with pytest.raises(SystemExit, match="only 0 inferred units, the plan draws 30"):
         folder(tmp_path / "formal", resolved=every)
+
+
+# ------------------------------------------------------------------------------------------- plan item 30 (2026-12-19)
+
+
+def test_each_fights_state_is_read_in_its_own_time_and_unknown_counts_for_nothing():
+    """fight_state(): verified only with Wolf's charm and bell read, the same throughout and the save's, and the boss's
+    difficulty effects the save's; an unknown reading (a load) counts for neither. Yashariku's Sugar changes none of it."""
+    def snap(t, charm=True, bell=True, diff=(7951, 7955)):
+        return {"t_perf": t, "charmless_active": charm, "demon_bell_active": bell, "flowing_water_effect": True, "ng_cycle": 7,
+                "bosses": [{"entity": 1110800, "seen_s": 5.0, "effects": [5325, *(diff or (7040, 7540, 7903))],
+                            "difficulty_effects": list(diff) if diff else None}]}
+    rows = [snap(10), snap(20, charm=None, bell=None, diff=None), snap(30)]
+    ok = mm.fight_state(rows, 0, 40, {1110800, 1110801}, "main")
+    assert ok["verdict"] == "verified" and ok["difficulty"] == [(7951, 7955)] and ok["readings"] == 3
+    assert (ok["wolf_first_s"], ok["wolf_gap_s"], ok["boss_first_s"], ok["boss_gap_s"]) == (10, 20, 10, 20)
+    assert mm.fight_state(rows, 0, 40, {1110800}, "charm")["verdict"] == "unverified"                  # another save's state
+    assert "一次都没读到" in mm.fight_state([snap(20, None, None, None)], 0, 40, {1110800}, "main")["why"][0]
+    assert "前后不一致" in mm.fight_state([snap(10), snap(30, bell=False)], 0, 40, {1110800}, "main")["why"][0]
+    assert mm.fight_state(rows, 50, 90, {1110800}, "main")["verdict"] == "unverified"                  # nothing in its time
+    placeholder = [snap(10, diff=None), snap(11, diff=(7951, 7955))]                                     # [] read as unknown
+    assert mm.fight_state(placeholder, 0, 40, {1110800}, "main")["verdict"] == "verified"
+    # a file of an earlier rule concluded [7903] from the placeholder: the raw effects are read again, not its conclusion
+    early = snap(12)
+    early["bosses"] = [{"entity": 1110801, "seen_s": 1.2, "effects": [5325, 7041, 7541, 7903], "difficulty_effects": [7903]}]
+    assert mm.fight_state([early, snap(13)], 0, 40, {1110800, 1110801}, "main")["difficulty"] == [(7951, 7955)]
+
+
+def test_a_state_file_or_log_that_is_not_the_recordings_is_found(tmp_path):
+    """binding_problems() (plan item 30): another recording's state, a log or state changed or cut short after it was
+    recorded, another game version, a state that does not cover the log."""
+    a, b = recording(tmp_path / "a", "a", "main"), recording(tmp_path / "b", "b", "charm", t=(900.0, 1500.0))
+    assert mm.binding_problems(a) == []
+    assert any("not this recording's" in p for p in mm.binding_problems({**a, "status": b["status"]}))
+    for kind in ("log", "status"):
+        bad = recording(tmp_path / f"cut-{kind}", "x", "main")
+        Path(bad[kind]).write_text(Path(bad[kind]).read_text(encoding="utf-8")[:-40], encoding="utf-8")
+        assert any("not the one the recording wrote" in p for p in mm.binding_problems(bad))
+    other = recording(tmp_path / "v", "v", "main")
+    data = json.loads(Path(other["binding"]).read_text(encoding="utf-8"))
+    Path(other["binding"]).write_text(json.dumps({**data, "version_ok": False}), encoding="utf-8")
+    assert any("another game version" in p for p in mm.binding_problems(other))
+    short = recording(tmp_path / "s", "s", "main")
+    rows = Path(short["status"]).read_text(encoding="utf-8").splitlines()[:5]       # the state stops early
+    Path(short["status"]).write_text("\n".join(rows) + "\n", encoding="utf-8")
+    data = json.loads(Path(short["binding"]).read_text(encoding="utf-8"))
+    Path(short["binding"]).write_text(json.dumps({**data, "status": {"sha256": mm.sha256(short["status"])}}), encoding="utf-8")
+    assert any("does not cover the log's time" in p for p in mm.binding_problems(short))
+
+
+@pytest.mark.parametrize("kind", ["log", "status", "binding"])
+def test_an_input_changed_after_prepare_stops_the_seal_and_the_score(tmp_path, kind):
+    labels = folder(tmp_path)
+    fill(labels)
+    path = Path(mm.load(labels.out, "manifest")["config"]["recordings"][0][kind])
+    keep = path.read_bytes()
+    path.write_bytes(keep + b" ")
+    with pytest.raises(SystemExit, match="输入文件和准备时的不一样"):
+        mm.seal(labels.out)
+    path.write_bytes(keep)
+    mm.seal(labels.out)
+    path.write_bytes(keep + b" ")
+    with pytest.raises(SystemExit, match="输入文件和准备时的不一样"):
+        mm.score(labels.out)
+    assert not (labels.out / "report.md").exists()
+
+
+def test_a_deflect_pressed_in_the_frame_of_its_hit_needs_support_of_its_own(tmp_path):
+    """Plan item 30: Wolf's posture decided it, so it does not support it; another member's strong evidence cannot cover
+    it either. It becomes a check card, and the report lists every such hit, settled or not."""
+    u = unit(7, 10.0, numbers=[1, 2], kinds=["attack", "attack"], hit_responses=["deflect", "deflect"])
+    strong = {**GRADE, "grade": "strong"}
+    lone = {**GRADE, "grade": "none", "repress": {"basis": "posture", "press_s": 0.0, "frame_gap_s": 0.017}}
+    assert mm.grade_of(u, {"units": {"7": [strong, lone]}}) == "none"
+    assert mm.unsupported([u], {"units": {"7": [strong, lone]}}) == [7]
+    assert mm.grade_of(u, {"units": {"7": [strong, {**lone, "grade": "weak"}]}}) == "strong"
+    assert mm.grade_of(u, {"units": {"7": [strong, {**strong, "grade": "conflict"}]}}) == "conflict"
+    labels = folder(tmp_path)
+    evidence = mm.load(labels.out, "evidence")
+    first = next(k for k, v in evidence["units"].items() if v and v[0]["grade"] == "strong")
+    evidence["units"][first] = [{**v, "repress": {"basis": "unsettled", "press_s": 0.0, "frame_gap_s": 0.018},
+                                 "used": {"wolf_posture_raw": {"lost": 11, "left": 300}}} for v in evidence["units"][first]]
+    rewrite(labels, "evidence", lambda _: evidence)
+    text = mm.load(labels.out, "evidence")
+    assert text["units"][first][0]["repress"]["basis"] == "unsettled"
+    lines = []
+    mm.score_candidates(mm.load(labels.out, "units"), text, lines)
+    out = "\n".join(lines)
+    assert "一共 1 个" in out and "没有依据，保留弹开动画" in out and "扣 11，剩 300" in out

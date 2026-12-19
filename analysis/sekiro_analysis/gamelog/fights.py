@@ -63,8 +63,14 @@ RESURRECT_QUIET = 0.5
 # (earliest, latest) seconds after it began that the cost lands. ItemCandyAttackBuffSacrifice, Yashariku's Sugar and
 # Spiritfall: they halve his HP and posture (the ones above half); its TAE consumes the item at 1.2-1.3 s, and in the
 # 2026-12-17 log the cost came 1.28-1.32 s after the start, four times. ItemSuicide, Bite Down and Hidden Tooth: they
-# take his life; its TAE's effect (SpEffect 113011) at 2.07-2.1 s, not seen in a log yet
+# take his life; its TAE's effect (SpEffect 113011) at 2.07-2.1 s, not seen in a log yet.
+# A real blow can land in the same frame (plan item 30, 2026-12-19; the 12-18 test log at 1300.43: the sugar taken again
+# while it was on, a blow of 288 HP that the frozen version took for its cost): the sugar costs only where Wolf's posture
+# maximum falls in that frame (HALVES_MAXIMUM; every one of its 12 costs in the logs), and no drop is his own cost when a
+# hit, death, grab or posture-break animation of his (a layer too) begins within BLOW_AFTER_S of it.
 SELF_COST = {250900: (1.2, 1.4), 250400: (2.0, 2.3)}
+HALVES_MAXIMUM = {250900}
+BLOW_CLASSES, BLOW_AFTER_S = ("hit", "death", "grabbed", "posture_break"), 0.05
 BREAK_FROM, BREAK_ANIM = 30, 0.1
 # Wolf's posture-break animations: the states his behavior graph names *DamageBreak* or *DeflectBreak* / *GuardBreak*
 # (c0000.behbnd), the first animation of each break only (the Land* / FallLoop parts follow it;
@@ -279,24 +285,27 @@ def wolf_starts(frames, start, end, anims):
 def own_costs(frames, start, end):
     """[(frame index, the item's animation)] at which Wolf's HP or posture fell to a cost of his own item (SELF_COST): in
     its window after the item's animation began, with no other animation of his begun since (a layer aside; a blow that
-    lands then plays a hit reaction, and the cost of the sugar comes at one moment)."""
+    lands then plays a hit reaction, and the cost of the sugar comes at one moment); the sugar's with his posture maximum
+    falling then (HALVES_MAXIMUM); and none with a blow's animation beginning within BLOW_AFTER_S after it."""
     from . import responses             # it builds on this module
-    out, prev, item = [], None, None
+    out, prev, item, blows = [], None, None, []
     for k in range(start, end):
         t, wolf, _ = frames[k]
         if wolf is None:
             continue
         for a in started(prev[3] if prev else [], wolf[3]):
+            if responses.wolf_class(a) in BLOW_CLASSES:
+                blows.append(t)
             if a in SELF_COST:
                 item = (t, a)
             elif not responses.is_layer(a):
                 item = None
         if prev is not None and item and (wolf[0] < prev[0] or wolf[1] < prev[1]):
             lo, hi = SELF_COST[item[1]]
-            if lo - 1 / 60 <= t - item[0] <= hi + 1 / 60:
+            if lo - 1 / 60 <= t - item[0] <= hi + 1 / 60 and (item[1] not in HALVES_MAXIMUM or wolf[2] < prev[2]):
                 out.append((k, item[1]))
         prev = wolf
-    return out
+    return [(k, a) for k, a in out if not any(0 <= b - frames[k][0] <= BLOW_AFTER_S + 0.005 for b in blows)]
 
 
 def refill_times(frames, start, end):
@@ -396,13 +405,15 @@ def sending():
 def reversal_strikes(frames, start, end, boss=bosses.GENICHIRO):
     """[(time, HP lost)] at which Boss.reversal (the boss whose lightning Wolf can send back) is struck by it (owner,
     2026-12-16): Wolf sent a lightning back, whatever the way (sending()), at most SENT_WITHIN before, and that boss
-    character lost REVERSAL_SHARE or more of its full HP (the most that instance had in the fight) in one frame, to more
-    than 1 HP; not in the first PLACEHOLDER_S, while his placeholder HP is set. A share, not an amount: the strike costs
-    the same share of the boss's HP on any save (castle Genichiro 17.1% and 17.3% of his phase-3 HP on two saves, 3612 of
-    21087 and 2327 of 13419; Isshin 14.3%), Wolf's other blows 6.1% at most; Isshin's HP set at a phase change (34%)
-    comes with no lightning sent. The strike came 0.22-0.25 s after a sending ElectroReceiveAttack began, 1.37-1.42 s
-    after a Sakura Dance. None for a boss without the rule."""
-    out, prev, first, full = [], None, None, {}
+    character lost REVERSAL_SHARE or more of its full HP in one frame, to more than 1 HP. Its full HP is the most that
+    instance had once PLACEHOLDER_S had passed since it appeared, and no strike counts before then: a spawning boss holds
+    a placeholder HP for 1.1-1.6 s (castle Genichiro's phase 3: 23371 before 21087, 23310 before 16869, 4473 before 15815
+    in the 2026-12-18 test log), which must not set the share (plan item 30; the frozen version took it in). A share, not
+    an amount: the strike costs the same share of the boss's HP on any save (castle Genichiro 17.1% and 17.3% of his
+    phase-3 HP on two saves, 3612 of 21087 and 2327 of 13419; Isshin 14.3%), Wolf's other blows 6.1% at most; Isshin's HP
+    set at a phase change (34%) comes with no lightning sent. The strike came 0.22-0.25 s after a sending
+    ElectroReceiveAttack began, 1.37-1.42 s after a Sakura Dance. None for a boss without the rule."""
+    out, prev, seen, full = [], None, {}, {}
     if not boss.reversal:
         return out
     sent = [frames[k][0] for k, _ in wolf_starts(frames, start, end, sending())]
@@ -411,12 +422,13 @@ def reversal_strikes(frames, start, end, boss=bosses.GENICHIRO):
         b = present.get(boss.reversal)
         if b is None:
             continue
-        first = t if first is None else first
-        full[b[0]] = max(full.get(b[0], 0), b[1])
-        if prev is not None and prev[0] == b[0] and prev[1] - b[1] >= REVERSAL_SHARE * full[b[0]] and b[1] > 1 and \
-                t - first > PLACEHOLDER_S and any(0 <= t - s <= SENT_WITHIN for s in sent):
-            out.append((t, prev[1] - b[1]))
-        prev = (b[0], b[1])
+        since = t - seen.setdefault(b[0], t)
+        if since > PLACEHOLDER_S:
+            full[b[0]] = max(full.get(b[0], 0), b[1])
+            if prev is not None and prev[0] == b[0] and prev[2] > PLACEHOLDER_S and \
+                    prev[1] - b[1] >= REVERSAL_SHARE * full[b[0]] and b[1] > 1 and any(0 <= t - s <= SENT_WITHIN for s in sent):
+                out.append((t, prev[1] - b[1]))
+        prev = (b[0], b[1], since)
     return out
 
 
@@ -543,6 +555,9 @@ class Hit:
     press: int | None = None
     press_s: float | None = None
     press_window: bool | None = None
+    # a deflect pressed in the frame of the hit (responses.pressed_in_frame): how it was settled (responses.REPRESS_BASIS:
+    # posture, hp, unsettled, other); None for every other hit. Kept whether or not it was made a guard (plan item 30)
+    repress: str | None = None
     # repress: a deflect's animation, a guard's cost (responses.repressed); died: his death hid his deflect or guard; art: a
     # lightning sent back by a combat art (the Sakura Dance); broke: his deflect emptied the boss's posture; unknown: an animation of his the class table does not know
     flags: tuple[str, ...] = ()
@@ -604,7 +619,7 @@ def analyze(path, boss="genichiro-ashina"):
         occs, cut = move_occurrences(ov, rows)
         read.append((f, sub, ov, events, rows, occs, cut,
                      responses.read_hits(frames, ov, f["start"], f["end"], occs, events, rows)))
-    responses.settle([found for *_, (found, _, _) in read])     # what Wolf's posture says, calibrated on the whole log
+    responses.settle([found for *_, (found, _, _) in read])     # what Wolf's posture says, on each fight's own scale
     out = []
     for f, sub, ov, events, rows, occs, cut, (found, links, stray) in read:
         t0 = sub[0][0]
@@ -631,6 +646,7 @@ def analyze(path, boss="genichiro-ashina"):
             press=h["press"][0] if h["press"] else None,
             press_s=round(h["press"][1], 3) if h["press"] else None,
             press_window=h["press"][2] if h["press"] else None,
+            repress=h.get("repress"),
             flags=tuple(h["flags"])) for h in found)
         occurrences = tuple(Occurrence(
             start_s=round(o["start"] - t0, 3), end_s=round(o["end"] - t0, 3), first_damage_s=round(o["first"] - t0, 3),

@@ -19,7 +19,8 @@ def hit(t, contact=None, response="deflect", anim=3000, number=1, kind="attack",
     """A hit of Isshin's. 3000 is worth AtkStam 9, the quad shot 100003018 AtkStam 3."""
     return SimpleNamespace(**{**dict(
         time_s=t, end_s=t + 0.1, contact_s=contact, response=response, animation=anim, number=number, kind=kind, occurrence=1,
-        phase=2 if anim > 100_000 else 1, flags=(), outcomes=("contact",) if contact else ("no_contact",), events=(), wolf=()), **more})
+        phase=2 if anim > 100_000 else 1, flags=(), outcomes=("contact",) if contact else ("no_contact",), events=(), wolf=(),
+        repress=None, press_s=None), **more})
 
 
 def fight(*hits, **more):
@@ -32,6 +33,7 @@ class Log(st.Log):
     def __init__(self, metres=5.0, height=0.0, **records):
         self.boss, self.metres, self.height = ISSHIN, metres, height
         self.boss_drops, self.wolf_drops, self.reactions, self.strikes, self.boss_hp, self.timeline = [], [], [], [], [], []
+        self.t = [9.95 + k / 60 for k in range(9)]
         self.__dict__.update(records)
         self.times = [t for t, _ in self.timeline]
 
@@ -74,6 +76,38 @@ def test_one_record_or_one_that_fits_two_names_is_weak_and_none_is_none():
     assert quiet["says"] == {"boss_posture": ["guard"]} and quiet["grade"] == "weak"
     both = Log(reactions=[(10.02, "deflect", 9600), (10.05, "guard", 9700)])
     assert graded(both, "deflect")["grade"] == graded(both, "guard")["grade"] == "conflict"
+
+
+def test_wolfs_posture_does_not_back_a_press_in_the_hits_frame_it_decided():
+    """Plan item 30 (2026-12-19): for a deflect pressed in the frame of its hit the analysis settled it by Wolf's posture
+    (or HP), so that posture is kept as used, not counted again; only the boss's records back it. A shot has none of them:
+    nothing backs it, and it is a check card."""
+    melee = graded(Log(**GUARD), "guard", repress="posture", press_s=0.0)
+    assert melee["says"] == {"boss_posture": ["guard"], "reaction": ["guard"]} and melee["grade"] == "strong"
+    assert melee["used"]["wolf_posture"] == {"says": ["guard"], "ratio": 2.0}
+    assert melee["used"]["wolf_posture_raw"]["lost"] == 72 and melee["repress"]["basis"] == "posture"
+    assert melee["repress"]["press_s"] == 0.0 and melee["repress"]["frame_gap_s"] == pytest.approx(1 / 60, abs=1e-3)
+    shot = graded(Log(wolf_drops=[(9.98, 22, 0, 200)]), "guard", anim=100003018, kind="bullet", repress="posture", press_s=0.0)
+    assert shot["says"] == {} and shot["grade"] == "none" and shot["used"]["wolf_posture"]["says"] == ["guard"]
+    kept = graded(Log(wolf_drops=[(9.98, 36, 0, 200)]), "deflect", repress="unsettled", press_s=0.0)
+    assert kept["says"].get("wolf_posture") is None and kept["repress"]["basis"] == "unsettled"
+    plain = graded(Log(**GUARD), "guard")                       # pressed earlier: Wolf's posture is a record of its own
+    assert plain["says"]["wolf_posture"] == ["guard"] and "repress" not in plain
+
+
+def test_the_scale_is_calibrated_in_each_fight_alone():
+    """calibrate() (plan item 30): the fight's own melee hits the boss's reaction calls deflected, at least five; a fight
+    with fewer has none, whatever other fights hold."""
+    def deflects(n, at=10.0):
+        hits = [hit(at + 2 * k - 0.05, at + 2 * k) for k in range(n)]
+        return hits, dict(reactions=[(at + 2 * k + 0.02, "deflect", 9600) for k in range(n)],
+                          wolf_drops=[(at + 2 * k - 0.02, 36, 0, 200) for k in range(n)])
+    five, records = deflects(5)
+    assert st.calibrate(Log(**records), fight(*five)) == 4.0                  # 36 / AtkStam 9
+    four, records = deflects(4)
+    assert st.calibrate(Log(**records), fight(*four)) is None
+    log = Log(**deflects(9)[1])                                                 # the log holds nine, the fight four of them
+    assert st.calibrate(log, fight(*deflects(9)[0][:4])) is None
 
 
 def test_one_record_counts_for_one_hit():

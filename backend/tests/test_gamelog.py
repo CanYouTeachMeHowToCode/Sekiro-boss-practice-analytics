@@ -378,43 +378,95 @@ def test_wolfs_posture_tells_a_guard_pressed_in_the_frame_of_the_hit():
         return responses.repressed({"lost": lost, "left": left, "stam": {9}, "cost_hp": cost_hp,
                                     "physical_only": physical_only}, scale)
 
-    assert again(72, cost_hp=False)                 # a guard's posture with the charm: no HP lost
-    assert not again(36, cost_hp=True, physical_only=False)     # a deflect's, the Mortal Blade's magic let through
-    assert not again(36, cost_hp=True)              # the posture outweighs the HP
-    assert not again(50, cost_hp=False)             # 1.4 times: in neither range, and no HP lost
-    assert again(0, cost_hp=True, scale=None)       # not calibrated: the HP
-    assert not again(0, cost_hp=True, scale=None, physical_only=False)
+    assert again(72, cost_hp=False) == ("guard", "posture")         # a guard's posture with the charm: no HP lost
+    assert again(36, cost_hp=True, physical_only=False) == ("deflect", "posture")  # the Mortal Blade's magic let through
+    assert again(36, cost_hp=True) == ("deflect", "posture")        # the posture outweighs the HP
+    # 1.4 times: in neither range; no HP lost proves no deflect, a guard costs none with the charm (plan item 30)
+    assert again(50, cost_hp=False) == ("deflect", "unsettled")
+    assert again(0, cost_hp=True, scale=None) == ("guard", "hp")    # no scale in this fight: the HP
+    assert again(0, cost_hp=True, scale=None, physical_only=False) == ("deflect", "unsettled")
+    assert again(0, cost_hp=False, scale=None) == ("deflect", "unsettled")
+    assert again(72, cost_hp=False, left=None) == ("deflect", "unsettled")     # no fall recorded tells nothing
     assert responses.by_posture(30, 0, {9}, 4.0) is None        # a deflect that emptied his posture lost less: unknown
 
 
-def test_the_posture_scale_is_calibrated_on_the_logs_deflects():
-    """settle(): the median over the log's deflects of melee hits with one AtkStam, pressed earlier; at least five; for
-    each save in the log apart (told by Wolf's posture maximum), the whole log's for a save with too few."""
+def test_the_posture_scale_is_calibrated_on_each_fights_own_deflects():
+    """settle() (plan item 30, owner 2026-12-19): the median over one fight's deflects of melee hits with one AtkStam,
+    pressed earlier; at least five; a fight with fewer has no scale and borrows none, from another fight or a model; what
+    other fights hold, in any order, changes nothing of it. Every candidate keeps how it was settled."""
     from sekiro_analysis.gamelog import responses
 
-    def hit(unit=None, repress=None, save=120):
-        h = {"response": "deflect", "flags": [], "_save": save}
+    def hit(unit=None, repress=None):
+        h = {"response": "deflect", "flags": []}
         if unit is not None:
             h["_unit"] = unit
         if repress is not None:
-            h["_repress"] = repress
+            h["_repress"] = dict(repress)
         return h
 
     candidate = {"lost": 70, "left": 50, "stam": {9}, "cost_hp": False, "physical_only": True}
-    one = [hit(3.4), hit(3.5), hit(repress=dict(candidate))]
-    two = [hit(3.44), hit(3.3), hit(3.6)]
-    assert responses.settle([one, two]) == {120: 3.44}
-    assert one[2]["response"] == "guard" and one[2]["flags"] == ["repress"]     # 70 / (9 x 3.44) = 2.26
-    assert all(k not in h for h in one + two for k in ("_unit", "_repress", "_save"))
-    few = [hit(3.44), hit(repress=dict(candidate))]
-    assert responses.settle([few]) == {120: None} and few[1]["response"] == "deflect"   # too few: the HP, none lost
-    # two saves in one log: the main save's 4.0 would call the charm save's guard (70 = 2.26 x 9 x 3.44) a deflect's
-    main = [hit(4.0, save=420) for _ in range(5)]
-    charm = [hit(3.44), hit(3.43), hit(3.45), hit(3.44), hit(3.46), hit(repress=dict(candidate))]
-    assert responses.settle([main, charm]) == {420: 4.0, 120: 3.44} and charm[-1]["response"] == "guard"
-    main = [hit(4.0, save=420) for _ in range(5)]
-    lone = [hit(repress=dict(candidate), save=300)]                     # a save with no deflects: the whole log's
-    assert responses.settle([main, lone])[420] == 4.0 and lone[0]["response"] == "guard"   # 70 / 36 = 1.94
+    five = [hit(3.44), hit(3.43), hit(3.45), hit(3.44), hit(3.46), hit(repress=candidate)]
+    assert responses.settle([five]) == [3.44]
+    assert five[-1]["response"] == "guard" and five[-1]["flags"] == ["repress"] and five[-1]["repress"] == "posture"
+    assert all(k not in h for h in five for k in ("_unit", "_repress"))
+    for n in (0, 4):                                        # too few: no scale, the HP (none lost), not verified
+        few = [hit(3.44) for _ in range(n)] + [hit(repress=candidate)]
+        assert responses.settle([few]) == [None]
+        assert few[-1]["response"] == "deflect" and few[-1]["flags"] == [] and few[-1]["repress"] == "unsettled"
+    # another fight's deflects lend it nothing, wherever they come and whatever their save
+    for others in ([[hit(4.0) for _ in range(9)]], [[hit(3.44) for _ in range(9)], [hit(4.0)]], []):
+        few = [hit(3.44), hit(repress=candidate)]
+        scales = responses.settle([*others, few])
+        assert scales[-1] is None and few[-1]["repress"] == "unsettled" and few[-1]["response"] == "deflect"
+    lost_hp = [hit(repress={**candidate, "cost_hp": True})]
+    assert responses.settle([lost_hp]) == [None] and lost_hp[0]["response"] == "guard" and lost_hp[0]["repress"] == "hp"
+    decided = [{"response": "guard", "flags": ["died"], "_repress": dict(candidate)}]       # another rule came first
+    responses.settle([decided])
+    assert decided[0]["repress"] == "other" and decided[0]["flags"] == ["died"]
+
+
+def test_no_fall_recorded_is_not_an_empty_posture():
+    """Plan item 30: posture_at() without a fall says nothing of what was left."""
+    from sekiro_analysis.gamelog import responses
+
+    assert responses.posture_at([], [], 1.0) == (0, None)
+    assert responses.posture_at([(1.0, 60, 0)], [1.0], 1.0) == (60, 0)           # a fall that emptied it
+    assert responses.by_posture(36, None, {9}, 4.0) is None
+
+
+def test_a_deflect_at_a_full_posture_bar_is_no_posture_break():
+    """Owner, 2026-12-19: a deflect never breaks Wolf's posture, even with the bar full (his posture value 0). A break is
+    his break animation (BREAK_ANIMS), or a blow's with the refill, never the value alone."""
+    from sekiro_analysis.gamelog import fights
+
+    frames = []
+    for k in range(180):
+        t = k / 60
+        deflect = [(50130100, round(t - 1.0, 4), round(t - 1.0 + 1 / 60, 4))] if t >= 1.0 else []
+        frames.append((t, (1120, 0, 420, deflect), {}))         # the bar full all along, a deflect at 1.0 s
+    assert fights.break_starts(frames, 0, len(frames)) == []
+    assert fights.refill_times(frames, 0, len(frames)) == []
+
+
+def test_the_lightning_share_is_of_the_hp_after_the_placeholder():
+    """Plan item 30 (GPT's boundary case): castle Genichiro's phase 3 spawns with a placeholder HP (23371) for about 1.4 s
+    before his own (21087). A strike of 2200 is 10.4% of 21087, a strike; of 23371 it would be 9.4%, none."""
+    from sekiro_analysis.gamelog import bosses, fights
+
+    def run(placeholder, lost=2200):
+        frames, chr_ = [], "0x7ff4aa3f9c00"
+        for k in range(600):                                    # 10 s
+            t = k / 60
+            hp = placeholder if t < 1.4 else (21087 if t < 8.0 else 21087 - lost)
+            wolf = [(50308900, round(t - 7.75, 4), round(t - 7.75 + 1 / 60, 4))] if t >= 7.75 else []
+            frames.append((t, (1120, 420, 420, wolf), {"c7110": (chr_, hp, [])}))
+        return fights.reversal_strikes(frames, 0, len(frames), bosses.GENICHIRO)
+
+    assert [round(lost) for _, lost in run(23371)] == [2200]
+    assert [round(lost) for _, lost in run(21087)] == [2200]
+    assert run(23371, lost=1800) == []                         # 8.5%: a blow of his own
+    assert fights.reversal_strikes([(t / 60, (1120, 420, 420, []), {"c7110": ("x", 21087 - 3000 * (t == 60), [])})
+                                    for t in range(120)], 0, 120, bosses.GENICHIRO) == []    # in the placeholder time
 
 
 def test_a_press_right_after_a_deflect_is_the_layer_and_the_guard_raised_from_it():
@@ -885,19 +937,27 @@ def test_the_hp_bar_series_gives_its_drops():
 def test_wolfs_own_items_cost_is_no_failure_and_no_hit():
     """Owner, 2026-12-17: Yashariku's Sugar halves his HP and posture 1.2-1.4 s into ItemCandyAttackBuffSacrifice (1.28-1.32
     s in the log of that night); the cost is his own, not a blow. A drop out of that window, or after another animation of
-    his began (a hit reaction), is not it; a layer over the item (a face blend) changes nothing."""
+    his began (a hit reaction), is not it; a layer over the item (a face blend) changes nothing. Plan item 30 (2026-12-19):
+    the sugar costs only where his posture maximum falls then (taken again while it is on, it costs nothing: the 12-18 test
+    log at 1300.43 had a blow of 288 HP there), and a drop a blow's animation follows within BLOW_AFTER_S is a blow, even
+    when the hit reaction begins a frame after the HP fell."""
     from sekiro_analysis.gamelog import fights
 
-    def run(drop_at, also=()):
+    def run(drop_at, also=(), halves=True, item=250900):
         frames = []
         for k in range(240):                                    # 4 s at 60 frames a second
             t = k / 60
-            entries = [(a, round(t - s, 4), round(t - s + 1 / 60, 4)) for a, s in ((250900, 0.5), *also) if t >= s]
-            hp, post = (560, 210) if t >= drop_at - 1e-9 else (1120, 420)
-            frames.append((t, (hp, post, 420, entries), {}))
+            entries = [(a, round(t - s, 4), round(t - s + 1 / 60, 4)) for a, s in ((item, 0.5), *also) if t >= s]
+            hp, post, top = (560, 210, 210 if halves else 420) if t >= drop_at - 1e-9 else (1120, 420, 420)
+            frames.append((t, (hp, post, top, entries), {}))
         return [frames[k][0] for k, _ in fights.own_costs(frames, 0, len(frames))]
 
     assert run(0.5 + 1.3) == [pytest.approx(1.8)]
     assert run(0.5 + 1.8) == []                                 # too late for the sugar's cost
     assert run(0.5 + 1.3, also=((100100, 1.6),)) == []          # a hit reaction began in between: a blow
     assert run(0.5 + 1.3, also=((790020, 1.6),)) == [pytest.approx(1.8)]    # a face blend over it
+    assert run(0.5 + 1.3, halves=False) == []                   # his posture maximum did not fall: no sugar's cost
+    assert run(0.5 + 1.3, also=((100202, 1.8 + 1 / 60),)) == []     # the hit reaction a frame after the drop: a blow
+    assert run(0.5 + 1.3, also=((100000, 1.8 + 1 / 60),)) == []     # a damage layer is a blow's too
+    assert run(0.5 + 1.3, also=((100202, 1.9),)) == [pytest.approx(1.8)]    # a blow of its own, later
+    assert run(0.5 + 2.1, halves=False, item=250400) == [pytest.approx(2.6)]   # Bite Down: HP only, the maximum stays

@@ -30,18 +30,25 @@ log (PLAN_SAVES: the main save without Kuro's Charm, and one with it). What is t
 config.json:
     {"mode": "formal", "commit": "<the frozen commit>", "seed": 20261213, "segment_s": 20, "inferred": 30,
      "recordings": [{"name": "...", "save": "main" or "charm", "log": "<fights_*.csv>", "video": "<mp4>",
+                     "status": "<status_*.jsonl>", "binding": "<recording_*.json>",
                      "offset": <t_unix - video time, from measure_prep.py offset>, "fights": {"genichiro-ashina": [1]},
                      "skipped": {"genichiro-ashina": {"3": "why"}}}]}
+    status, binding: what record_session.py wrote while the game ran (plan item 30): the game's state read beside the log
+    (game_status.py) and the record that binds the two (one recording ID, their SHA-256, their clock). A formal run needs
+    both, and checks them when it is prepared, sealed and scored.
     fights: the boss's fights in the log that are measured, by their number in it (measure_prep.py checks).
     skipped: earlier fights that are left out, each with its reason (a broken recording or log, shorter than a segment);
     a formal run refuses to pass over one without it.
-    mode "formal" is held to the plan (PLAN, PLAN_SAVES: the first ones after the freeze, each once, the fights of a save
-    all of one Wolf's posture maximum and the saves' different) and to a clean checkout
-    of `commit`, when it is prepared, sealed and scored; "rehearsal" may be smaller (a "segments" count too), says so in the
-    report and never gives a verdict.
+    mode "formal" is held to the plan (PLAN, PLAN_SAVES: the first ones after the freeze, each once, each fight's state as
+    read in its own time the state of its recording's save, SAVE_STATE; never Wolf's posture maximum, which Yashariku's
+    Sugar halves) and to a clean checkout of `commit`, when it is prepared, sealed and scored; "rehearsal" may be smaller
+    (a "segments" count too), may lack the state, says so in the report and never gives a verdict.
+    A fight whose state cannot be read, or is not its save's, stops a formal prepare (状态待核) and is never moved to
+    another save or left out by the tool: the owner decides, and a fight left out goes into "skipped" with the reason.
 
 prepare writes a new <out dir> (never into an existing one):
-    manifest.json   the versions, the mode, the config, the numbers drawn and the SHA-256 of the files below and the logs
+    manifest.json   the versions, the mode, the config, the numbers drawn and the SHA-256 of the files below and of the
+                    inputs (each recording's log, state and binding), checked again by seal and score
     units.json      every measurement unit with the program's answer (never served to the labelling page)
     key.json        which unit and which group (inferred / check / control) each card is (never served)
     evidence.json   the evidence of each unit, and everything left open (never served before the score)
@@ -98,6 +105,11 @@ EDGE_S = 0.25                   # a missing hit this close to a segment's edge i
 REVIEW = 7                      # at most this many clips are shown after the score
 ONE_CLIP_S = 1.5                # what is open this close together is looked at in one clip
 REAL = ("damage", "posture_break", "death", "both_recoil")
+# the plan's saves as the game state reads them (game_status.py; live 2026-12-18): Kuro's Charm given (8610), the Demon
+# Bell on (8600), and the difficulty effects on the boss of 心中的战场 (castle Genichiro, Isshin: the 7950 block)
+SAVE_STATE = {"main": {"charmless": True, "bell": True, "difficulty": [7951, 7955]},
+              "charm": {"charmless": False, "bell": False, "difficulty": [7950, 7954]}}
+BINDING_SLACK_S = 20            # the state file runs from this long after the log starts to this long before it ends
 RESPONSES = ["deflect", "guard", "mikiri", "lightning", "dodge", "jump", "prosthetic", "combat_art", "attack", "guard_up",
              "none", "unclear"]
 GIVEN = RESPONSES[:4]           # the game's own verdict
@@ -161,6 +173,129 @@ def read_csv(path):
         return list(csv.DictReader(fh))
 
 
+# ----------------------------------------------------------------------------- the inputs: log, state and their binding
+
+
+def read_status(path):
+    """(header, [snapshot]) of a state file (game_status.py watch): the header record, then one snapshot a line."""
+    header, rows = None, []
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            r = json.loads(line)
+            if r.get("type") == "header":
+                header = header or r
+            else:
+                rows.append(r)
+    return header, rows
+
+
+def log_times(log):
+    """The first and last t_perf of a log."""
+    first = last = None
+    with fights.open_log(log) as fh:
+        for r in csv.DictReader(fh):
+            first = first if first is not None else float(r["t_perf"])
+            last = float(r["t_perf"])
+    return first, last
+
+
+def binding_problems(rec):
+    """What is wrong with how a recording's log and state are bound (record_session.py): the binding's recording ID in
+    the state file's header, both files' SHA-256 as written when the recording ended, the game version, and the state
+    covering the log's time on the same clock. A state file of another recording, a log or state cut short or changed
+    afterwards, all show here."""
+    name = rec["name"]
+    if not rec.get("binding") or not rec.get("status"):
+        return [f"{name}: no state file or binding (record_session.py writes both)"]
+    try:
+        b = json.loads(Path(rec["binding"]).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        return [f"{name}: the binding cannot be read ({e})"]
+    wrong = [f"{name}: the {kind} is not the one the recording wrote (changed, cut short or another)"
+             for kind, path in (("csv", rec["log"]), ("status", rec["status"])) if b.get(kind, {}).get("sha256") != sha256(path)]
+    if not b.get("version_ok"):
+        wrong.append(f"{name}: recorded on another game version")
+    try:
+        header, rows = read_status(rec["status"])
+    except (OSError, ValueError) as e:
+        return wrong + [f"{name}: the state file cannot be read ({e})"]
+    if not header or header.get("recording_id") != b.get("recording_id"):
+        wrong.append(f"{name}: the state file is not this recording's (ID {header and header.get('recording_id')} against "
+                     f"{b.get('recording_id')})")
+    first, last = log_times(rec["log"])
+    times = [r["t_perf"] for r in rows]
+    if not times or first is None or times[0] > first + BINDING_SLACK_S or times[-1] < last - BINDING_SLACK_S:
+        wrong.append(f"{name}: the state does not cover the log's time")
+    return wrong
+
+
+def input_hashes(config):
+    """{recording: {"log", "status", "binding": SHA-256 or None}}: what prepare read, checked again by seal and score."""
+    return {r["name"]: {k: sha256(r[k]) if r.get(k) else None for k in ("log", "status", "binding")} for r in config["recordings"]}
+
+
+def check_inputs(manifest):
+    """The inputs prepare read are still the same files (seal, score). Stops and changes nothing otherwise."""
+    if "inputs_sha256" not in manifest:
+        if manifest["mode"] == "formal":
+            raise SystemExit("manifest.json has no SHA-256 of the inputs: not prepared by this version")
+        return
+    by_name = {r["name"]: r for r in manifest["config"]["recordings"]}
+    changed = []
+    for name, hashes in manifest["inputs_sha256"].items():
+        for kind, h in hashes.items():
+            path = by_name[name].get(kind)
+            if h and (not path or not Path(path).exists() or sha256(path) != h):
+                changed.append(f"{name} {kind}")
+    if changed:
+        raise SystemExit("输入文件和准备时的不一样，已停下：" + "、".join(changed))
+
+
+def fight_state(rows, lo, hi, entities, save):
+    """What the state file says of a fight (its snapshots from lo to hi, t_perf): {"verdict": "verified" or "unverified",
+    "why", "charmless", "bell", "difficulty", "flowing_water", "ng", "readings"}. Verified when Wolf's charm and bell were
+    read at least once, the same every time, and are the save's (SAVE_STATE), and the boss's difficulty effects too; a
+    reading that is unknown counts for nothing either way (plan item 30). The boss's difficulty is taken again from the raw
+    effects by game_status.difficulty_of(), not from the file's conclusion."""
+    import game_status as gs
+    want = SAVE_STATE.get(save)
+    wolf = {(r["charmless_active"], r["demon_bell_active"]) for r in rows if lo <= r["t_perf"] <= hi
+            and r["charmless_active"] is not None and r["demon_bell_active"] is not None}
+    boss = {tuple(pair) for r in rows if lo <= r["t_perf"] <= hi for b in r.get("bosses") or []
+            if b["entity"] in entities and b.get("effects") is not None and b.get("seen_s", 0) >= gs.SETTLE_S
+            and (pair := gs.difficulty_of(b["entity"], b["effects"])[0])}
+    fw = {r["flowing_water_effect"] for r in rows if lo <= r["t_perf"] <= hi and r.get("flowing_water_effect") is not None}
+    ng = {r["ng_cycle"] for r in rows if lo <= r["t_perf"] <= hi and r.get("ng_cycle") is not None}
+    why = []
+    if want is None:
+        why.append(f"没有存档 {save!r} 的状态")
+    if not wolf:
+        why.append("狼的交符、钟鬼一次都没读到")
+    elif len(wolf) > 1:
+        why.append(f"狼的交符、钟鬼前后不一致：{sorted(wolf)}")
+    elif want and wolf != {(want["charmless"], want["bell"])}:
+        why.append(f"狼读到交符 {next(iter(wolf))[0]}、钟鬼 {next(iter(wolf))[1]}，不是 {save} 存档")
+    if not boss:
+        why.append("Boss 的难度效果一次都没读到")
+    elif len(boss) > 1 or (want and boss != {tuple(want["difficulty"])}):
+        why.append(f"Boss 的难度效果是 {sorted(boss)}，{save} 存档应为 {want and want['difficulty']}")
+    # how the readings cover the fight: the first one after its start, and the longest stretch with none (plan item 30)
+    wolf_t = [r["t_perf"] for r in rows if lo <= r["t_perf"] <= hi and r["charmless_active"] is not None]
+    boss_t = [r["t_perf"] for r in rows if lo <= r["t_perf"] <= hi for b in r.get("bosses") or []
+              if b["entity"] in entities and b.get("effects") is not None and b.get("seen_s", 0) >= gs.SETTLE_S
+              and gs.difficulty_of(b["entity"], b["effects"])[0]]
+
+    def cover(times):
+        if not times:
+            return None, None
+        return round(times[0] - lo, 2), round(max(b - a for a, b in zip([lo, *times], [*times, hi])), 2)
+    (wolf_first, wolf_gap), (boss_first, boss_gap) = cover(wolf_t), cover(boss_t)
+    return {"verdict": "unverified" if why else "verified", "why": why,
+            "charmless": sorted(x[0] for x in wolf), "bell": sorted(x[1] for x in wolf), "difficulty": sorted(boss),
+            "flowing_water": sorted(fw), "ng": sorted(ng), "readings": sum(lo <= r["t_perf"] <= hi for r in rows),
+            "wolf_first_s": wolf_first, "wolf_gap_s": wolf_gap, "boss_first_s": boss_first, "boss_gap_s": boss_gap}
+
+
 # -------------------------------------------------------------------------------------------------------- the units
 
 
@@ -212,12 +347,13 @@ def build_units(config):
     units, fight_list, members_of, left_open, passed = [], [], {}, [], []
     for rec in config["recordings"]:
         shift = shift_of(rec)
-        wolf = [(t, w[2]) for t, w, _ in fights.read_frames(rec["log"]) if w is not None]
+        t0 = log_times(rec["log"])[0]                             # the log's clock: its fights' times count from it
+        status = read_status(rec["status"])[1] if rec.get("status") else None
         all_bosses = {slug: [] for slug in PLAN_FIGHTS} if config["mode"] == "formal" else {}      # to see a fight left out
         for slug, wanted in {**all_bosses, **rec["fights"]}.items():
             boss = bosses.get(slug)
             zh = {m["slug"]: m["zh"] for m in fa.tables(boss).moves}
-            result, log, scale = st.read(rec["log"], boss)
+            result, log, scales = st.read(rec["log"], boss)
             if bad := [n for n in wanted if not 1 <= n <= len(result)]:
                 raise SystemExit(f"{rec['name']}: {slug} has {len(result)} fights, no number {bad}")
             for n, (f, _, _) in enumerate(result, 1):
@@ -229,9 +365,10 @@ def build_units(config):
                 f, found, anomalies = result[fi - 1]
                 at = f.start_s + shift                                    # the fight's start in the video
                 place = {"recording": rec["name"], "boss": slug, "fight": fi}
-                maxima = Counter(m for t, m in wolf if f.start_s <= t <= f.start_s + f.duration_s)
+                state = fight_state(status, t0 + f.start_s, t0 + f.start_s + f.duration_s, set(boss.characters),
+                                    rec.get("save")) if status is not None else {"verdict": "unverified", "why": ["没有状态文件"]}
                 fight_list.append({**place, "save": rec.get("save"), "video_start": at, "video_end": at + f.duration_s,
-                                   "posture_scale": scale, "wolf_postmax": maxima.most_common(1)[0][0] if maxima else None,
+                                   "posture_scale": scales[fi - 1], "state": state,
                                    "hits": len(f.hits), "unclear_hits": [round(h.time_s + at, 3) for h in f.hits if h.response == "unclear"],
                                    "unix_start": at + rec["offset"], "unix_end": at + f.duration_s + rec["offset"]})
                 volley = Counter((h.occurrence, h.animation) for h in f.hits if h.kind == "bullet")
@@ -263,9 +400,16 @@ def build_units(config):
 
 
 def grade_of(unit, evidence):
-    """The evidence's grade of a unit with the game's verdict: against it when anything is, otherwise its best member's."""
-    got = {x["grade"] for x in evidence["units"].get(str(unit["id"]), [])}
-    return next((g for g in ("conflict", "strong", "weak") if g in got), "none")
+    """The evidence's grade of a unit with the game's verdict: against it when anything is; "none" when a member that is a
+    deflect pressed in the frame of its hit has no independent support of its own, whatever another member has (plan item
+    30: its own posture decided it and does not count); otherwise its best member's."""
+    records = evidence["units"].get(str(unit["id"]), [])
+    got = {x["grade"] for x in records}
+    if "conflict" in got:
+        return "conflict"
+    if any(x.get("repress") and x["grade"] not in ("strong", "weak") for x in records):
+        return "none"
+    return next((g for g in ("strong", "weak") if g in got), "none")
 
 
 def supported(unit, evidence):
@@ -334,13 +478,8 @@ def fight_problems(fight_list, passed, frozen_at):
     name = lambda f: f"{f['recording']} {f['boss']} {f['fight']}"
     wrong = [f"{name(a)} and {name(b)} are the same fight" for i, a in enumerate(fight_list) for b in fight_list[:i] if overlap(a, b)]
     wrong += [f"{name(f)} was fought before the freeze" for f in fight_list if f["unix_start"] < frozen_at]
-    maxima = {}
-    for f in fight_list:
-        maxima.setdefault(f.get("save"), set()).add(f.get("wolf_postmax"))
-    wrong += [f"the {save} save's fights have Wolf's posture maximum {sorted(m, key=str)}: not one save"
-              for save, m in maxima.items() if len(m) > 1]
-    if len(maxima) > 1 and len(set().union(*maxima.values())) < len(maxima):
-        wrong.append("two saves have the same Wolf's posture maximum: one save in both?")
+    wrong += [f"{name(f)} 状态待核（{f.get('save')} 存档）：{'；'.join(f.get('state', {}).get('why') or ['没有读状态'])}"
+              for f in fight_list if f.get("state", {}).get("verdict") != "verified"]
     for p in passed:
         mine = [f for f in fight_list if f["boss"] == p["boss"]]
         if frozen_at <= p["unix_start"] < max((f["unix_start"] for f in mine), default=0) and not p["reason"] and \
@@ -393,6 +532,7 @@ def check_formal(out, manifest):
     wrong = plan_problems(config) + checkout_problems(config.get("commit"))
     if manifest["repository_commit"] != config.get("commit") or not manifest["repository_clean"]:
         wrong.append("the samples were not drawn by the frozen commit")
+    wrong += [p for r in config["recordings"] for p in binding_problems(r)]
     if manifest["plan_commit"] != git("log", "-1", "--format=%H", "--", PLAN_FILE):
         wrong.append("the plan is not the one the samples were drawn under")
     wrong += drawn_problems(config, manifest["fights"], *(load(out, n) for n in ("units", "evidence", "segments", "key", "samples")))
@@ -407,11 +547,12 @@ def check_config(config):
     names = [r["name"] for r in config["recordings"]]
     if len(set(names)) != len(names):
         raise SystemExit("config: two recordings have the same name")
-    if gone := [p for r in config["recordings"] for p in (r["log"], r["video"]) if not Path(p).exists()]:
+    if gone := [p for r in config["recordings"] for k in ("log", "video", "status", "binding") if (p := r.get(k)) and not Path(p).exists()]:
         raise SystemExit(f"config: not there: {', '.join(gone)}")
     if config["mode"] == "rehearsal":
         return
     wrong = plan_problems(config) + checkout_problems(config.get("commit"))
+    wrong += [p for r in config["recordings"] for p in binding_problems(r)]
     same = Counter(sha256(r["log"]) for r in config["recordings"])
     if max(same.values()) > 1:
         wrong.append("two recordings have the same log")
@@ -498,7 +639,7 @@ def prepare(config_path, out):
         "plan_commit": git("log", "-1", "--format=%H", "--", PLAN_FILE),
         "config": config, "fights": fight_list, "passed": passed, "units": len(units), "segments": len(segments),
         "samples": len(samples), "sha256": {f"{n}.json": sha256(tmp / f"{n}.json") for n in files},
-        "logs_sha256": {r["name"]: sha256(r["log"]) for r in config["recordings"]}})
+        "inputs_sha256": input_hashes(config)})
     os.replace(tmp, out)
     print(f"{config['mode']}: {len(units)} units in {len(fight_list)} fights; {len(segments)} segments of "
           f"{config['segment_s']} s; {len(samples)} cards ({config['inferred']} inferred and {len(samples) - config['inferred']} "
@@ -556,6 +697,7 @@ def seal(out):
         raise SystemExit("已经封存过了")
     manifest = load(out, "manifest")
     check_files(out, manifest)
+    check_inputs(manifest)
     check_formal(out, manifest)
     if problems := missing(out):
         raise SystemExit("还不能封存：\n" + "\n".join(problems))
@@ -714,6 +856,55 @@ def score_given(units, key, evidence, labels, lines):
     seen = sum(cards.values())
     lines += ["", "强证据：两种以上独立的记录都只支持这个应对。弱证据：只有一种记录，或者分不清是它还是另一种。", "",
               f"人工看了 {seen} 个：一致 {cards['same']}，不一致 {cards['other']}，看不清 {cards['unsure']}。其余 {total - seen} 个没有人看过。"]
+
+
+def score_states(manifest, lines):
+    """Each fight's state as the game state read it (fight_state()), and its posture scale."""
+    import m8_settlement as st
+    yes = {True: "是", False: "否"}
+
+    def listed(values, say=str):
+        return "、".join(say(x) for x in values) or "—"
+    lines += ["### 各场的存档状态（游戏内读取）", "",
+              "| 场次 | 存档 | 核验 | 交符 | 钟鬼 | Boss 难度效果 | 流水效果 | 周目 | 首个可信读数（狼 / Boss，开场后秒） | 最长无读数（狼 / Boss，秒） | 本场架势刻度 |",
+              "|---|---|---|---|---|---|---|---|---|---|---|"]
+    for f in manifest["fights"]:
+        s = f.get("state") or {}
+        checked = "已核验" if s.get("verdict") == "verified" else "待核：" + "；".join(s.get("why") or ["没有读状态"])
+        scale = f"{f['posture_scale']:.3f}" if f.get("posture_scale") else f"不足 {st.CALIBRATE} 次合格弹开，本场不校准"
+        lines.append(f"| {f['recording']} {BOSS_ZH[f['boss']]}第 {f['fight']} 场 | {f.get('save')} | {checked} | "
+                     f"{listed(s.get('charmless', []), yes.get)} | {listed(s.get('bell', []), yes.get)} | "
+                     f"{listed(s.get('difficulty', []), lambda d: '+'.join(map(str, d)))} | "
+                     f"{listed(s.get('flowing_water', []), yes.get)} | {listed(s.get('ng', []))} | "
+                     f"{s.get('wolf_first_s', '—')} / {s.get('boss_first_s', '—')} | {s.get('wolf_gap_s', '—')} / {s.get('boss_gap_s', '—')} | {scale} |")
+    lines.append("")
+
+
+def score_candidates(units, evidence, lines):
+    """Every deflect pressed in the frame of its hit (plan item 30): how the analysis settled it, what independent evidence
+    the log has (Wolf's own posture does not count: it decided it), and whether it is a check card. None is left out,
+    whatever its answer."""
+    basis = {"posture": "狼的架势（本场刻度）", "hp": "掉血", "unsettled": "没有依据，保留弹开动画", "other": "别的规则先定了"}
+    rows = []
+    for u in units:
+        for rec in evidence["units"].get(str(u["id"]), []):
+            if rec.get("repress"):
+                r = rec["repress"]
+                rows.append((u, rec, r))
+    n = Counter("已核验" if rec["grade"] in ("strong", "weak") else "矛盾" if rec["grade"] == "conflict" else "未核验"
+                for _, rec, _ in rows)
+    lines += ["", "#### 同帧补按候选（全部列出，不论有没有改判）", "",
+              f"一共 {len(rows)} 个：有独立旁证 {n['已核验']}，矛盾 {n['矛盾']}，没有独立旁证 {n['未核验']}（进必查卡）。"
+              "狼的架势和掉血已经用来结算这一下，不再算旁证；箭没有 Boss 那边的痕迹，通常只能是未核验。", "",
+              "| 时刻（录像） | 场次 | 招式 | 程序答案 | 结算依据 | 独立旁证 | 狼的架势（已用） | 按键到接触 | 前后最长帧间隔 |",
+              "|---|---|---|---|---|---|---|---|---|"]
+    for u, rec, r in rows:
+        used = rec.get("used", {})
+        raw = used.get("wolf_posture_raw", {})
+        lines.append(f"| {mmss(u['video_t0'])} | {u['recording']} {BOSS_ZH[u['boss']]}第 {u['fight']} 场 | {describe(u)} | "
+                     f"{ZH.get(u['response'], u['response'])} | {basis.get(r['basis'], r['basis'])} | "
+                     f"{'；'.join(f'{k} {v}' for k, v in rec['says'].items()) or '没有'}（{GRADES[rec['grade']]}） | "
+                     f"扣 {raw.get('lost')}，剩 {raw.get('left')} | {r.get('press_s')} 秒 | {r.get('frame_gap_s')} 秒 |")
 
 
 def agrees(label, unit):
@@ -937,6 +1128,7 @@ def score(out):
     out = Path(out)
     manifest = load(out, "manifest")
     check_files(out, manifest)
+    check_inputs(manifest)
     info = check_seal(out)
     check_formal(out, manifest)
     units, key, segments, evidence = (load(out, n) for n in ("units", "key", "segments", "evidence"))
@@ -960,8 +1152,10 @@ def score(out):
     lines += [f"**结论：{verdict(manifest['mode'], auto, explain, explained, counts)}**", "",
               "达标的条件（你定，2026-12-16、12-17）：A 自动核对里“必须是 0”的四项都是 0（逐击认不出来按逐击数据数，并和待查清单、"
               "各场的一下数对得上），A 其余 1–4 级待查项和 B 里你标的每一处，对日志查明都是程序对；有一处是程序错就未达标。C 只作诊断。", ""]
+    score_states(manifest, lines)
     score_auto(found, explain, explained, counts, units, key, labels, lines)
     score_given(units, key, evidence, labels, lines)
+    score_candidates(units, evidence, lines)
     score_segments(segments, seg_rows, explain, explained, lines)
     score_inferred(manifest, units, key, labels, lines, reviewed)
     score_open(found, chosen, answers, explained, lines)

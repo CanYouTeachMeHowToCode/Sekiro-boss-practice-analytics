@@ -12,9 +12,11 @@ animation. Other records of the same moment, each a channel of its own (evidence
                  types he is told), 12100 his posture broke on the deflect, 13800 / 13100 he was caught by a Mikiri. In the
                  local logs every one of 144 Mikiris has one of the last two, and none of 1442 deflects
   wolf_posture   what Wolf's posture lost against the attack's worth (attack_posture.csv, AtkStam): a guard costs twice
-                 what a deflect does, a Mikiri nothing. One AtkStam's worth is the save's, calibrated in each log. The
-                 analysis reads it too for a deflect pressed in the frame of its hit (responses.repressed(), owner
-                 2026-12-16): for those it is no independent check
+                 what a deflect does, a Mikiri nothing. One AtkStam's worth is calibrated in each fight on its own, on the
+                 deflects the boss's reaction calls deflected (calibrate(); at least CALIBRATE, else none: plan item 30).
+                 The analysis reads it, and the HP, for a deflect pressed in the frame of its hit (responses.repressed(),
+                 Hit.repress): for those it is no independent check and does not count (plan item 30, 2026-12-19); what
+                 it read stays in the record ("used"), with how the analysis settled it and the frame times
   struck         the boss struck by the lightning Wolf sent back: a share of his full HP lost right after Wolf sent it,
                  by any means (fights.reversal_strikes())
   airborne       Wolf was off the ground when he caught it
@@ -55,7 +57,7 @@ WINDOWS = {"boss_posture": (0.08, 0.03), "wolf_posture": (0.08, 0.03), "reaction
 REACTIONS = (((8600, 8699), "deflect"), ((9600, 9699), "deflect"), ((12100, 12100), "deflect"), ((8700, 8799), "guard"),
              ((9700, 9799), "guard"), ((13800, 13800), "mikiri"), ((13100, 13100), "mikiri"))
 DEFLECTED, GUARDED = (0.8, 1.2), (1.7, 2.3)     # Wolf's loss over the attack's worth (a shot's is 0.94 and 1.87)
-CALIBRATE = 5                       # at least this many deflects to calibrate a log
+CALIBRATE = 5                       # at least this many deflects to calibrate a fight
 RISE, TRAVEL = 0.3, 0.5             # metres: off the ground; a step that went somewhere (in the logs 98% and 99% do)
 REVERSE_SLACK = 0.1
 NEAR_LIMIT = 2 * FRAME              # an action this close to the age at which it stops counting
@@ -218,8 +220,11 @@ def claim(events, contacts, channel):
 
 
 def evidence(log, fight, scale):
-    """{hit index: {"grade", "says": {channel: the answers it allows}, "values"}} of every hit the recognition gives a
-    verdict of the game. What a channel says never depends on the recognition's answer."""
+    """{hit index: {"grade", "says": {channel: the answers it allows}, "values", "used", "repress"}} of every hit the
+    recognition gives a verdict of the game. What a channel says never depends on the recognition's answer. scale: the
+    fight's (calibrate()). For a deflect pressed in the frame of its hit (Hit.repress set) Wolf's posture decided the answer,
+    so it is kept in "used" and not in "says"; "repress" holds how the analysis settled it, the press against the contact
+    and the longest frame interval around the contact (plan item 30)."""
     start = fight.start_s
     contacts = [(start + h.contact_s, i) for i, h in enumerate(fight.hits) if h.contact_s is not None and h.response in GIVEN]
     flashes = [(t, i) for t, i in contacts if fight.hits[i].response == "lightning"]
@@ -227,7 +232,7 @@ def evidence(log, fight, scale):
     reactions, strikes = claim(log.reactions, contacts, "reaction"), claim(log.strikes, flashes, "struck")
     out = {}
     for t, i in contacts:
-        h, says, values = fight.hits[i], {}, {}
+        h, says, values, used = fight.hits[i], {}, {}, {}
         stam, _ = of_hit(log.boss, h)
         if h.response == "lightning":
             if strikes[i]:
@@ -247,15 +252,27 @@ def evidence(log, fight, scale):
                 values["reaction"] = anim
             if len(says.get("reaction", ())) > 1:
                 says["reaction"] = set()                        # he did two things at once: they speak against each other
-            lost, left = max(((p, left) for _, p, _, left in wolf[i]), default=(0, 0))
+            lost, left = max(((p, left) for _, p, _, left in wolf[i]), default=(0, None))
             if lost and scale and stam - {0}:
                 ratios = [lost / (s * scale) for s in stam if s]
                 as_deflect = any(DEFLECTED[0] <= r <= DEFLECTED[1] for r in ratios) and left > 0     # emptied, it lost less
                 as_guard = any(GUARDED[0] <= r <= GUARDED[1] for r in ratios)
                 if as_deflect != as_guard:
-                    says["wolf_posture"] = {"deflect" if as_deflect else "guard"}
-                    values["wolf_posture"] = round(min(ratios, key=lambda r: abs(r - (1 if as_deflect else 2))), 2)
-        out[i] = {"grade": grade(h.response, says), "says": {k: sorted(v) for k, v in says.items()}, "values": values}
+                    said = {"deflect" if as_deflect else "guard"}
+                    ratio = round(min(ratios, key=lambda r: abs(r - (1 if as_deflect else 2))), 2)
+                    if h.repress is None:
+                        says["wolf_posture"], values["wolf_posture"] = said, ratio
+                    else:
+                        used["wolf_posture"] = {"says": sorted(said), "ratio": ratio}
+        record = {"grade": grade(h.response, says), "says": {k: sorted(v) for k, v in says.items()}, "values": values}
+        if h.repress is not None:
+            lost, left = max(((p, left) for _, p, _, left in wolf[i]), default=(0, None))
+            used["wolf_posture_raw"] = {"lost": lost, "left": left, "stam": sorted(stam), "scale": scale}
+            k = bisect_left(log.t, t)
+            gap = max((log.t[j] - log.t[j - 1] for j in range(max(1, k - 2), min(len(log.t), k + 3))), default=None)
+            record["repress"] = {"basis": h.repress, "press_s": h.press_s, "frame_gap_s": round(gap, 4) if gap else None}
+            record["used"] = used
+        out[i] = record
     return out
 
 
@@ -276,18 +293,18 @@ def grade(response, says):
     return "strong" if common == {response} and len(says) > 1 else "weak"
 
 
-def calibrate(log, found):
-    """What one AtkStam costs Wolf's posture when he deflects, on this save: the median over the melee hits the boss's
-    reaction calls deflected, and that have one AtkStam."""
+def calibrate(log, fight):
+    """What one AtkStam costs Wolf's posture when he deflects, in this fight alone (plan item 30, 2026-12-19): the median
+    over its melee hits the boss's reaction calls deflected and that have one AtkStam, at least CALIBRATE of them; else
+    None, never another fight's."""
     values = []
-    for f in found:
-        contacts = [(f.start_s + h.contact_s, i) for i, h in enumerate(f.hits) if h.contact_s is not None and h.kind == "attack"]
-        said, wolf = claim(log.reactions, contacts, "reaction"), claim(log.wolf_drops, contacts, "wolf_posture")
-        for _, i in contacts:
-            stam, _ = of_hit(log.boss, f.hits[i])
-            lost = max((p for _, p, _, left in wolf[i] if left), default=0)
-            if {what for _, what, _ in said[i]} == {"deflect"} and len(stam) == 1 and 0 not in stam and lost:
-                values.append(lost / min(stam))
+    contacts = [(fight.start_s + h.contact_s, i) for i, h in enumerate(fight.hits) if h.contact_s is not None and h.kind == "attack"]
+    said, wolf = claim(log.reactions, contacts, "reaction"), claim(log.wolf_drops, contacts, "wolf_posture")
+    for _, i in contacts:
+        stam, _ = of_hit(log.boss, fight.hits[i])
+        lost = max((p for _, p, _, left in wolf[i] if left), default=0)
+        if {what for _, what, _ in said[i]} == {"deflect"} and len(stam) == 1 and 0 not in stam and lost:
+            values.append(lost / min(stam))
     return median(values) if len(values) >= CALIBRATE else None
 
 
@@ -504,22 +521,22 @@ def scan(log, fight, found):
 
 
 def read(path, boss):
-    """[(fight, its evidence, what is left open)] of a log, with the log and its scale."""
+    """[(fight, its evidence, what is left open)] of a log, with the log and each fight's scale."""
     log = Log(path, boss)
     found = fights.analyze(path, boss)
-    scale = calibrate(log, found)
+    scales = [calibrate(log, f) for f in found]
     out = []
-    for f in found:
+    for f, scale in zip(found, scales):
         e = evidence(log, f, scale)
         out.append((f, e, scan(log, f, e)))
-    return out, log, scale
+    return out, log, scales
 
 
 def main():
-    result, _, scale = read(sys.argv[1], bosses.get(sys.argv[2]))
-    print(f"one AtkStam costs {scale:.3f}" if scale else "not calibrated (too few deflects)")
-    for n, (f, e, left) in enumerate(result, 1):
-        print(f"fight {n}: {len(f.hits)} hits; {dict(Counter((f.hits[i].response, x['grade']) for i, x in e.items()))}")
+    result, _, scales = read(sys.argv[1], bosses.get(sys.argv[2]))
+    for n, ((f, e, left), scale) in enumerate(zip(result, scales), 1):
+        print(f"fight {n}: {len(f.hits)} hits; one AtkStam costs " + (f"{scale:.3f}" if scale else "nothing calibrated (too few deflects)"))
+        print(f"   {dict(Counter((f.hits[i].response, x['grade']) for i, x in e.items()))}")
         for a in left:
             print(f"   P{KINDS[a['code']][0]} {KINDS[a['code']][1]} {a['t']} {a['what']} {[(f.hits[i].animation, f.hits[i].number, f.hits[i].response) for i in a['hits']]}")
 

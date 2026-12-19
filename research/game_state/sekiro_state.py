@@ -4,6 +4,8 @@ Usage (Sekiro 1.06 running; any Python 3.10+, standard library only):
     python -I sekiro_state.py probe                      Wolf's HP and posture, the loaded enemies near him, the lock-on target
     python -I sekiro_state.py discover <seconds>         waits for a lock-on on Genichiro, then finds the animation ID field
     python -I sekiro_state.py log <out.csv> [--anim <slot>:<offset>]   60 times a second until the game exits
+    python -I sekiro_state.py fights <out.csv>          the fight log (log_fights()), 60 times a second until the game exits;
+                                                         refuses another game version than 1.06 (plan item 30)
     python -I sekiro_state.py ident                      where a loaded Genichiro holds his entity / NpcParam / AI IDs
     python -I sekiro_state.py modules                    the modules the game has loaded (for mod detection)
 
@@ -388,8 +390,11 @@ ENTITY, NPC_PARAM, THINK_PARAM = 0x1A24, 0x68, 0x2018   # in ChrIns (ident, 2026
 def log_fights(out):
     """Every frame (60 a second), one row for Wolf and one for each loaded character whose entity ID is a placement
     in research/ground_truth/characters/ (Genichiro's, Owl's and the bird's), found by ID, not by lock-on. Until the
-    game exits."""
+    game exits. Only on the game version the offsets were read on (1.06): another stops before anything is written (plan
+    item 30, 2026-12-19)."""
     g = Game()
+    if not g.version_ok():
+        raise SystemExit("sekiro.exe is not version 1.06, which the reader was built for: nothing was recorded")
     places = {v: w for v, w in placement_ids().items() if any(x.startswith("entity") for x in w)}
     fields = ["t_perf", "t_unix", "who", "chr", "entity", "npc_param", "think_param", "locked", "hp", "hpmax", "post",
               "postmax", "x", "y", "z", "raw"]
