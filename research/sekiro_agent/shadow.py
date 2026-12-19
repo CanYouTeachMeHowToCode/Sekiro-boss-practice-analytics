@@ -1,17 +1,23 @@
 """A1 shadow mode (README.md; ARCHITECTURE.md section 4): the A0 tracker on the running game, read-only, with what the
 agent would do recorded and never done.
 
-    python -m research.sekiro_agent.shadow live --out <dir> [--attack 3004] [--lead-ms 100]
+    python -m research.sekiro_agent.shadow live --out <dir> [--sample-hz 60|120] [--attack 3004] [--lead-ms 100]
     python -m research.sekiro_agent.shadow replay --log <log.csv[.gz]> [--attack 3004] [--lead-ms 100]
         [--write <decisions.jsonl>] [--decisions <a live run's decisions.jsonl>]
 
-Run from the repository root. `live` waits for sekiro.exe 1.06 and reads Wolf and the boss placements 60 times a second
-through research/game_state/sekiro_state.py (the process opened for reading only, ReadProcessMemory; nothing written,
-nothing injected). Each sample goes to ThreatTracker.step() as in A0, then to the policy below. One run of the game
-writes, into --out (keep it outside the repository):
+Run from the repository root. `live` waits for sekiro.exe 1.06 and reads Wolf and the boss placements 60 or 120 times
+a second (--sample-hz, default 60) through research/game_state/sekiro_state.py (the process opened for reading only,
+ReadProcessMemory; nothing written, nothing injected). Reads keep to planned slots, slot k at k / hz seconds after the
+first: a slot more than half a period overdue is skipped and counted, never caught up in a burst (Schedule). Each
+sample goes to ThreatTracker.step() as in A0, then to the policy below. One run of the game writes, into --out (keep
+it outside the repository):
     session_<id>.csv        the rows it consumed: the companion log's columns plus `fg` (the game in the foreground)
+                            and `slot` (the read's planned slot); sampling.py splits a session by slot
     decisions_<id>.jsonl    one record per decision or change of one, with the clock times of the live run
-    summary_<id>.json       counts, the checks that blocked, latencies, what could not be read
+    timing_<id>.csv         one row per read: slot, slots skipped before it, planned time, start, end of the read,
+                            end of the decision (perf_counter seconds), the process's CPU time, whether the selected
+                            boss's animation record changed since the read before
+    summary_<id>.json       counts, the checks that blocked, latencies, rates, CPU, what could not be read
 `replay` runs the same steps over a recorded log, a session file or any companion log; --decisions compares them with
 a live run's records and reports the first sample where they differ.
 
@@ -37,6 +43,7 @@ import argparse
 import csv
 import ctypes
 import json
+import math
 import struct
 import sys
 import time
@@ -51,9 +58,10 @@ from sekiro_analysis.gamelog import fights  # noqa: E402  (replay puts analysis/
 
 ATTACK = 3004               # Tomoe's Two-Hit Slash: common in the development logs, and often cut short
 MAX_INTERVAL_S = 0.05       # three game frames: a longer wait since the sample before is not a fresh observation
-SAMPLE_EVERY_S = 1 / 60
+SAMPLE_HZ = (60, 120)      # the read rates A1 supports; 60 is the default (owner, 2026-12-19)
 FIELDS = ["t_perf", "t_unix", "who", "chr", "entity", "npc_param", "think_param", "locked", "hp", "hpmax", "post",
-          "postmax", "x", "y", "z", "raw", "fg"]
+          "postmax", "x", "y", "z", "raw", "fg", "slot"]
+TIMING_FIELDS = ["slot", "skipped", "t_plan", "t_start", "t_read_end", "t_decided", "cpu_s", "boss", "ring_changed"]
 LIVE_ONLY = ("read_ms", "latency_ms")       # fields only a live run has; replay leaves them out
 STATE_STATS = ("gaps", "stale", "out_of_order")
 
@@ -260,12 +268,42 @@ def foreground_pid():
         return None
 
 
+@dataclass(frozen=True)
+class ReadTiming:
+    """One read of the live loop on the perf_counter clock: its planned slot and time, its start and end, and how many
+    planned slots just before it were skipped."""
+    slot: int
+    plan: float
+    start: float
+    end: float
+    skipped: int = 0
+
+
+class Schedule:
+    """Planned read times on a fixed grid, slot k at t0 + k / hz. After a read, the next slot is the one after it
+    unless that one is more than half a period overdue; then it is the first slot that is not. The slots jumped over
+    are counted as skipped: a slow read never turns into a burst of catch-up reads that would inflate the rate."""
+
+    def __init__(self, hz, t0):
+        if hz not in SAMPLE_HZ:
+            raise ValueError(f"sample rate {hz} Hz: A1 supports {SAMPLE_HZ}")
+        self.hz, self.period, self.t0 = hz, 1 / hz, t0
+
+    def planned(self, slot):
+        return self.t0 + slot * self.period
+
+    def next_after(self, slot, now):
+        """(next slot, slots skipped) after `slot`, given the clock now."""
+        nxt = max(slot + 1, math.ceil((now - self.t0) / self.period - 0.5 - 1e-9))
+        return nxt, nxt - slot - 1
+
+
 class GameReader:
     """Frames of the running game, read as sekiro_state.py's `fights` logger reads them (one row for Wolf and one for
-    each loaded boss placement, 60 times a second), plus the foreground. Read-only."""
+    each loaded boss placement), plus the foreground, on the slots of a Schedule. Read-only."""
 
-    def __init__(self, game, ss):
-        self.g, self.ss = game, ss
+    def __init__(self, game, ss, hz=60, clock=time.perf_counter, sleep=time.sleep):
+        self.g, self.ss, self.hz, self.clock, self.sleep = game, ss, hz, clock, sleep
 
     def frames(self):
         g, ss = self.g, self.ss
@@ -277,9 +315,13 @@ class GameReader:
             return b.hex() if b else ""
         ctypes.WinDLL("winmm").timeBeginPeriod(1)
         tracked, last_list = {}, -1.0
-        nxt = time.perf_counter()
+        sched = Schedule(self.hz, self.clock())
+        slot, skipped = 0, 0
         while g.running():
-            start = time.perf_counter()
+            wait = sched.planned(slot) - self.clock()
+            if wait > 0:
+                self.sleep(wait)
+            start = self.clock()
             if start - last_list > 1.0:
                 tracked, last_list = {}, start
                 for e in g.enemies():
@@ -293,7 +335,8 @@ class GameReader:
             pos = p.get("pos") or ("", "", "")
             rows = [dict(zip(FIELDS, [tp, tu, "wolf", f"{p['chr']:#x}" if p.get("chr") else "", "", "", "", "",
                                       p.get("hp", ""), p.get("hpmax", ""), p.get("post", ""), p.get("postmax", ""),
-                                      *(f"{v:.3f}" if v != "" else "" for v in pos), raw_of(p.get("chr")), fg]))]
+                                      *(f"{v:.3f}" if v != "" else "" for v in pos), raw_of(p.get("chr")), fg,
+                                      slot]))]
             lock = g.lock_point()
             for c, (ent, npc, think) in tracked.items():
                 b = g.character(c)
@@ -301,41 +344,92 @@ class GameReader:
                     continue
                 locked = int(lock is not None and ss.dist(b["pos"], lock) < 3.0)
                 rows.append(dict(zip(FIELDS, [tp, tu, "boss", f"{c:#x}", ent, npc, think, locked, b["hp"], b["hpmax"],
-                                              b["post"], b["postmax"], *(f"{v:.3f}" for v in b["pos"]), raw_of(c), fg])))
+                                              b["post"], b["postmax"], *(f"{v:.3f}" for v in b["pos"]), raw_of(c), fg,
+                                              slot])))
             rows = [{k: "" if v is None else str(v) for k, v in r.items()} for r in rows]
-            yield rows, start, time.perf_counter()
-            nxt += SAMPLE_EVERY_S
-            time.sleep(max(0.0, nxt - time.perf_counter()))
+            yield rows, ReadTiming(slot, sched.planned(slot), start, self.clock(), skipped)
+            slot, skipped = sched.next_after(slot, self.clock())
 
 
-def run_live(reader, out, attack=ATTACK, lead_ms=100.0, say=print, clock=time.perf_counter):
-    """One session: every frame of `reader` through the shadow, written as it goes. Returns the summary."""
+def boss_raws(rows, characters):
+    """The animation records of the selected boss's rows of one read (empty when it is not loaded)."""
+    out = []
+    for r in rows:
+        if r.get("who") == "boss" and r.get("entity", "").lstrip("-").isdigit() and int(r["entity"]) in characters:
+            out.append(r.get("raw", ""))
+    return tuple(out)
+
+
+def rates(timings, cpu_s, hz):
+    """The live run's sampling figures from its timing rows (dicts of TIMING_FIELDS as numbers): the rate overall and
+    while the selected boss was loaded (read intervals over their seconds; a repeated read counts as a read), the
+    rate at which the boss's animation record changed, skipped slots, how late reads started against their plan, how
+    long reads and read-to-decision took, and the process's CPU time over the wall time."""
+    starts = [t["t_start"] for t in timings]
+    span = starts[-1] - starts[0] if len(starts) > 1 else 0.0
+    fight_n, fight_s = 0, 0.0
+    for a, b in zip(timings, timings[1:]):
+        if a["boss"] and b["boss"]:
+            fight_n, fight_s = fight_n + 1, fight_s + b["t_start"] - a["t_start"]
+    changes = sum(b["ring_changed"] for a, b in zip(timings, timings[1:]) if a["boss"] and b["boss"])
+    wall = timings[-1]["t_decided"] - timings[0]["t_start"] if timings else 0.0
+    return {"sample_hz": hz,
+            "actual_hz": {"overall": round((len(starts) - 1) / span, 2) if span else None,
+                          "boss_loaded": round(fight_n / fight_s, 2) if fight_s else None},
+            "boss_loaded_s": round(fight_s, 3),
+            "ring_changes_per_s": round(changes / fight_s, 2) if fight_s else None,
+            "skipped_slots": sum(t["skipped"] for t in timings),
+            "start_late_ms": percentiles([(t["t_start"] - t["t_plan"]) * 1000 for t in timings]),
+            "read_interval_ms": percentiles([(b - a) * 1000 for a, b in zip(starts, starts[1:])]),
+            "read_duration_ms": percentiles([(t["t_read_end"] - t["t_start"]) * 1000 for t in timings]),
+            "read_to_decision_ms": percentiles([(t["t_decided"] - t["t_start"]) * 1000 for t in timings]),
+            "cpu": {"process_s": round(cpu_s, 3), "wall_s": round(wall, 3),
+                    "percent_of_one_core": round(100 * cpu_s / wall, 1) if wall > 0 else None,
+                    "measures": "this Python process: reading, decisions and writing (time.process_time)"},
+            "game_frame_time": "not_measured"}
+
+
+def run_live(reader, out, attack=ATTACK, lead_ms=100.0, say=print, clock=time.perf_counter, hz=60,
+             cpu_clock=time.process_time):
+    """One session: every frame of `reader` (rows, ReadTiming) through the shadow, written as it goes. Returns the
+    summary."""
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     rid = time.strftime("%Y-%m-%d_%H%M%S") + "_" + uuid.uuid4().hex[:8]
-    paths = {k: out / f"{k}_{rid}.{ext}" for k, ext in (("session", "csv"), ("decisions", "jsonl"), ("summary", "json"))}
+    paths = {k: out / f"{k}_{rid}.{ext}" for k, ext in (("session", "csv"), ("decisions", "jsonl"), ("timing", "csv"),
+                                                         ("summary", "json"))}
     shadow, stats = make_shadow(attack, lead_ms), Counter()
     records, intervals, latencies, reads, fg_unknown, n, t0, prev = [], [], [], [], 0, 0, None, None
-    say(f"shadow {rid}: attack {attack}, lead {lead_ms:g} ms; nothing is sent; writing to {out}")
+    timings, last_raws, cpu0 = [], None, cpu_clock()
+    say(f"shadow {rid}: attack {attack}, lead {lead_ms:g} ms, {hz} Hz; nothing is sent; writing to {out}")
     with open(paths["session"], "w", newline="", encoding="utf-8") as sf, \
-            open(paths["decisions"], "w", encoding="utf-8") as df:
-        w = csv.DictWriter(sf, FIELDS)
+            open(paths["decisions"], "w", encoding="utf-8") as df, \
+            open(paths["timing"], "w", newline="", encoding="utf-8") as tf:
+        w, tw = csv.DictWriter(sf, FIELDS), csv.DictWriter(tf, TIMING_FIELDS)
         w.writeheader()
+        tw.writeheader()
         try:
-            for rows, start, end in reader.frames():
+            for rows, rt in reader.frames():
                 w.writerows(rows)
                 now = float(rows[0]["t_perf"])
                 t0 = now if t0 is None else t0
-                frame = frame_of(n, now - t0, rows, stats, (end - start, end))
+                frame = frame_of(n, now - t0, rows, stats, (rt.end - rt.start, rt.end))
                 recs = shadow.step(frame)
                 done = clock()
+                raws = boss_raws(rows, replay.BOSS.characters)
+                timing = {"slot": rt.slot, "skipped": rt.skipped, "t_plan": rt.plan, "t_start": rt.start,
+                          "t_read_end": rt.end, "t_decided": done, "cpu_s": cpu_clock() - cpu0, "boss": int(bool(raws)),
+                          "ring_changed": int(bool(raws) and last_raws is not None and raws != last_raws)}
+                last_raws = raws or None
+                timings.append(timing)
+                tw.writerow({k: f"{v:.6f}" if isinstance(v, float) else v for k, v in timing.items()})
                 if prev is not None:
                     intervals.append((now - prev) * 1000)
                 prev, n = now, n + 1
-                reads.append((end - start) * 1000)
+                reads.append((rt.end - rt.start) * 1000)
                 fg_unknown += frame.fg is None
                 for r in recs:
-                    r["read_ms"], r["latency_ms"] = round((end - start) * 1000, 3), round((done - end) * 1000, 3)
+                    r["read_ms"], r["latency_ms"] = round((rt.end - rt.start) * 1000, 3), round((done - rt.end) * 1000, 3)
                     latencies.append(r["latency_ms"])
                     df.write(json.dumps(r) + "\n")
                     if r["kind"] in ("would_press", "withdrawn", "too_late"):
@@ -346,6 +440,7 @@ def run_live(reader, out, attack=ATTACK, lead_ms=100.0, say=print, clock=time.pe
                 if n % 3600 == 0:
                     sf.flush()
                     df.flush()
+                    tf.flush()
         except KeyboardInterrupt:
             pass
         settled = shadow.settle()
@@ -353,13 +448,14 @@ def run_live(reader, out, attack=ATTACK, lead_ms=100.0, say=print, clock=time.pe
             df.write(json.dumps(r) + "\n")
     stats.update(shadow.tracker.stats)
     summary = {"id": rid, "attack": attack, "lead_ms": lead_ms, "files": {k: p.name for k, p in paths.items()},
-               **summarize(records, settled, stats, intervals, latencies, reads, fg_unknown, n)}
+               **summarize(records, settled, stats, intervals, latencies, reads, fg_unknown, n),
+               **rates(timings, cpu_clock() - cpu0, hz)}
     paths["summary"].write_text(json.dumps(summary, indent=1), encoding="utf-8")
     say(json.dumps(summary, indent=1))
     return summary
 
 
-def live(out, attack, lead_ms):
+def live(out, attack, lead_ms, hz=60):
     sys.path.insert(0, str(replay.REPO / "research/game_state"))
     import sekiro_state as ss       # Windows only; read-only (its docstring)
     print("waiting for sekiro.exe ...", flush=True)
@@ -371,7 +467,7 @@ def live(out, attack, lead_ms):
             time.sleep(3)
     if not g.version_ok():
         raise SystemExit("sekiro.exe is not version 1.06, which the reader was built for: nothing recorded")
-    run_live(GameReader(g, ss), out, attack, lead_ms, say=lambda s: print(s, flush=True))
+    run_live(GameReader(g, ss, hz), out, attack, lead_ms, say=lambda s: print(s, flush=True), hz=hz)
 
 
 def main(argv=None):
@@ -379,6 +475,7 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="mode", required=True)
     lv = sub.add_parser("live", help="the running game, read-only")
     lv.add_argument("--out", required=True, help="a folder outside the repository")
+    lv.add_argument("--sample-hz", type=int, choices=SAMPLE_HZ, default=60, help="reads per second (default 60)")
     rp = sub.add_parser("replay", help="a recorded log or session file")
     rp.add_argument("--log", required=True)
     rp.add_argument("--write", help="write the records to this .jsonl")
@@ -388,7 +485,7 @@ def main(argv=None):
         p.add_argument("--lead-ms", type=float, default=100.0, help="warning lead in animation time (default 100)")
     a = ap.parse_args(argv)
     if a.mode == "live":
-        live(a.out, a.attack, a.lead_ms)
+        live(a.out, a.attack, a.lead_ms, a.sample_hz)
         return 0
     records, settled, stats, _ = offline(a.log, a.attack, a.lead_ms)
     fg_unknown = stats.pop("focus_unknown")

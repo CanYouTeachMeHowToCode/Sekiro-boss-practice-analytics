@@ -177,18 +177,20 @@ def test_no_record_was_sent():
 
 
 class FakeReader:
-    """The fixture as a live reader gives it: one frame of rows at a time, the foreground read, made-up read times."""
+    """The fixture as a live reader gives it: one frame of rows at a time, the foreground read, its slot, made-up read
+    times."""
 
     def __init__(self):
         self.groups = []
         for row in replay.LogReader(FIXTURE):
             if not self.groups or self.groups[-1][0]["t_perf"] != row["t_perf"]:
                 self.groups.append([])
-            self.groups[-1].append({k: row.get(k, "") for k in shadow.FIELDS[:-1]} | {"fg": "1"})
+            self.groups[-1].append({k: row.get(k, "") for k in shadow.FIELDS if k not in ("fg", "slot")} | {"fg": "1"})
 
     def frames(self):
         for i, g in enumerate(self.groups):
-            yield g, 100.0 + i / 60, 100.0 + i / 60 + 0.002
+            t = 100.0 + i / 60
+            yield [dict(r, slot=str(i)) for r in g], shadow.ReadTiming(i, t, t, t + 0.002)
 
 
 def test_a_live_session_replays_to_the_same_records(tmp_path):
