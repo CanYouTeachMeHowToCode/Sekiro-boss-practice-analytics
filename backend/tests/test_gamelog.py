@@ -961,3 +961,37 @@ def test_wolfs_own_items_cost_is_no_failure_and_no_hit():
     assert run(0.5 + 1.3, also=((100000, 1.8 + 1 / 60),)) == []     # a damage layer is a blow's too
     assert run(0.5 + 1.3, also=((100202, 1.9),)) == [pytest.approx(1.8)]    # a blow of its own, later
     assert run(0.5 + 2.1, halves=False, item=250400) == [pytest.approx(2.6)]   # Bite Down: HP only, the maximum stays
+
+
+def test_a_blow_while_the_sugar_is_on_stays_a_failure_traced_to_its_hit(monkeypatch):
+    """Plan item 30 (2026-12-19): the 12-18 test log at 1300.43 s, Yashariku's Sugar taken again while it was on (his
+    posture maximum already halved, so it did not fall) and a blow of 288 HP 1.3 s later, with his hit reaction one
+    frame after the drop. The frozen version before (fca35f2) took the drop for the sugar's cost: no event, no failure.
+    Here the same on the excerpt: Wolf takes the sugar 1.3 s before the knock-back at 22.217 s and does nothing else
+    until it lands. The drop must stay a raw damage event, fall to the boss's hit, and merge with the shock 0.17 s later
+    into one failure; the fight keeps its two failures and the sugar no cost."""
+    real = fights.read_frames
+
+    def with_sugar(path, boss):
+        frames = real(path, boss)
+        drops = [k for k in range(1, len(frames)) if frames[k][1] and frames[k - 1][1]
+                 and frames[k - 1][1][0] - frames[k][1][0] == 81]
+        (k_drop,) = [k for k in drops if any(0 < frames[j][0] - frames[k][0] < 0.3 and frames[j - 1][1][0] - frames[j][1][0] == 496
+                                             for j in range(k + 1, min(k + 30, len(frames))))]
+        t_item = frames[k_drop][0] - 1.3
+        k_item = next(k for k in range(len(frames)) if frames[k][0] >= t_item - 1e-9)
+        for k in range(k_item, k_drop + 1):     # the sugar's play only, up to and with the frame of the drop
+            t, wolf, rest = frames[k]
+            el = frames[k][0] - frames[k_item][0]
+            frames[k] = (t, (*wolf[:3], [(250900, round(el, 4), round(el + 1 / 60, 4))]), rest)
+        return frames
+
+    monkeypatch.setattr(fights, "read_frames", with_sugar)
+    (fight,) = fights.analyze(LOG)
+    assert fight.own_costs == ()                                                # the item, but no cost of it
+    assert [(f.time_s, f.type, f.move) for f in fight.failures] == \
+        [(22.22, "damage", "lightning-of-tomoe-smash"), (34.63, "death", "slash-combo")]
+    first = fight.failures[0]
+    assert first.events == (("damage", 22.217), ("damage", 22.384))             # the raw event stays, merged
+    assert first.hits and not first.unmatched                                   # both events fall to a hit
+    assert all(fight.hits[i].failure == 0 for i in first.hits)
