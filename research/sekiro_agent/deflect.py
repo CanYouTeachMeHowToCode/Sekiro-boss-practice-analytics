@@ -2,13 +2,20 @@
 from dataclasses import astuple, dataclass
 import math
 
-from .wolf_state import small_or_medium
+from .wolf_state import FIRST_STANDING, RELEASES, STOPS
 from sekiro_analysis.gamelog import responses
 
 FRAME = 1 / 60
 NORMAL = responses.PRESSES[50203000][1]
 REVERSE = responses.PRESSES[50203002][1]
 PROTECTION = responses.REPRESS_KEPT
+
+# End of reference 227, in seconds of the *same* reaction. For the four
+# log-only guards use the earliest unforced release (round 1 review, Appendix B).
+GUARD_END = {50120100: 0.9333, 50120101: 0.9333, 50120102: 0.6,
+             50120104: 0.6, 50120201: 0.6, 50120202: 0.6}
+DIRECT_END = {50130101: 0.8, 50130102: 0.7}
+PROTECTED_DEFLECTS = {50130100, 50130101, 50130102}
 
 
 @dataclass(frozen=True)
@@ -22,6 +29,7 @@ class Profile:
     hold: float = 3 * FRAME
     release_gap: float = 2 * FRAME
     max_distance: float = 3.0
+    guard_reverse_min: float = 0.100  # earliest observed acceptance (n=9), not measured input latency
 
     def __post_init__(self):
         if any(type(x) not in (int, float) or not math.isfinite(x) or x < 0 for x in astuple(self)):
@@ -53,7 +61,7 @@ class FirstHit:
 
     def observe(self, wolf, in_window):
         for anim in wolf.starts:
-            if anim in responses.RELEASES:
+            if anim in RELEASES:
                 self.released = True
             if anim in responses.PRESSES:
                 self.second_raise = True
@@ -77,26 +85,42 @@ def propose(event, wolf, prior, profile, last_up, first_end):
     width = NORMAL
     branch = "standing"
     protection_end = None
+    read_bounds = None
     if event.hit == 2:
         if prior is None or (not prior.reaction and event.elapsed_s <= first_end):
             return None, "await_first"
         if prior.second_raise:
             return None, "observed_repress"
-        if (prior.reaction == "deflect" and small_or_medium(prior.anim)
-                and wolf.state == "deflect" and wolf.anim == prior.anim):
+        start = event.t - wolf.elapsed
+        if prior.reaction == "guard":
+            if wolf.state != "guard" or wolf.anim != prior.anim:
+                return None, "guard_ended"
+            if wolf.anim not in GUARD_END:
+                return None, "unverified_guard"
+            # The first guard failed. A single new raise starts at the game
+            # read, with neither the protected layer nor an automatic raise.
+            branch, width = "guard_reverse", REVERSE
+            read_bounds = start + p.guard_reverse_min, start + GUARD_END[wolf.anim]
+        elif prior.reaction == "deflect" and wolf.state == "deflect" and wolf.anim == prior.anim:
+            if wolf.anim not in PROTECTED_DEFLECTS:
+                return None, "unverified_deflect"
             # First reaction is the clock. Only use protection if the automatically
             # renewed window covers the contact range and we can still enter in time.
-            edge = event.t - wolf.elapsed + PROTECTION
+            edge = start + PROTECTION
             if wolf.elapsed < PROTECTION:
                 if not (edge + p.margin <= lo and hi <= edge + REVERSE - p.margin):
                     return None, "no_protected_coverage"
                 branch, protection_end = "protected", edge
             else:
+                if wolf.anim not in DIRECT_END:
+                    return None, "unverified_direct_repress"
                 branch, width = "direct_repress", REVERSE
+                read_bounds = edge, start + DIRECT_END[wolf.anim]
         elif wolf.state != "ready":
-            return None, "guard_recovery" if wolf.state == "guard" else wolf.state
-        elif prior.reaction == "guard":
-            branch = "guard_recovered"
+            return None, wolf.state
+        elif wolf.anim not in STOPS:
+            # The new standing allowlist only expands the first hit.
+            return None, "unverified_recovery"
         elif prior.reaction:
             branch = "recovered"
         elif prior.released:
@@ -104,7 +128,7 @@ def propose(event, wolf, prior, profile, last_up, first_end):
         else:
             # Absence of a reaction doesn't prove a whiff or that the guard ended.
             return None, "unconfirmed_release"
-    elif wolf.state != "ready":
+    elif wolf.anim not in FIRST_STANDING:
         return None, wolf.state
 
     earliest = hi + p.margin - width - p.delay_min
@@ -113,8 +137,11 @@ def propose(event, wolf, prior, profile, last_up, first_end):
         # The second window is anchored to the reaction, not to our new press.
         earliest = event.t - wolf.elapsed - p.delay_min
         latest = min(latest, protection_end - p.delay_max - p.margin)
-    elif branch == "direct_repress":
-        earliest = max(earliest, edge - p.delay_min)
+    elif read_bounds is not None:
+        # Every possible read must land inside the reaction's acceptance
+        # interval, even at the two extremes of the latency hypothesis.
+        earliest = max(earliest, read_bounds[0] - p.delay_min)
+        latest = min(latest, read_bounds[1] - p.delay_max)
     if latest < earliest:
         return None, "no_full_coverage"
     if last_up is not None:

@@ -1,10 +1,21 @@
 """Post-session comparison only. M8 describes the observed player, never a simulated result."""
-from collections import Counter
+from collections import Counter, defaultdict
 
 from . import replay
 from .dry_run import ATTACK
 
 MATCH_S = 2 / 60  # observed vs interpolated window start, on the same log clock
+
+INTERPRETATION = {
+    "second_hit": "The second plan depends on the player's actual first-hit outcome. "
+                  "Two simulated presses do not demonstrate independent control.",
+    "sim_lead_to_human_contact_s": "M8 contact (Wolf reaction start) minus virtual down. "
+                                   "Reaction began about 2 frames after settlement "
+                                   "(33–50 ms in the 14 reviewed hits).",
+    "reached_after_stop": "Observed 3004 windows strictly after the stop sample. "
+                          "unsimulated_reached_after_stop excludes prior virtual downs. "
+                          "Neither count predicts which presses would have been approved.",
+}
 
 
 def observed_hits(log):
@@ -20,16 +31,40 @@ def observed_hits(log):
     return hits
 
 
+def play_coverage(hits):
+    """Classify each playback once. Either missing window takes precedence over any virtual presses."""
+    plays = defaultdict(list)
+    for key, hit in hits.items():
+        plays[key[:-1]].append(hit)
+    complete = ("reached_without_simulation", "partial", "both_simulated")
+    interrupted = "not_reached_or_interrupted"
+    counts = dict.fromkeys((interrupted, *complete), 0)
+    for pair in plays.values():
+        if len(pair) != 2 or any(h["result"] != "reached" for h in pair):
+            counts[interrupted] += 1
+        else:
+            counts[complete[sum(h["sim_down"] is not None for h in pair)]] += 1
+    present = [label for label, n in counts.items() if n]
+    if not any(h["result"] == "reached" for h in hits.values()):
+        return "no_reached_3004", counts
+    return ("mixed" if len(present) > 1 else present[0]), counts
+
+
 def summarize(records, observed):
     """Keep cancellations, misses and unknowns. Join only reciprocal unique matches."""
     by_key = {}
     counts = Counter()
+    lockout = None
     for r in records:
         if r.get("sent") is not False:
             raise ValueError("unexpected send flag")
         key, kind = tuple(r["key"]), r["kind"]
         counts[kind] += 1
+        if kind == "invalid_boss_time":
+            continue
         if kind == "stop":
+            lockout = dict(sample=r["sample"], reason=r["reason"], blocked=r["blocked"],
+                           reached_after_stop=0, unsimulated_reached_after_stop=0)
             continue
         if kind == "candidate":
             if key in by_key:
@@ -42,6 +77,10 @@ def summarize(records, observed):
             hit["end_note"] = r.get("note", "")
             if kind == "reached":
                 hit["reached"] = r["t"]
+                if lockout is not None and r["sample"] > lockout["sample"]:
+                    lockout["reached_after_stop"] += 1
+                    if hit["sim_down"] is None:
+                        lockout["unsimulated_reached_after_stop"] += 1
         if kind == "decision":
             hit["reasons"][r["reason"]] += 1
             hit["blocked"].update(r["blocked"])
@@ -75,14 +114,14 @@ def summarize(records, observed):
             matched.add(ids[0])
             human = observed[ids[0]]
             row.update(alignment="matched", human=human)
+            if human.get("player_response") in ("deflect", "guard"):
+                row["player_deflect_success"] = human["player_response"] == "deflect"
             # A comparison on the player's actual trajectory, not a replay of a counterfactual.
             if human["contact"] is not None and row["sim_down"] is not None:
                 row["sim_lead_to_human_contact_s"] = human["contact"] - row["sim_down"]
-    pairs = Counter(k[:-1] for k, h in by_key.items()
-                    if h["result"] == "reached" and h["sim_down"] is not None)
-    coverage = ("both_simulated" if 2 in pairs.values() else "partial" if pairs
-                else "reached_without_simulation" if candidates else "no_reached_3004")
+    coverage, coverage_by_play = play_coverage(by_key)
     return dict(counts=dict(counts), hits=list(by_key.values()), coverage=coverage,
+                coverage_by_play=coverage_by_play, lockout=lockout, interpretation=INTERPRETATION,
                 m8_unmatched=[h for i, h in enumerate(observed) if i not in matched],
                 simulated_then_reached=sum(h["sim_down"] is not None and h["result"] == "reached"
                                            for h in by_key.values()),

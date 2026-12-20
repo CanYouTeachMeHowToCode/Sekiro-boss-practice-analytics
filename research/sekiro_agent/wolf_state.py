@@ -7,6 +7,14 @@ from . import shadow  # sets the analysis import path and owns the observation a
 from .threats import _is_older, _new_writes
 from sekiro_analysis.gamelog import fights, responses
 
+# Owner's round 2 allowlist (review Appendix A, wolf_classes.csv). Expand
+# directions within the observed families only. "movement" also includes Sprint.
+STOPS = frozenset(range(300, 304)) | frozenset(range(600, 604))
+GROUND = {0, 10, 11} | {base + d for base in range(100, 601, 100) for d in range(4)}
+# A2 also recognises DeflectGuardToStandMoveWalk, absent from M8's RELEASES.
+RELEASES = {50203010, 50203011, 50203012}
+FIRST_STANDING = GROUND | RELEASES
+
 
 @dataclass(frozen=True)
 class Wolf:
@@ -24,22 +32,16 @@ def classify(anim):
         return "penalty"
     if anim in (50203000, 50203002, 50002000):
         return "raised"
-    if anim in responses.RELEASES:
+    if anim in RELEASES:
         return "releasing"
-    # Grounded walk/run stops. Other movement, own attacks and their cancel windows
-    # are outside the standing experiment. A missing animation is never idle.
-    if anim in (300, 301, 302, 303, 600, 601, 602, 603):
+    if anim in GROUND:
         return "ready"
     cls = responses.wolf_class(anim)
-    if cls in ("deflect", "guard"):
+    if cls in ("deflect", "guard", "item", "own_attack", "own_attack_deflected", "prosthetic", "step"):
         return cls
     if cls in ("hit", "posture_break", "death", "grabbed"):
         return "staggered"
     return "unknown" if cls == "unknown" else "busy"
-
-
-def small_or_medium(anim):
-    return anim is not None and (50130100 <= anim <= 50130102 or 50130200 <= anim <= 50130202)
 
 
 class WolfTracker:

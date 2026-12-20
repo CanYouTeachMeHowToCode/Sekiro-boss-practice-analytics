@@ -102,9 +102,15 @@ class DryRun:
         fresh = self.previous is not None and t - self.previous <= shadow.MAX_INTERVAL_S
         self.previous = t
         frame = shadow.frame_of(self.samples, t, rows, self.stats)
-        if any(not math.isfinite(v) or v < 0 for row in frame.sample.rows if row.entity == ENTITY
-               for _, before, after in row.entries for v in (before, after)):
-            raise ValueError("invalid boss animation time")
+        invalid_time = any(not math.isfinite(v) or v < 0
+                           for row in frame.sample.rows if row.entity == ENTITY
+                           for _, before, after in row.entries for v in (before, after))
+        if invalid_time:
+            # Keep the sample clock and raw log, but don't feed a corrupt ring
+            # to A0 or let it create a proposal. Count once per sample.
+            self.stats["invalid_boss_time"] += 1
+            others = tuple(row for row in frame.sample.rows if row.entity != ENTITY)
+            frame = replace(frame, sample=replace(frame.sample, rows=others))
         self.samples += 1
         wolf = self.wolf.step(rows)
         dist = distance(rows)
@@ -119,6 +125,7 @@ class DryRun:
         actors = [r for r in rows if r.get("who") == "wolf" or r.get("entity") == str(ENTITY)]
         alive = all(r.get("hp", "").isdecimal() and int(r["hp"]) > 0 for r in actors)
         checks = {
+            "invalid_boss_time": not invalid_time,
             "focus": frame.fg is True and all(r.get("fg") == "1" for r in actors),
             "locked": frame.locked.get(ENTITY) is True,
             "fresh": fresh and not bad and now >= self.now,
@@ -138,6 +145,8 @@ class DryRun:
         if ex.held and (ex.held.key[:-1] not in self.progress or len(self.progress) != 1):
             edges += ex.advance(self.now, "play_ended")
         out = [record(e.threat, e.kind, elapsed=e.elapsed_s, window=e.window_s, note=e.note) for e in events]
+        if invalid_time:
+            out.append(record((), "invalid_boss_time", blocked=blocked))
         if stopping:
             # Includes a lost target even when no new boss sample generated an event.
             out.append(record((), "stop", reason=blocked[0], blocked=blocked))

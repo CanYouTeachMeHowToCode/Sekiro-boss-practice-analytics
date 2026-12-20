@@ -4,16 +4,18 @@ import csv
 from dataclasses import asdict
 from itertools import groupby
 import json
+import math
 from pathlib import Path
 import signal
 import sys
+from tempfile import TemporaryDirectory
 import time
 
 from . import evaluation, replay, shadow
 from .deflect import Profile
-from .dry_run import DryRun
+from .dry_run import ENTITY, DryRun
 
-FORMAT = "tomoe-3004-dry-v1"
+FORMAT = "tomoe-3004-dry-v2"
 
 
 def encode(value):
@@ -56,11 +58,57 @@ def replay_log(log, profile, end="end_of_input"):
     return run, records
 
 
+def post_session(log, records):
+    """The causal trace is closed. Keep invalid rings out of the separate M8 pass too."""
+    bad = {r["sample"] for r in records if r["kind"] == "invalid_boss_time"}
+    if not bad:
+        observed = evaluation.observed_hits(log)
+    else:
+        # M8 reads a path. Preserve every timestamp and the original file, and
+        # represent only the affected target rings as missing, never interpolated.
+        with TemporaryDirectory(prefix="a2-m8-") as tmp:
+            masked = Path(tmp) / "masked.csv"
+            with masked.open("w", encoding="utf-8", newline="") as stream:
+                for i, rows in enumerate(batches(log)):
+                    if i == 0:
+                        writer = csv.DictWriter(stream, list(rows[0]))
+                        writer.writeheader()
+                    if i in bad:
+                        for row in rows:
+                            if row.get("who") == "boss" and int(row["entity"]) == ENTITY:
+                                row["raw"] = ""
+                    writer.writerows(rows)
+            observed = evaluation.observed_hits(masked)
+    return dict(evaluation.summarize(records, observed), m8_masked_boss_samples=sorted(bad))
+
+
+def read_timing(out):
+    with (out / "timing.csv").open(encoding="utf-8", newline="") as stream:
+        return list(csv.DictReader(stream))
+
+
+def sampling_stats(timing, settings):
+    """Use unrounded live starts, including any slots skipped before the first read."""
+    starts = [float(t["t_sample_start"]) for t in timing]
+    span = starts[-1] - starts[0]
+    decisions = [(float(t["t_decide"]) - start) * 1000 for t, start in zip(timing, starts)]
+    snapshots = [(int(t["sample"]), float(t["snapshot_ms"])) for t in timing if t["snapshot_ms"]]
+    if (any(not math.isfinite(ms) or ms < 0 for _, ms in snapshots)
+            or snapshots != [(s["sample"], s["snapshot_ms"]) for s in settings]):
+        raise ValueError("snapshot timing mismatch")
+    return dict(actual_hz=round((len(starts) - 1) / span, 2) if span > 0 else None,
+                skipped_slots=int(timing[-1]["slot"]) + 1 - len(timing),
+                read_to_decision_ms=shadow.percentiles(decisions, (50, 99)),
+                snapshot_ms=shadow.percentiles([ms for _, ms in snapshots], (50, 99)))
+
+
 def report(out, log, run, records, source, end, hz=None, settings=()):
     if not run.samples or run.stats["invalid_rows"]:
         raise ValueError("empty or invalid session")
-    # This is the only call into completed-fight analysis. The causal trace is already closed.
-    result = evaluation.summarize(records, evaluation.observed_hits(log))
+    result = post_session(log, records)
+    if source == "live_dry":
+        result["sampling"] = sampling_stats(read_timing(out), settings)
+        result["timing_sha256"] = replay.sha256(out / "timing.csv")
     result.update(format=FORMAT, source=source, commit=replay.git("rev-parse", "HEAD"),
                   profile=asdict(run.profile), calibrated=False, sample_hz=hz,
                   samples=run.samples, end=end, stop=run.arbiter.stopped, tracker_stats=dict(run.tracker.stats),
@@ -91,25 +139,30 @@ def capture(reader, out, profile, hz, status=None, clock=time.perf_counter, shou
         writer = csv.DictWriter(session, shadow.FIELDS)
         writer.writeheader()
         ticks = csv.writer(timing)
-        ticks.writerow(["sample", "slot", "t_sample_start", "t_read_end", "t_decide"])
+        ticks.writerow(["sample", "slot", "t_sample_start", "t_read_end", "t_decide", "snapshot_ms"])
         try:
             for rows, rt in reader.frames():
                 if should_stop is not None and should_stop():
                     end = "user_stop"
                     break
                 events, age = run.step(rows, lambda: (clock() - rt.start) * 1000)
-                ticks.writerow([run.samples - 1, rt.slot, rt.start, rt.end, clock()])
+                decided = clock()
                 writer.writerows(dict(row, age_ms=age) for row in rows)
                 records.extend(events)
                 for r in events:
                     print(encode(r), file=trace)
-                # Check both difficulty flags after Wolf loads. Keep unknowns explicit.
+                # Measure the snapshot separately, after this decision. Its cost
+                # may show up in the next read's skipped slots.
+                snapshot_ms = None
                 if status is not None and (last_status is None or rt.start - last_status >= 1.0):
+                    started = clock()
                     snap = status.snapshot()
+                    snapshot_ms = round((clock() - started) * 1000, 3)
                     last_status = rt.start
-                    settings.append(dict(sample=run.samples - 1, **{k: snap.get(k) for k in
+                    settings.append(dict(sample=run.samples - 1, snapshot_ms=snapshot_ms, **{k: snap.get(k) for k in
                                          ("t_perf", "load", "settled", "charmless_active",
                                           "demon_bell_active", "why")}))
+                ticks.writerow([run.samples - 1, rt.slot, rt.start, rt.end, decided, snapshot_ms])
         except KeyboardInterrupt:
             end = "user_stop"
         except Exception:
@@ -138,8 +191,7 @@ def check(out):
             raise ValueError(f"first differing record {i}, sample {r['sample']}")
     if len(lines) != len(records) or replay.sha256(trace) != summary["trace_sha256"]:
         raise ValueError("trace changed")
-    with (out / "timing.csv").open(encoding="utf-8", newline="") as stream:
-        timing = list(csv.DictReader(stream))
+    timing = read_timing(out)
     if len(timing) != run.samples or summary["samples"] != run.samples:
         raise ValueError("sample count mismatch")
     prev_slot = -1
@@ -152,12 +204,17 @@ def check(out):
                 or not start <= read <= done or not read - 1e-6 <= checked <= done + 1e-6):
             raise ValueError(f"bad timing at sample {i}")
         prev_slot = int(tick["slot"])
-    expected = evaluation.summarize(records, evaluation.observed_hits(log))
+    if (sampling_stats(timing, summary["settings"]) != summary["sampling"]
+            or replay.sha256(out / "timing.csv") != summary["timing_sha256"]):
+        raise ValueError("sampling or timing changed")
+    expected = post_session(log, records)
     if (run.arbiter.stopped != summary["stop"] or dict(run.tracker.stats) != summary["tracker_stats"]
             or any(encode(summary[k]) != encode(v) for k, v in expected.items())):
         raise ValueError("report differs from replay")
     return {"replay_identical": True, "records": len(records), "samples": run.samples,
-            "counts": expected["counts"], "coverage": expected["coverage"], "sent": 0, "agent_deflect_rate": None}
+            "counts": expected["counts"], "coverage": expected["coverage"],
+            "coverage_by_play": expected["coverage_by_play"], "lockout": expected["lockout"],
+            "sampling": summary["sampling"], "sent": 0, "agent_deflect_rate": None}
 
 
 def live(out, profile, hz):
@@ -166,7 +223,15 @@ def live(out, profile, hz):
     sys.path.insert(0, str(replay.REPO / "research/game_state"))
     import sekiro_state as ss
     import game_status
-    game = ss.Game()
+    print("waiting for sekiro.exe ...", flush=True)
+    while True:
+        try:
+            game = ss.Game()
+            break
+        except SystemExit as exc:
+            if exc.code != "sekiro.exe is not running":
+                raise
+            time.sleep(3)
     if not game.version_ok():
         raise ValueError("expected Sekiro 1.06")
     print(f"Tomoe 3004, {hz} Hz, dry only. Stop with Ctrl+C and wait for the report.", flush=True)
@@ -208,7 +273,8 @@ def main(argv=None):
             result = live(args.out, profile, args.sample_hz)
         else:
             result = offline(args.log, args.out, profile)
-        keys = ("source", "samples", "counts", "coverage", "stop", "sent", "agent_deflect_rate")
+        keys = ("source", "samples", "counts", "coverage_by_play", "coverage",
+                "stop", "lockout", "sent", "agent_deflect_rate")
         print(encode({k: result[k] for k in keys}))
         print(args.out / "report.json")
     except (ValueError, OSError, KeyError, TypeError) as exc:
