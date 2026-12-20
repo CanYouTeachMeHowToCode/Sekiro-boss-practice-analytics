@@ -267,3 +267,14 @@ def test_only_the_instance_being_hit_tells_whether_it_had_posture_left():
     phase_1 = hit(9.95, 10.0, "deflect", anim=3076, phase=1)
     log.chars = [{("1110800", "0xA"): (13183, 0), ("1110801", "0xB"): (21087, 7425)} for _ in log.t]
     assert "boss_posture" not in st.evidence(log, fight(phase_1), 4.0)[0]["says"]
+
+
+def test_the_recount_times_a_shot_that_met_nobody_by_its_flight():
+    """80366ec timed a shot that met nobody by its flight in the analysis and left the recount at 0.3 s: on round 3's
+    S020 they then disagreed. An attack 0.48 s before the shot, the guard raised 0.234 s after it, the shooter 2.2 m
+    away: the shot was past him long before the guard went up."""
+    attack, press = 50300000, 50203002          # GroundAttackCombo1, StandToDeflectGuard1Reverse
+    log = Log(metres=2.2, timeline=[(9.47, attack), (10.184, press)])
+    shot = hit(9.95, None, "attack", anim=100003018, kind="bullet")
+    what, _, anim = st.last_actions(log, fight(shot))[0]
+    assert (what, anim) == ("attack", attack)

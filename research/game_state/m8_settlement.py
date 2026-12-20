@@ -367,8 +367,11 @@ def last_actions(log, fight):
         seen = sorted(flights[(h.occurrence, h.animation)])
         # a hit's times are kept to the millisecond: a start in the window's last frame counts, as in the analysis (a
         # tester's Isshin fight of 2026-12-13, a step at the end of 3012's window, was read as the step 0.93 s before)
+        # a shot that met nobody: its likeliest flight from this log's places (flight()), as the analysis takes it
+        # (80366ec); 0.3 s only without a place or a speed
+        span = flight(log, fight, h) if h.kind == "bullet" and h.contact_s is None and not seen else None
         until = fight.start_s + h.contact_s - FRAME / 2 if h.contact_s is not None else \
-            opened + (seen[len(seen) // 2] if seen else responses.BULLET_REACH) if h.kind == "bullet" else \
+            opened + (seen[len(seen) // 2] if seen else span[1] if span else responses.BULLET_REACH) if h.kind == "bullet" else \
             fight.start_s + h.end_s + ROUNDING
         out[i] = (None, None, None)
         for t, a in reversed(log.timeline[bisect_left(log.times, until - 6):bisect_right(log.times, until)]):
