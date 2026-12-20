@@ -484,7 +484,7 @@ describe("frontend calling the real backend", () => {
     expect(fights.map((f) => f.id)).toContain(uploaded.id);
     const report = await getFightReport(uploaded.id);
     expect(report.fight).toMatchObject({ status: "done", won: false, phase_reached: 3, from_log_start: true,
-                                         app_version: "0.1.0", game_version: "1.06", analysis_version: "log-v1" });
+                                         app_version: "0.1.0", game_version: "1.06", analysis_version: "log-v2" });
     expect(report.failures.map((f) => [f.type, f.move_id, f.sure])).toEqual([
       ["damage", "lightning-of-tomoe-smash", true],
       ["death", "slash-combo", true],

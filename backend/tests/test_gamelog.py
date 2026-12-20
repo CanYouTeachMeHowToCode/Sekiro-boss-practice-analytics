@@ -838,7 +838,7 @@ def fight():
 
 
 def test_the_fight(fight):
-    assert VERSION == "log-v1"
+    assert VERSION == "log-v2"
     assert fight.from_log_start and not fight.won
     assert fight.phase_reached == 3
     assert fight.duration_s == pytest.approx(56.98, abs=0.01)
