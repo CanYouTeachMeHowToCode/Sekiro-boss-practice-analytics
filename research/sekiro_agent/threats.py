@@ -276,6 +276,15 @@ class ThreatTracker:
         self._seen = sample.t
         return out + st.observe(sample, row.entries)
 
+    def pending(self):
+        """Immutable view after step(), separate from the A0 event stream.
+
+        A play can remain open while we wait for evidence it stopped. A snapshot alone does not
+        establish progress: consumers must also compare elapsed_s with the preceding sample.
+        """
+        return tuple(e.event(self._last, "progress", p, c, note="gap" if p.gap_pending else "")
+                     for e in self._entities.values() for p in e.open for c in p.pending)
+
     def settle(self):
         """What is still open when the input ends: `unresolved` (end_of_input), not online events."""
         if self._last is None:
