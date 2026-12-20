@@ -39,7 +39,9 @@ it with `gamelog.fights.analyze(log, boss)`. It needs only the standard library 
 
 The rules are the dev-menu overlay answers' (`research/failure_attribution/scripts/failure_answers.py` and
 `research/ground_truth/scripts/ai/chain_check.py` now call `attribution.py` and `chains.py`) plus the log's own rules
-the owner approved. Version `log-v1` is the analysis frozen at cbb688c and measured in step 3 of the companion plan
+the owner approved. Version `log-v2` (2026-12-19) adds M8's per-hit responses; of what the site keeps, only Wolf's
+own item costs differ from `log-v1`: they are no failure any more. Version `log-v1` is the analysis frozen at cbb688c and
+measured in step 3 of the companion plan
 (owner confirmed, 2026-11-30): on 4 new fights all 28 failures found with no false ones and 40 of 40 sampled move
 occurrences right. A recording attached to a fight is checked against its log with `align.py`: on the owner's
 recordings each fight lined up with its own recording (all of its HP drops, 7 to 17) and every other attempt at castle

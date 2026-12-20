@@ -239,7 +239,7 @@ def test_the_worker_analyses_a_log(client, seeded_session):
     fight_id = upload(app_client(new_token(client))).json()["id"]
     row = jobs.process_next_fight(seeded_session, GameLogAnalyzer())
     assert row is not None and row.status == "done", row.error
-    assert row.analysis_version == "log-v1" and row.phase_reached == 3 and row.won is False
+    assert row.analysis_version == "log-v2" and row.phase_reached == 3 and row.won is False
     assert row.from_log_start is True and row.reversals == 3 and row.chain_mismatches == 0 and row.cut_plays == 4
 
     report = client.get(f"/api/fights/{fight_id}").json()
