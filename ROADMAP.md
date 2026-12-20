@@ -1114,7 +1114,7 @@ Detect or infer responses such as:
 - hit taken
 - death
 
-The overlay shows only the boss's animations, so this was planned as the hardest step and placed last (owner decision, 2026-11-28). The companion app's log changes that: it holds Wolf's own animations on every frame, and the game plays a different one for a deflect, a guard, a Mikiri Counter or a hit, so the responses are read rather than guessed. It is now the current milestone, before Milestone 7 (owner decisions, 2026-11-30 and 2026-12-10; plan: `research/failure_attribution/plan_m8.md`). It covers the companion app's fights; uploaded videos keep failure counts. It refines the per-move counts:
+The overlay shows only the boss's animations, so this was planned as the hardest step and placed last (owner decision, 2026-11-28). The companion app's log changes that: it holds Wolf's own animations on every frame, and the game plays a different one for a deflect, a guard, a Mikiri Counter or a hit, so the responses are read rather than guessed. It is now the current milestone, before Milestone 7 (owner decisions, 2026-11-30 and 2026-12-10; plan: `research/failure_attribution/plan_m8.md`). Since 2026-12-19 it gets about 20% of near-term development time and the Sekiro Agent research track about 80% (owner decision); the product order stays M8, then M7. It covers the companion app's fights; uploaded videos keep failure counts. It refines the per-move counts:
 
 ```text
 Floating Passage

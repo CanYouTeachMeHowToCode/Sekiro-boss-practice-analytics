@@ -167,19 +167,23 @@ A second read per game frame can see a new state sooner: on average 4.17 ms inst
 
 **Shortest live steps.** (1) The live run above at 120 Hz: `check` writes its same-fight comparison. (2) Later, during normal practice, sessions at 60, 120, 120 and 60 Hz, then `sampling runs` on their summaries. Nothing needs labelling.
 
-## A2 acceptance order (not started)
+## A2: perfect deflects (not started)
 
-A2 starts only after a live A1 run has been checked, and only on the owner's go. Each step passes before the next:
+The goal (owner, 2026-12-19), on normal and hard difficulty alike: every melee hit that would touch Wolf and can be deflected with the sword gets a perfect deflect. A plain guard is a failure, even without HP lost. No holding the guard as a fallback and no mashing: one new press per hit, its release scheduled when it is pressed. The first version handles Tomoe's `3004` only, standing at close range, locked on. The design, the mechanics checked against the game files and the owner's logs, the interfaces and the verification plan are in [ARCHITECTURE.md](ARCHITECTURE.md) ("A2 完美弹开").
 
-1. **A separate local controller.** Not the companion, not this package's shadow. It runs dry by default; sending needs an explicit flag and the owner's authorisation for that session.
-2. **Stopping first.** A manual stop, losing focus, losing the target, stale observations and the process ending each cancel what is pending and release every input. Tested with guard held, before anything else is sent.
-3. **End-to-end latency.** Observation to decision to send to the game's response (Wolf's guard animation in the ring), over many presses: p50, p95, p99 and jitter. Whether the perfect-deflect window starts when the guard animation starts.
-4. **One attack.** Only then deflect `3004`, with the lead set from step 3. Every attempt is kept: sent or not, a game response or not, deflect, guard, HP lost, no contact, the owner stepping in. A first success shows the chain works, nothing more.
+A2 starts only on the owner's go, after a live A1 run has been checked. Each step passes before the next:
+
+1. **A separate local controller.** Not the companion, not this package's shadow. Dry by default; sending needs the owner's authorisation for that session.
+2. **Stopping first.** A manual stop, losing focus or the target, stale observations and the process ending cancel what is pending and release every input.
+3. **Input calibration.** The shortest hold the game always reads, the release-to-next-press gap and the delay from a press to Wolf's guard animation, as distributions.
+4. **`3004`'s first hit, then both hits of one play.** Every attempt is kept: missed, not sent, early, late, guard, hit, no contact, the owner stepping in. A first success and stability across fights are reported apart.
+
+Already shown by the game files and the owner's logs: a short press keeps the whole window (the guard cannot be let go before 0.3 s; 76 of 76 releases in the logs came at 0.299 s or later); pressing again during a raise that touched nothing is penalised, after a melee deflect it is not; and the owner deflected both hits of all 5 uncut `3004` plays the same way, the second press inside the first deflect's 0.3 s stretch (`299060`) and the guard raised again by the game at its end. Not known yet: the press-to-guard delay, the shortest hold and the re-press gap.
 
 ## Where this goes
 
 1. **Observe.** Replay logs (A0, complete), then run in shadow mode (A1, offline checks pass, live run pending) with decisions recorded only. Player inputs are not read yet; Wolf's animations are.
-2. **Act.** Measure end-to-end input latency with a separate local controller, then deflect one attack. Evaluate melee defense, aiming for 95% on common attacks, with projectiles and rare moves as a separate task. Start conservative single attacks once basic defense and safe stopping hold up, then win the rematch independently. Keep all active controls outside the companion.
+2. **Act.** Calibrate input with a separate local controller, then perfect-deflect one attack, `3004`: its first hit, then both (a guard counts as a failure). Evaluate melee defense, aiming for 95% on common attacks, with projectiles and rare moves as a separate task. Start conservative single attacks once basic defense and safe stopping hold up, then win the rematch independently. Keep all active controls outside the companion.
 3. **First no-damage win (A8, planned).** Beat the Way of Tomoe rematch once on its own, without Wolf losing HP. This follows the first independent win and runs in parallel with the post-fight evaluation (A7). It does not wait for the projectile and rare-move task (A4) or for automatic re-entry, which comes before unattended batches. A first no-damage win and consistent no-damage play are judged separately. [Test plan and modes](ARCHITECTURE.md)
 4. **Learn if useful.** Compare a learned tactical policy against a frozen rule policy with the same observations, controller and test protocol. Keep deterministic timing and arbitration in both versions.
 
