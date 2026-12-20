@@ -1,10 +1,10 @@
 # Sekiro Agent
 
-**Research prototype · A0 offline replay (complete) · A1 shadow mode (complete: live run passed 2026-12-20) · A2 perfect deflects (started 2026-12-20: offline, tests and live dry runs only) · Genichiro, Way of Tomoe**
+**Research prototype · A0 offline replay (complete) · A1 shadow mode (complete: live run passed 2026-12-20) · A2 perfect deflects (dry-run prototype, Windows validation pending) · Genichiro, Way of Tomoe**
 
 Can we warn about an upcoming attack using only the frames seen so far, then cancel the pending response if the boss changes course?
 
-A0 replays an existing fight log. It reports when an attack window is approaching and whether the animation eventually reaches it. A1 runs the same tracker on the running game, read-only, and records what the agent would do for one attack. Neither sends inputs or trains a model. The Windows companion stays read-only.
+A0 replays an existing fight log. It reports when an attack window is approaching and whether the animation eventually reaches it. A1 runs the same tracker on the running game, read-only, and records what the agent would do for one attack. A2 proposes a virtual press and release for each eligible hit. All three paths leave the controls to the player. The Windows companion stays read-only.
 
 中文导读 ｜ 第一阶段只用巴流弦一郎的旧日志验证逐帧预警。最终目标是让高层策略选择战术，规则控制器把握时机，M8 在战后评估。[设计与验收](ARCHITECTURE.md)
 
@@ -179,7 +179,30 @@ A second read per game frame can see a new state sooner: on average 4.17 ms inst
 
 **Shortest live steps.** (1) The live run above at 120 Hz: `check` writes its same-fight comparison. (2) Later, during normal practice, sessions at 60, 120, 120 and 60 Hz, then `sampling runs` on their summaries. Nothing needs labelling.
 
-## A2: perfect deflects (started 2026-12-20, dry only)
+## A2: perfect deflects (dry only)
+
+**Round 1 · 2026-12-20.** Run from the repository root. Choose a new, empty directory outside the checkout for each run. The tracked fixture exercises the interrupted attack. In PowerShell:
+
+```powershell
+$out = Join-Path $env:TEMP ("SekiroA2-" + [guid]::NewGuid().ToString("N"))
+python -m research.sekiro_agent.a2 replay --log backend/tests/data/tomoe_mortal_blade.csv.gz --out "$out"
+python -m pytest -q research/sekiro_agent/tests
+```
+
+For a Windows dry run, start Sekiro 1.06, load the save, run only one reader and play normally. Stop with Ctrl+C between fights and wait for the report.
+
+```powershell
+$live = Join-Path $env:LOCALAPPDATA ("SekiroA2-" + [guid]::NewGuid().ToString("N"))
+python -m research.sekiro_agent.a2 live --sample-hz 120 --out "$live"
+python -m research.sekiro_agent.a2 check --out "$live"
+```
+
+- `replay` accepts companion or A1 logs (.csv or .csv.gz). Missing focus or age leaves proposals advisory. The CLI has no device mode. `live` defaults to 60 Hz. The command above explicitly selects the 120 Hz experiment.
+- `trace.jsonl` contains sample-level events and *virtual* edge times, all with `sent: false`. `report.json` separates each plan and its blockers from the player's M8 observations. `agent_deflect_rate` stays null. A simulated release time is an ideal timer deadline or an earlier cancellation, with the processing sample recorded separately.
+- Live also writes `session.csv` and `timing.csv`. `check` reconstructs the decision trace, verifies the sample timing, counts, hashes and post-fight comparison. `replay_identical` describes reproducibility. Check `coverage` separately. A clean replay with no full attack has no evidence for a two-hit response.
+- The profile in [deflect.py](deflect.py) is an uncalibrated timing hypothesis. Override fields with an optional `--profile` JSON file (seconds, distance in game units). Keep one profile for both sampling rates. Never copy these values into a live controller as measured input latency.
+
+**Verified in the review workspace.** 134 tests passed (76 existing, 58 A2). The fixture issued two 3004 candidates and two cancellations, with zero virtual downs. All 1,200 online prefixes reproduced the same A2 events. Only synthetic sessions exercise both virtual presses here. Private development logs and a Windows run remain for [independent review](A2_HANDOFF.md).
 
 The goal (owner, 2026-12-19), on normal and hard difficulty alike: every melee hit that would touch Wolf and can be deflected with the sword gets a perfect deflect. A plain guard is a failure, even without HP lost. No holding the guard as a fallback and no mashing: one new press per hit, its release scheduled when it is pressed. The first version handles Tomoe's `3004` only, standing at close range, locked on. A2 to A8 are developed and tested on the owner's double-hard save (Kuro's Charm given back, Demon Bell rung); normal mode is re-checked with a frozen version and reported apart, and a double-hard success never stands in for it. Each session records the charm and the bell (`game_status.py`: checked; otherwise the owner's word or unknown). The design, the mechanics checked against the game files and the owner's logs, the interfaces and the verification plan are in [ARCHITECTURE.md](ARCHITECTURE.md) ("A2 完美弹开").
 
@@ -201,4 +224,4 @@ Already shown by the game files and the owner's logs: a short press keeps the wh
 
 ## Reuse
 
-The agent reads the [Tomoe definition](../../analysis/sekiro_analysis/gamelog/bosses.py), [animation decoder](../../analysis/sekiro_analysis/gamelog/fights.py) and [attack windows](../../analysis/sekiro_analysis/gamelog/tables/genichiro_attack_windows.csv). Production code has no dependency on this directory. [M8](../failure_attribution/plan_m8.md) is a downstream evaluator once available. Keep measurement fights and AI experiments in separate datasets.
+The agent reads the [Tomoe definition](../../analysis/sekiro_analysis/gamelog/bosses.py), [animation decoder](../../analysis/sekiro_analysis/gamelog/fights.py) and [attack windows](../../analysis/sekiro_analysis/gamelog/tables/genichiro_attack_windows.csv). Production code has no dependency on this directory. [M8](../failure_attribution/plan_m8.md) runs after the A2 trace closes for a post-session comparison. Keep measurement fights and AI experiments in separate datasets.
