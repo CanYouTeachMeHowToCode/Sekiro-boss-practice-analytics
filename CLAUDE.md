@@ -166,6 +166,8 @@ Released as:
 v4.0.0
 ```
 
+Tagged on `main` at d5669bd (PR #85, dev → main) and published on 2026-12-20. The test server runs 4e91f00, which differs from the tag only in documentation.
+
 ---
 
 # 3. Current Development Focus
