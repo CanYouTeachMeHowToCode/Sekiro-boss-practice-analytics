@@ -223,6 +223,9 @@ def request(s, numregs):
         return arg
     if arg in numregs:
         return "/".join(numregs[arg])
+    m = re.fullmatch(r"(\d+) \+ (r\d+)", arg)           # 5202 + r6, r6 = 0 or 1
+    if m and "+" + m.group(2) in numregs:
+        return "/".join(str(int(m.group(1)) + v) for v in sorted(numregs["+" + m.group(2)]))
     return None
 
 
@@ -234,6 +237,9 @@ def num_regs(lines):
             regs.setdefault(m.group(1), [])
             if m.group(2) not in regs[m.group(1)]:
                 regs[m.group(1)].append(m.group(2))
+        m = re.match(r"\s*(r\d+) = (\d{1,2})\s*$", line)   # a small number, added to an ID
+        if m:
+            regs.setdefault("+" + m.group(1), set()).add(int(m.group(2)))
     return regs
 
 

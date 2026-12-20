@@ -45,7 +45,8 @@ Every recording and extracted dataset records the tool versions it was made with
 | `characters/genichiro_models.json` | The six Genichiro-family model IDs: c7100 and c7110 are the combat models; c7101 and c7111 are cutscene models, c7102 a cutscene armor prop, c7103 an empty, unused shell (owner-confirmed). For each: archives, TAE entries, model summary, map placements, cutscenes and the events that play them. Summary table in `characters/README.md`. |
 | `characters/genichiro.json` | Every placed Genichiro in the game and its encounter (confirmed by the owner): map, entity, AI script, NpcParam, health bar name. |
 | `scripts/ai/` | Battle AI analysis: Lua 5.0 decompiler, requested-animation extraction, castle reachability, encounter finder, flowcharts. See its README. |
-| `scripts/engine/` | Read-only extraction from the game's DCX/BND4 archives: file list, single-file extraction, TAE animation IDs, full TAE event dump (`tae_dump.py`, needs DS Anim Studio's template). |
+| `scripts/engine/` | Read-only extraction from the game's DCX/BND4 archives: file list, single-file extraction, every file of a kind at once (`bnd_extract_all.py`), TAE animation IDs, full TAE event dump (`tae_dump.py`, needs DS Anim Studio's template). |
+| `scripts/log/` | `log_observation.py`: turns a game-state log (`research/game_state/sekiro_state.py fights`) into an observation: every animation play per phase, Wolf's HP losses against the damage windows, and the coverage table `reachability.py` reads. |
 | `scripts/overlay/` | Reads the dev-menu overlay from a recording (character ID, every "Active Anime" line, animation time), builds per-animation occurrences, and makes the review sheets used to check them by eye. Run order is in its README. |
 | `observations/<ruleset>/<boss>/<recording>/` | Verified observations from one recording, with its hash, tool versions, corrections and open questions. The recording itself stays local. |
 

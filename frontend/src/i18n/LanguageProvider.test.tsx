@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -39,7 +39,7 @@ function setBrowserLanguage(language: string) {
   vi.spyOn(window.navigator, "language", "get").mockReturnValue(language);
 }
 
-const user = (preferred_language: User["preferred_language"]): User => ({ id: "1", username: "wolf", preferred_language });
+const user = (preferred_language: User["preferred_language"]): User => ({ id: "1", username: "wolf", preferred_language, is_admin: false });
 
 describe("LanguageProvider", () => {
   beforeEach(() => {
@@ -48,6 +48,8 @@ describe("LanguageProvider", () => {
   });
 
   afterEach(() => {
+    // unmount first: a pending effect that calls a mocked API must run before the mocks are restored
+    cleanup();
     vi.restoreAllMocks();
   });
 

@@ -1,14 +1,19 @@
 from datetime import datetime
 
 from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
     String,
     Text,
     UniqueConstraint,
+    false,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -39,6 +44,11 @@ class Boss(Base):
     # Where this boss's phase and move data came from; moves share their boss's source.
     source_name: Mapped[str | None] = mapped_column(String(200))
     source_url: Mapped[str | None] = mapped_column(Text)
+    # The one character in the boss's gold crest, which marks the boss on the site instead of a picture (visual style
+    # B); None until the owner picks it.
+    crest: Mapped[str | None] = mapped_column(String(1))
+    # Where the boss is listed: its place in the seed file, written by seed sync (2026-12-07).
+    position: Mapped[int] = mapped_column(Integer, server_default="0")
 
     game: Mapped[Game] = relationship(back_populates="bosses")
     phases: Mapped[list["BossPhase"]] = relationship(
@@ -157,6 +167,272 @@ class Attempt(Base):
     failure_move: Mapped[Move | None] = relationship()
 
 
+
+RECORDING_STATUSES = ("uploaded", "checking", "rejected", "queued", "processing", "done", "failed")
+FAILURE_TYPES = ("damage", "posture_break", "death")
+
+
+class Recording(Base):
+    """A fight recording a user uploaded for the failure report (V4 Milestone 3).
+
+    The video stays on disk under RECORDINGS_DIR; only its metadata and path are stored here. The worker moves it
+    through the statuses: uploaded -> checking -> rejected (reject_code says why) or queued -> processing -> done
+    (or failed).
+    """
+
+    __tablename__ = "recordings"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN (" + ", ".join(f"'{s}'" for s in RECORDING_STATUSES) + ")", name="ck_recordings_status"
+        ),
+        CheckConstraint("progress >= 0 AND progress <= 1", name="ck_recordings_progress"),
+        CheckConstraint("status = 'rejected' OR reject_code IS NULL", name="ck_recordings_reject_code_only_if_rejected"),
+        # The list shows one user's recordings, newest first; the worker looks for work by status.
+        Index("ix_recordings_user_id_created_at", "user_id", "created_at"),
+        Index("ix_recordings_status", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    boss_id: Mapped[int] = mapped_column(ForeignKey("bosses.id", ondelete="RESTRICT"))
+    original_filename: Mapped[str] = mapped_column(String(255))
+    # relative to RECORDINGS_DIR
+    storage_path: Mapped[str] = mapped_column(Text)
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    sha256: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(20), default="uploaded", server_default="uploaded")
+    # why a recording was rejected, as a code the frontend translates (e.g. too_long, not_genichiro)
+    reject_code: Mapped[str | None] = mapped_column(String(40))
+    # processing progress, 0 to 1, and an error for the logs when processing failed
+    progress: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
+    error: Mapped[str | None] = mapped_column(Text)
+    # filled in by the worker's check
+    duration_s: Mapped[float | None] = mapped_column(Float)
+    width: Mapped[int | None] = mapped_column(Integer)
+    height: Mapped[int | None] = mapped_column(Integer)
+    fps: Mapped[float | None] = mapped_column(Float)
+    # the frozen pipeline version that produced the failures
+    pipeline_version: Mapped[str | None] = mapped_column(String(40))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    user: Mapped["User"] = relationship()
+    boss: Mapped[Boss] = relationship()
+    failures: Mapped[list["RecordingFailure"]] = relationship(
+        back_populates="recording", cascade="all, delete-orphan", order_by="RecordingFailure.time_s"
+    )
+
+
+class RecordingFailure(Base):
+    """One failure found in a recording: damage, a posture break or a death, with the move behind it.
+
+    move_id is set only when the system is sure of the move (sure); otherwise candidates holds the moves it could be,
+    best first, and the report says the move is uncertain.
+    """
+
+    __tablename__ = "recording_failures"
+    __table_args__ = (
+        CheckConstraint("type IN (" + ", ".join(f"'{t}'" for t in FAILURE_TYPES) + ")", name="ck_recording_failures_type"),
+        CheckConstraint("sure OR move_id IS NULL", name="ck_recording_failures_move_only_if_sure"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    recording_id: Mapped[int] = mapped_column(ForeignKey("recordings.id", ondelete="CASCADE"), index=True)
+    time_s: Mapped[float] = mapped_column(Float)
+    type: Mapped[str] = mapped_column(String(20))
+    phase: Mapped[int] = mapped_column(Integer)
+    sure: Mapped[bool] = mapped_column(Boolean)
+    move_id: Mapped[int | None] = mapped_column(ForeignKey("moves.id", ondelete="RESTRICT"))
+    # [{"move": slug, "score": float}, ...], best first
+    candidates: Mapped[list] = mapped_column(JSON, default=list)
+    # the events merged into this failure: [{"type": ..., "time_s": ...}, ...]
+    events: Mapped[list] = mapped_column(JSON, default=list)
+    # relative to RECORDINGS_DIR; null until the clip is cut
+    clip_path: Mapped[str | None] = mapped_column(Text)
+
+    recording: Mapped[Recording] = relationship(back_populates="failures")
+    move: Mapped[Move | None] = relationship()
+
+FIGHT_STATUSES = ("queued", "processing", "rejected", "done", "failed")
+# a recording attached to a fight for clips (owner decision, 2026-11-30): uploaded -> aligning -> attached (clips cut,
+# the video deleted) or rejected (video_reject_code: its format, or not this fight) or failed
+FIGHT_VIDEO_STATUSES = ("uploaded", "aligning", "attached", "rejected", "failed")
+
+
+class CompanionToken(Base):
+    """A connection token of the companion app (V4 M5, companion/plan.md): the user creates it on the account page,
+    pastes it into the app once, and the app sends it with every upload. It is shown only when created; only a
+    SHA-256 hash of it is stored, as for sessions. It can upload fights and list the user's own fights, nothing else,
+    and the user can revoke it at any time."""
+
+    __tablename__ = "companion_tokens"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    user: Mapped["User"] = relationship()
+
+
+class Fight(Base):
+    """One fight the companion app logged from the game's memory and uploaded (V4 M5): one attempt at castle
+    Genichiro, from his appearance until he is defeated or the player finally dies.
+
+    The log (gzip-compressed CSV of the game's numbers) stays on disk under RECORDINGS_DIR, never in the database. The
+    worker moves it through: queued -> processing -> done (or rejected: not a castle Genichiro fight; or failed).
+    """
+
+    __tablename__ = "fights"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN (" + ", ".join(f"'{s}'" for s in FIGHT_STATUSES) + ")", name="ck_fights_status"
+        ),
+        CheckConstraint("status = 'rejected' OR reject_code IS NULL", name="ck_fights_reject_code_only_if_rejected"),
+        CheckConstraint("phase_reached IS NULL OR phase_reached BETWEEN 1 AND 3", name="ck_fights_phase_reached"),
+        CheckConstraint(
+            "video_status IS NULL OR video_status IN (" + ", ".join(f"'{s}'" for s in FIGHT_VIDEO_STATUSES) + ")",
+            name="ck_fights_video_status",
+        ),
+        CheckConstraint("video_status = 'rejected' OR video_reject_code IS NULL",
+                        name="ck_fights_video_reject_code_only_if_rejected"),
+        # the app retries an upload that did not get through: the same fight is stored once
+        UniqueConstraint("user_id", "client_fight_id", name="uq_fights_user_id_client_fight_id"),
+        Index("ix_fights_user_id_created_at", "user_id", "created_at"),
+        Index("ix_fights_status", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    boss_id: Mapped[int] = mapped_column(ForeignKey("bosses.id", ondelete="RESTRICT"))
+    # the connection that uploaded it; kept when the token is revoked or deleted
+    token_id: Mapped[int | None] = mapped_column(ForeignKey("companion_tokens.id", ondelete="SET NULL"))
+    # the app's own id for the fight, so a retried upload is recognised
+    client_fight_id: Mapped[str] = mapped_column(String(64))
+    app_version: Mapped[str] = mapped_column(String(20))
+    # the SHA-256 of the player's sekiro.exe and the version it is (only 1.06 is supported)
+    game_sha256: Mapped[str] = mapped_column(String(64))
+    game_version: Mapped[str] = mapped_column(String(20))
+    # when the fight started, by the player's clock, as the app reports it
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # relative to RECORDINGS_DIR
+    storage_path: Mapped[str] = mapped_column(Text)
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    sha256: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(20), default="queued", server_default="queued")
+    reject_code: Mapped[str | None] = mapped_column(String(40))
+    error: Mapped[str | None] = mapped_column(Text)
+    # filled in by the analysis
+    duration_s: Mapped[float | None] = mapped_column(Float)
+    won: Mapped[bool | None] = mapped_column(Boolean)
+    phase_reached: Mapped[int | None] = mapped_column(Integer)
+    # the boss was already there when the log began, so the start of the fight is missing
+    from_log_start: Mapped[bool | None] = mapped_column(Boolean)
+    # plays stopped before their first damage window (not counted as occurrences), lightning reversals that cost HP
+    # (not failures), and chain-check mismatches (a sign something was misread)
+    cut_plays: Mapped[int | None] = mapped_column(Integer)
+    reversals: Mapped[int | None] = mapped_column(Integer)
+    chain_mismatches: Mapped[int | None] = mapped_column(Integer)
+    analysis_version: Mapped[str | None] = mapped_column(String(40))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # the recording the player attached for clips: kept only until its clips are cut (video_path, relative to
+    # RECORDINGS_DIR); video time = fight time + video_offset_s, found by lining up video_matched of Wolf's HP drops
+    video_status: Mapped[str | None] = mapped_column(String(20))
+    video_reject_code: Mapped[str | None] = mapped_column(String(40))
+    video_path: Mapped[str | None] = mapped_column(Text)
+    video_offset_s: Mapped[float | None] = mapped_column(Float)
+    video_matched: Mapped[int | None] = mapped_column(Integer)
+    video_error: Mapped[str | None] = mapped_column(Text)
+
+    user: Mapped["User"] = relationship()
+    boss: Mapped[Boss] = relationship()
+    failures: Mapped[list["FightFailure"]] = relationship(
+        back_populates="fight", cascade="all, delete-orphan", order_by="FightFailure.time_s"
+    )
+    occurrences: Mapped[list["FightOccurrence"]] = relationship(
+        back_populates="fight", cascade="all, delete-orphan", order_by="FightOccurrence.start_s"
+    )
+
+
+class FightOccurrence(Base):
+    """One time the boss's move came during a fight (it reached its damage window), read from the game's memory.
+
+    move_id is set when the move is certain; when the AI chain leaves two moves possible, candidates holds both slugs.
+    """
+
+    __tablename__ = "fight_occurrences"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    fight_id: Mapped[int] = mapped_column(ForeignKey("fights.id", ondelete="CASCADE"), index=True)
+    start_s: Mapped[float] = mapped_column(Float)
+    end_s: Mapped[float] = mapped_column(Float)
+    first_damage_s: Mapped[float] = mapped_column(Float)
+    phase: Mapped[int] = mapped_column(Integer)
+    move_id: Mapped[int | None] = mapped_column(ForeignKey("moves.id", ondelete="RESTRICT"))
+    # [slug, ...] when the move is not certain; empty otherwise
+    candidates: Mapped[list] = mapped_column(JSON, default=list)
+    # the boss's animation IDs in it
+    animations: Mapped[list] = mapped_column(JSON, default=list)
+    # one of the fight's failures fell inside it with the same move
+    hit: Mapped[bool] = mapped_column(Boolean)
+
+    fight: Mapped[Fight] = relationship(back_populates="occurrences")
+    move: Mapped[Move | None] = relationship()
+
+
+class FightFailure(Base):
+    """One failure in a fight: damage, a posture break or a death, with the move behind it (as RecordingFailure, but
+    from the game's memory and without a clip)."""
+
+    __tablename__ = "fight_failures"
+    __table_args__ = (
+        CheckConstraint("type IN (" + ", ".join(f"'{t}'" for t in FAILURE_TYPES) + ")", name="ck_fight_failures_type"),
+        CheckConstraint("sure OR move_id IS NULL", name="ck_fight_failures_move_only_if_sure"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    fight_id: Mapped[int] = mapped_column(ForeignKey("fights.id", ondelete="CASCADE"), index=True)
+    time_s: Mapped[float] = mapped_column(Float)
+    type: Mapped[str] = mapped_column(String(20))
+    phase: Mapped[int] = mapped_column(Integer)
+    sure: Mapped[bool] = mapped_column(Boolean)
+    move_id: Mapped[int | None] = mapped_column(ForeignKey("moves.id", ondelete="RESTRICT"))
+    # [{"move": slug, "score": float}, ...]
+    candidates: Mapped[list] = mapped_column(JSON, default=list)
+    # the events merged into this failure: [{"type": ..., "time_s": ...}, ...]
+    events: Mapped[list] = mapped_column(JSON, default=list)
+    # the clip cut from the attached recording (relative to RECORDINGS_DIR) and where it starts, in fight time
+    clip_path: Mapped[str | None] = mapped_column(Text)
+    clip_start_s: Mapped[float | None] = mapped_column(Float)
+
+    fight: Mapped[Fight] = relationship(back_populates="failures")
+    move: Mapped[Move | None] = relationship()
+
+
+class CompanionLog(Base):
+    """The companion app's own log, sent by the user from the app for the private test's administrator (app 0.2.1;
+    owner, 2026-12-01). The app leaves out the connection token, the shared password and the login cookie, and masks
+    the Windows user name. The gzip file stays on disk under RECORDINGS_DIR, like the fight logs, and goes with them
+    when the private test ends; only the admin view reads it."""
+
+    __tablename__ = "companion_logs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_id: Mapped[int | None] = mapped_column(ForeignKey("companion_tokens.id", ondelete="SET NULL"))
+    app_version: Mapped[str] = mapped_column(String(20))
+    # the text's size once decompressed
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    # relative to RECORDINGS_DIR
+    storage_path: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    user: Mapped["User"] = relationship()
+
+
 class User(Base):
     __tablename__ = "users"
     __table_args__ = (
@@ -172,6 +448,10 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     # Interface language chosen in the app; null until the user picks one.
     preferred_language: Mapped[str | None] = mapped_column(String(5))
+    # An admin may open every user's recordings and reports, read-only (owner decision, 2026-11-18; an exception to
+    # per-user isolation, CLAUDE.md 7.3). Set only from the server's command line (scripts/set_admin.py), never
+    # through the API.
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     sessions: Mapped[list["UserSession"]] = relationship(back_populates="user", cascade="all, delete-orphan")

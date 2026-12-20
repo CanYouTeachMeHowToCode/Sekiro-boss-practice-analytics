@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SekiroCompanion.Core/SekiroCompanion.Core.csproj" />
+    <Project Path="src/SekiroCompanion/SekiroCompanion.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SekiroCompanion.Tests/SekiroCompanion.Tests.csproj" />
+  </Folder>
+</Solution>

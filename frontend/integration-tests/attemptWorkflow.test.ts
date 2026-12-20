@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { spawn, spawnSync } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 
 // These tests boot the real FastAPI backend as a subprocess and drive it
@@ -24,6 +26,8 @@ const API_BASE_URL = `http://127.0.0.1:${PORT}/api`;
 const DATABASE_NAME = "sekiro_integration_test";
 
 let backendProcess: ChildProcess;
+// uploaded videos go to a temporary folder, not into the repository
+let recordingsDir: string;
 
 // Node's fetch has no cookie jar. Browsers keep the session cookie automatically;
 // this keeps it for the real api/ layer the same way.
@@ -95,7 +99,8 @@ async function waitForHealth(timeoutMs: number): Promise<void> {
 }
 
 beforeAll(async () => {
-  const env = { ...process.env, DATABASE_URL: integrationDatabaseUrl() };
+  recordingsDir = mkdtempSync(join(tmpdir(), "sekiro-recordings-"));
+  const env = { ...process.env, DATABASE_URL: integrationDatabaseUrl(), RECORDINGS_DIR: recordingsDir };
 
   const reset = spawnSync(resolvePython(), ["-m", "scripts.reset_test_database"], {
     cwd: BACKEND_DIR,
@@ -127,6 +132,7 @@ beforeAll(async () => {
 
 afterAll(() => {
   backendProcess?.kill();
+  if (recordingsDir) rmSync(recordingsDir, { recursive: true, force: true });
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -140,6 +146,7 @@ describe("frontend calling the real backend", () => {
     expect(bosses.map((b) => b.id).sort()).toEqual([
       "corrupted-monk",
       "genichiro-ashina",
+      "genichiro-way-of-tomoe",
       "great-shinobi-owl",
       "guardian-ape",
       "isshin-sword-saint",
@@ -226,7 +233,7 @@ describe("frontend calling the real backend", () => {
 
     const analytics = await getSekiroAnalytics();
 
-    expect(analytics.total_bosses).toBe(8);
+    expect(analytics.total_bosses).toBe(9);
     expect(analytics.bosses_attempted).toBe(1);
     expect(analytics.total_attempts).toBe(2);
     expect(analytics.most_practiced_bosses).toEqual(["genichiro-ashina"]);
@@ -321,5 +328,235 @@ describe("frontend calling the real backend", () => {
     expect(floatingPassage?.name_zh).toBe("绝技·飞渡浮舟");
     expect(floatingPassage?.description).toBeTruthy();
     expect(floatingPassage?.description_zh).toBeTruthy();
+  });
+  it("uploads a recording, reads it back, keeps it from another user and deletes it", async () => {
+    const { register } = await import("../src/api/auth");
+    const { deleteRecording, getRecordingReport, listRecordings, uploadUrl } = await import("../src/api/recordings");
+    type Recording = Awaited<ReturnType<typeof listRecordings>>[number];
+
+    // The browser uploads with XMLHttpRequest to report progress, which Node does not have: the same request by fetch.
+    const res = await fetch(uploadUrl("castle fight.mp4"), {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: new Uint8Array(4096),
+    });
+    expect(res.status).toBe(201);
+    const created = (await res.json()) as Recording;
+    // no worker runs here, so the recording stays uploaded: not yet checked, size unknown
+    expect(created).toMatchObject({
+      boss_id: "genichiro-ashina",
+      filename: "castle fight.mp4",
+      status: "uploaded",
+      reject_code: null,
+      size_bytes: 4096,
+      duration_s: null,
+      width: null,
+      height: null,
+      low_resolution: false,
+    });
+
+    expect((await listRecordings()).map((r) => r.id)).toEqual([created.id]);
+    expect(await getRecordingReport(created.id)).toEqual({ recording: created, failures: [], by_move: [], uncertain: 0 });
+
+    const firstUserCookies = new Map(cookieJar);
+    cookieJar.clear();
+    try {
+      await register({ username: "integration_kuro", password: "kusabimaru" });
+      expect(await listRecordings()).toEqual([]);
+      await expect(getRecordingReport(created.id)).rejects.toMatchObject({ status: 404 });
+      await expect(deleteRecording(created.id)).rejects.toMatchObject({ status: 404 });
+    } finally {
+      cookieJar.clear();
+      for (const [name, value] of firstUserCookies) cookieJar.set(name, value);
+    }
+
+    await deleteRecording(created.id);
+    expect(await listRecordings()).toEqual([]);
+    await expect(getRecordingReport(created.id)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("shows every user's recordings to an admin, read-only, and to nobody else", async () => {
+    const { getCurrentUser, register } = await import("../src/api/auth");
+    const { getAdminRecordingReport, listAdminRecordings } = await import("../src/api/admin");
+    const { deleteRecording, getRecordingReport, uploadUrl } = await import("../src/api/recordings");
+
+    const res = await fetch(uploadUrl("tester fight.mp4"), {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: new Uint8Array(2048),
+    });
+    expect(res.status).toBe(201);
+    const { id } = (await res.json()) as { id: string };
+    const ownReport = await getRecordingReport(id);
+
+    // not an admin: the admin paths answer like paths that do not exist
+    expect((await getCurrentUser())?.is_admin).toBe(false);
+    await expect(listAdminRecordings()).rejects.toMatchObject({ status: 404, message: "Not Found" });
+    await expect(getAdminRecordingReport(id)).rejects.toMatchObject({ status: 404 });
+
+    const firstUserCookies = new Map(cookieJar);
+    cookieJar.clear();
+    try {
+      await register({ username: "integration_admin", password: "kusabimaru" });
+      // admin is set only on the server, from the command line
+      const setAdmin = spawnSync(resolvePython(), ["-m", "scripts.set_admin", "integration_admin"], {
+        cwd: BACKEND_DIR,
+        env: { ...process.env, DATABASE_URL: integrationDatabaseUrl() },
+        encoding: "utf-8",
+      });
+      expect(setAdmin.status, setAdmin.stderr).toBe(0);
+      expect((await getCurrentUser())?.is_admin).toBe(true);
+
+      const rows = await listAdminRecordings();
+      expect(rows.find((r) => r.id === id)).toMatchObject({ owner: "integration_wolf", filename: "tester fight.mp4" });
+      expect(await getAdminRecordingReport(id)).toEqual({ ...ownReport, owner: "integration_wolf" });
+      // the owners' own API stays per user, admin or not
+      await expect(getRecordingReport(id)).rejects.toMatchObject({ status: 404 });
+      await expect(deleteRecording(id)).rejects.toMatchObject({ status: 404 });
+    } finally {
+      cookieJar.clear();
+      for (const [name, value] of firstUserCookies) cookieJar.set(name, value);
+    }
+
+    await deleteRecording(id);
+  });
+
+  it("connects the companion app, takes a fight from it by token, and shows the analysed report", async () => {
+    const { register } = await import("../src/api/auth");
+    const { createCompanionToken, deleteFight, getFightReport, getFightSummary, listCompanionTokens, listFights,
+            revokeCompanionToken } =
+      await import("../src/api/companion");
+
+    const created = await createCompanionToken();
+    expect(created.token).toMatch(/^sbpa_/);
+    expect((await listCompanionTokens()).map((tok) => tok.id)).toContain(created.id);
+
+    // the app: only the token, the log of a fight as its body (the owner's 57 s phase-3 test log)
+    const log = readFileSync(join(BACKEND_DIR, "tests", "data", "companion_phase3_lightning.csv.gz"));
+    const params = new URLSearchParams({
+      client_fight_id: "integration-fight-0001",
+      app_version: "0.1.0",
+      game_sha256: "637aca527538c0ec6e1f136c8ed66046e95dfbdbb1f51926e134d9916398b856",
+      started_at: "2026-11-30T02:31:13Z",
+    });
+    const upload = (token: string) =>
+      fetch(`${API_BASE_URL}/companion/fights?${params}`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/gzip" },
+        body: log,
+      });
+    const res = await upload(created.token);
+    expect(res.status).toBe(201);
+    const uploaded = (await res.json()) as { id: string; status: string; report_path: string };
+    expect(uploaded).toMatchObject({ status: "queued", report_path: `/fights/${uploaded.id}` });
+
+    // the app's own log, sent for the administrator with the same token (app 0.2.1)
+    const sentLog = await fetch(`${API_BASE_URL}/companion/logs?app_version=0.2.1`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${created.token}`, "Content-Type": "application/gzip" },
+      body: gzipSync(Buffer.from("integration: app 0.2.1 started\n")),
+    });
+    expect(sentLog.status).toBe(201);
+    const sentLogId = ((await sentLog.json()) as { id: string }).id;
+
+    // one step of the worker: the fight log goes first, analysed with sekiro_analysis.gamelog
+    const worker = spawnSync(
+      resolvePython(),
+      [
+        "-c",
+        "from app.db.session import get_sessionmaker\n" +
+          "from app.worker import jobs\n" +
+          "from app.worker.analyzer import load_log_analyzer\n" +
+          "with get_sessionmaker()() as s:\n" +
+          "    print(jobs.process_next_fight(s, load_log_analyzer()).status)\n",
+      ],
+      {
+        cwd: BACKEND_DIR,
+        env: { ...process.env, DATABASE_URL: integrationDatabaseUrl(), RECORDINGS_DIR: recordingsDir,
+               PYTHONPATH: join(REPO_DIR, "analysis") },
+        encoding: "utf-8",
+      }
+    );
+    expect(worker.stderr).not.toMatch(/Traceback/);
+    expect(worker.stdout.trim()).toBe("done");
+
+    const fights = await listFights();
+    expect(fights.map((f) => f.id)).toContain(uploaded.id);
+    const report = await getFightReport(uploaded.id);
+    expect(report.fight).toMatchObject({ status: "done", won: false, phase_reached: 3, from_log_start: true,
+                                         app_version: "0.1.0", game_version: "1.06", analysis_version: "log-v2" });
+    expect(report.failures.map((f) => [f.type, f.move_id, f.sure])).toEqual([
+      ["damage", "lightning-of-tomoe-smash", true],
+      ["death", "slash-combo", true],
+    ]);
+    expect(report.occurrences).toHaveLength(13);
+    expect(report.by_move.find((m) => m.move_id === "lightning-of-tomoe-smash")).toMatchObject({ hit: 1, damage: 1 });
+    // the summary of all fights counts this one fight as its report does
+    const [summary] = await getFightSummary();
+    expect(summary).toMatchObject({ boss_id: "genichiro-ashina", fights: 1, won: 0,
+                                    uncertain_occurrences: report.uncertain_occurrences });
+    expect(summary.by_move).toEqual(report.by_move);
+
+    const firstUserCookies = new Map(cookieJar);
+    cookieJar.clear();
+    try {
+      await register({ username: "integration_genichiro", password: "kusabimaru" });
+      expect(await listFights()).toEqual([]);
+      expect(await getFightSummary()).toEqual([]);
+      await expect(getFightReport(uploaded.id)).rejects.toMatchObject({ status: 404 });
+    } finally {
+      cookieJar.clear();
+      for (const [name, value] of firstUserCookies) cookieJar.set(name, value);
+    }
+
+    // the recording of the fight, for clips: taken and waiting to be matched (no worker runs here)
+    const attached = await fetch(`${API_BASE_URL}/fights/${uploaded.id}/recording?filename=attempt.mp4`, {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: new Uint8Array(4096),
+    });
+    expect(attached.status).toBe(202);
+    expect((await getFightReport(uploaded.id)).fight).toMatchObject({ video_status: "uploaded", video_reject_code: null });
+    expect((await getFightReport(uploaded.id)).failures.every((f) => !f.has_clip && f.clip_start_s === null)).toBe(true);
+
+    // the admin view (made admin in the case above) shows it read-only, with its owner and the analysis's checks
+    const ownReportNow = await getFightReport(uploaded.id);
+    const ownSummaryNow = await getFightSummary();
+    const getFightReportAsOwner = async () => ownReportNow;
+    const { login } = await import("../src/api/auth");
+    const { companionLogUrl, getAdminFightReport, getAdminUserSummary, listAdminFights, listAdminUsers, listCompanionLogs } =
+      await import("../src/api/admin");
+    cookieJar.clear();
+    try {
+      await login({ username: "integration_admin", password: "kusabimaru" });
+      expect((await listAdminFights()).find((f) => f.id === uploaded.id)).toMatchObject({
+        owner: "integration_wolf", status: "done", chain_mismatches: 0, error: null,
+      });
+      expect(await getAdminFightReport(uploaded.id)).toEqual({
+        ...(await getFightReportAsOwner()), owner: "integration_wolf", error: null, cut_plays: 4, reversals: 3,
+        chain_mismatches: 0, video_offset_s: null, video_matched: null, video_error: null,
+      });
+      // one user's summary for the admin: their fights exactly as they see them
+      const wolf = (await listAdminUsers()).find((u) => u.username === "integration_wolf")!;
+      expect(wolf.fights).toBe(1);
+      const userSummary = await getAdminUserSummary(wolf.id);
+      expect(userSummary.username).toBe("integration_wolf");
+      expect(userSummary.fights).toEqual(ownSummaryNow);
+      expect((await listCompanionLogs()).find((l) => l.id === sentLogId)).toMatchObject({
+        owner: "integration_wolf", app_version: "0.2.1",
+      });
+      const logText = await fetch(companionLogUrl(sentLogId), {
+        headers: { Cookie: [...cookieJar].map(([name, value]) => `${name}=${value}`).join("; ") },
+      });
+      expect(await logText.text()).toBe("integration: app 0.2.1 started\n");
+    } finally {
+      cookieJar.clear();
+      for (const [name, value] of firstUserCookies) cookieJar.set(name, value);
+    }
+
+    await revokeCompanionToken(created.id);
+    expect((await upload(created.token)).status).toBe(401);
+    await deleteFight(uploaded.id);
+    expect((await listFights()).map((f) => f.id)).not.toContain(uploaded.id);
   });
 });

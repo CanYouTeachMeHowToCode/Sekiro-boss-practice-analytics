@@ -1,0 +1,602 @@
+"""The companion app's connection tokens, fight uploads and reports (V4 M5, companion/plan.md step 4).
+
+A token is shown once and stored only as a hash; it can upload fights and list its user's fights, nothing else; a
+revoked token stops at once. Fights, like recordings, are only ever seen or changed by their owner. The worker
+analyses a log with the real analysis (sekiro_analysis.gamelog), on a 57 s phase-3 stretch the owner recorded.
+"""
+import gzip
+import io
+import zlib
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+
+from app.db import models as db
+from app.main import app
+from app.services import companion_service
+from app.worker import jobs
+from app.worker.analyzer import GameLogAnalyzer
+
+LOG = Path(__file__).parent / "data" / "companion_phase3_lightning.csv.gz"
+GAME = "637ACA527538C0EC6E1F136C8ED66046E95DFBDBB1F51926E134D9916398B856"
+PARAMS = {"client_fight_id": "fight-0001", "app_version": "0.1.0", "game_sha256": GAME,
+          "started_at": "2026-11-30T02:31:13Z"}
+
+
+@pytest.fixture(autouse=True)
+def recordings_dir(tmp_path, monkeypatch):
+    monkeypatch.setenv("RECORDINGS_DIR", str(tmp_path))
+    return tmp_path
+
+
+@pytest.fixture()
+def other_client(anon_client):
+    other = TestClient(app)
+    resp = other.post("/api/auth/register", json={"username": "other", "password": "correct-horse"})
+    assert resp.status_code == 201, resp.text
+    return other
+
+
+def new_token(client) -> str:
+    resp = client.post("/api/companion/tokens")
+    assert resp.status_code == 201, resp.text
+    return resp.json()["token"]
+
+
+def app_client(token: str | None) -> TestClient:
+    """The app: no session cookie, only the token."""
+    c = TestClient(app)
+    if token:
+        c.headers["Authorization"] = f"Bearer {token}"
+    return c
+
+
+def upload(c, body=None, **params):
+    return c.post("/api/companion/fights", params={**PARAMS, **params},
+                  content=LOG.read_bytes() if body is None else body)
+
+
+def gz(text: str) -> bytes:
+    return gzip.compress(text.encode("utf-8"))
+
+
+# --- version --------------------------------------------------------------------------------------------------------
+
+def test_the_version_needs_no_login(anon_client, monkeypatch):
+    monkeypatch.setenv("COMPANION_DOWNLOAD_URL", "https://example.invalid/app.zip")
+    resp = anon_client.get("/api/companion/version")
+    assert resp.status_code == 200
+    assert resp.json() == {"min_version": "0.1.0", "download_url": "https://example.invalid/app.zip"}
+
+
+# --- tokens ---------------------------------------------------------------------------------------------------------
+
+def test_a_token_is_shown_once_and_stored_as_a_hash(client, seeded_session):
+    resp = client.post("/api/companion/tokens")
+    assert resp.status_code == 201
+    token = resp.json()["token"]
+    assert token.startswith("sbpa_") and len(token) > 40
+    listed = client.get("/api/companion/tokens").json()
+    assert len(listed) == 1 and "token" not in listed[0] and listed[0]["revoked"] is False
+    row = seeded_session.scalar(select(db.CompanionToken))
+    assert row.token_hash == companion_service.hash_token(token) and token not in row.token_hash
+
+
+def test_tokens_need_login(anon_client):
+    assert anon_client.post("/api/companion/tokens").status_code == 401
+    assert anon_client.get("/api/companion/tokens").status_code == 401
+
+
+def test_a_revoked_token_stops_at_once(client):
+    token = new_token(client)
+    app_ = app_client(token)
+    assert app_.get("/api/companion/fights").status_code == 200
+    token_id = client.get("/api/companion/tokens").json()[0]["id"]
+    assert client.delete(f"/api/companion/tokens/{token_id}").status_code == 204
+    assert app_.get("/api/companion/fights").status_code == 401
+    assert upload(app_).status_code == 401
+    assert client.get("/api/companion/tokens").json()[0]["revoked"] is True
+
+
+def test_another_users_token_cannot_be_revoked(client, other_client):
+    new_token(client)
+    token_id = client.get("/api/companion/tokens").json()[0]["id"]
+    assert other_client.delete(f"/api/companion/tokens/{token_id}").status_code == 404
+    assert client.get("/api/companion/tokens").json()[0]["revoked"] is False
+
+
+def test_the_token_is_accepted_only_on_the_apps_endpoints(client):
+    token = new_token(client)
+    app_ = app_client(token)
+    assert app_.get("/api/fights").status_code == 401            # the site's list takes the session, not the token
+    assert app_.get("/api/recordings").status_code == 401
+    assert app_.post("/api/companion/tokens").status_code == 401
+
+
+def test_the_apps_endpoints_do_not_take_the_session(client):
+    assert client.get("/api/companion/fights").status_code == 401
+    assert upload(client).status_code == 401
+
+
+@pytest.mark.parametrize("header", ["", "Bearer", "Bearer nope", "Basic sbpa_x", "Bearer sbpa_unknown"])
+def test_a_bad_authorization_is_refused(anon_client, header):
+    c = TestClient(app)
+    if header:
+        c.headers["Authorization"] = header
+    assert c.get("/api/companion/fights").status_code == 401
+
+
+# --- upload ---------------------------------------------------------------------------------------------------------
+
+def test_an_upload_is_queued_for_its_user(client, seeded_session, recordings_dir):
+    resp = upload(app_client(new_token(client)))
+    assert resp.status_code == 201, resp.text
+    body = resp.json()
+    assert body["status"] == "queued" and body["report_path"] == f"/fights/{body['id']}"
+    row = seeded_session.get(db.Fight, int(body["id"]))
+    assert row.user.username == "tester" and row.boss.slug == "genichiro-ashina"
+    assert row.game_version == "1.06" and row.game_sha256 == GAME.lower() and row.app_version == "0.1.0"
+    assert (recordings_dir / row.storage_path).read_bytes() == LOG.read_bytes()
+    assert row.size_bytes == LOG.stat().st_size and row.started_at is not None
+    assert not list(recordings_dir.rglob("*.part"))
+    listed = client.get("/api/fights").json()
+    assert [f["id"] for f in listed] == [body["id"]] and listed[0]["status"] == "queued"
+
+
+def test_a_retried_upload_is_stored_once(client, seeded_session, recordings_dir):
+    app_ = app_client(new_token(client))
+    first = upload(app_).json()
+    again = upload(app_)
+    assert again.status_code == 201 and again.json()["id"] == first["id"]
+    assert seeded_session.scalar(select(func.count()).select_from(db.Fight)) == 1
+    assert len(list((recordings_dir / "fights").rglob("*.gz"))) == 1
+
+
+@pytest.mark.parametrize("params,code", [
+    ({"game_sha256": "0" * 64}, "unsupported_game"),
+    ({"boss": "guardian-ape"}, "unsupported_boss"),  # a boss of the site the log analysis does not know yet
+    ({"app_version": "0.0.9"}, "app_too_old"),
+    ({"app_version": "latest"}, "bad_request"),
+    ({"client_fight_id": "x"}, "bad_request"),
+    ({"client_fight_id": "../../etc/passwd"}, "bad_request"),
+])
+def test_an_unsupported_request_is_refused(client, params, code, recordings_dir):
+    resp = upload(app_client(new_token(client)), **params)
+    assert resp.status_code == 400 and resp.json()["detail"]["code"] == code
+    assert not list(recordings_dir.rglob("*.gz*"))
+
+
+def header_line() -> str:
+    return ",".join(companion_service.LOG_COLUMNS) + "\r\n"
+
+
+@pytest.mark.parametrize("body", [
+    b"",
+    b"not gzip at all",
+    gzip.compress(b"t_perf,who\r\n1,wolf\r\n"),                      # other columns
+    gzip.compress(header_line().encode())[:-8],                       # cut off
+    gzip.compress(header_line().encode()) + gzip.compress(b"x" * 100),  # data after the end
+])
+def test_a_file_that_is_not_a_log_is_refused(client, body, recordings_dir):
+    resp = upload(app_client(new_token(client)), body=body)
+    assert resp.status_code == 400 and resp.json()["detail"]["code"] == "not_a_log"
+    assert not list(recordings_dir.rglob("*.gz*"))
+
+
+def test_an_upload_over_the_limit_is_refused(client, monkeypatch, recordings_dir):
+    monkeypatch.setattr(companion_service, "MAX_LOG_BYTES", 1000)
+    resp = upload(app_client(new_token(client)))
+    assert resp.status_code == 413 and resp.json()["detail"]["code"] == "too_large"
+    assert not list(recordings_dir.rglob("*.gz*"))
+
+
+def test_a_log_that_inflates_too_much_is_refused(client, monkeypatch):
+    # a small file that decompresses to far more than the limit: checked in pieces, never held in memory
+    monkeypatch.setattr(companion_service, "MAX_LOG_TEXT_BYTES", 10_000)
+    bomb = gzip.compress((header_line() + "0" * 1_000_000).encode())
+    resp = upload(app_client(new_token(client)), body=bomb)
+    assert resp.status_code == 413 and resp.json()["detail"]["code"] == "too_large"
+
+
+def test_the_check_reads_a_large_log_in_pieces(tmp_path):
+    path = tmp_path / "big.csv.gz"
+    text = header_line() + ("1,2,wolf,0x1,,,,,1120,1120,0,420,0,0,0," + "ff" * 0x120 + "\r\n") * 20000
+    co = zlib.compressobj(9, zlib.DEFLATED, 16 + zlib.MAX_WBITS)
+    path.write_bytes(co.compress(text.encode()) + co.flush())
+    companion_service.check_log(path)            # no exception
+
+
+# --- isolation ------------------------------------------------------------------------------------------------------
+
+def test_a_fight_is_seen_only_by_its_owner(client, other_client):
+    fight_id = upload(app_client(new_token(client))).json()["id"]
+    assert other_client.get("/api/fights").json() == []
+    assert other_client.get(f"/api/fights/{fight_id}").status_code == 404
+    assert other_client.delete(f"/api/fights/{fight_id}").status_code == 404
+    assert app_client(new_token(other_client)).get("/api/companion/fights").json() == []
+    assert client.get(f"/api/fights/{fight_id}").status_code == 200
+
+
+def test_each_token_uploads_for_its_own_user(client, other_client, seeded_session):
+    upload(app_client(new_token(other_client)), client_fight_id="fight-other-01")
+    owners = [f.user.username for f in seeded_session.scalars(select(db.Fight))]
+    assert owners == ["other"]
+    assert client.get("/api/fights").json() == []
+
+
+def test_deleting_a_fight_removes_its_log(client, seeded_session, recordings_dir):
+    fight_id = upload(app_client(new_token(client))).json()["id"]
+    path = recordings_dir / seeded_session.get(db.Fight, int(fight_id)).storage_path
+    assert client.delete(f"/api/fights/{fight_id}").status_code == 204
+    assert not path.exists() and client.get(f"/api/fights/{fight_id}").status_code == 404
+
+
+# --- the worker -----------------------------------------------------------------------------------------------------
+
+def test_the_worker_analyses_a_log(client, seeded_session):
+    fight_id = upload(app_client(new_token(client))).json()["id"]
+    row = jobs.process_next_fight(seeded_session, GameLogAnalyzer())
+    assert row is not None and row.status == "done", row.error
+    assert row.analysis_version == "log-v2" and row.phase_reached == 3 and row.won is False
+    assert row.from_log_start is True and row.reversals == 3 and row.chain_mismatches == 0 and row.cut_plays == 4
+
+    report = client.get(f"/api/fights/{fight_id}").json()
+    assert report["fight"]["status"] == "done" and report["fight"]["duration_s"] == pytest.approx(56.98, abs=0.01)
+    assert [(f["time_s"], f["type"], f["move_id"], f["sure"]) for f in report["failures"]] == [
+        (22.22, "damage", "lightning-of-tomoe-smash", True),
+        (34.63, "death", "slash-combo", True),
+    ]
+    assert report["failures"][0]["events"] == [{"type": "damage", "time_s": 22.217}, {"type": "damage", "time_s": 22.384}]
+    assert len(report["occurrences"]) == 13 and sum(o["hit"] for o in report["occurrences"]) == 2
+    assert report["uncertain_failures"] == 0
+    by_move = {m["move_id"]: m for m in report["by_move"]}
+    assert by_move["lightning-of-tomoe-smash"]["hit"] == 1 and by_move["lightning-of-tomoe-smash"]["damage"] == 1
+    assert by_move["slash-combo"]["death"] == 1
+    assert sum(m["came"] for m in report["by_move"]) + report["uncertain_occurrences"] == 13
+    assert app_client(new_token(client)).get("/api/companion/fights").json()[0]["status"] == "done"
+
+
+OWL_LOG = Path(__file__).parent / "data" / "owl_father_phase_change.csv.gz"
+
+
+def test_the_worker_analyses_an_owl_log_with_his_moves(client, seeded_session):
+    fight_id = upload(app_client(new_token(client)), body=OWL_LOG.read_bytes(), boss="owl-father",
+                      app_version="0.3.0").json()["id"]
+    row = jobs.process_next_fight(seeded_session, GameLogAnalyzer())
+    assert row is not None and row.status == "done", row.error
+    assert row.boss.slug == "owl-father" and row.phase_reached == 2 and row.won is False and row.chain_mismatches == 0
+
+    report = client.get(f"/api/fights/{fight_id}").json()
+    assert report["fight"]["boss_id"] == "owl-father"
+    assert [(f["type"], f["move_id"], f["sure"]) for f in report["failures"]] == [
+        ("death", "mikiri-counter", True),
+        ("damage", "slash-combo", True),
+        ("posture_break", "backflip-shuriken", True),
+    ]
+    assert "fire-owl" in {o["move_id"] for o in report["occurrences"]}          # the bird's moves count too
+    (summary,) = client.get("/api/fights/summary").json()
+    assert summary["boss_id"] == "owl-father" and summary["fights"] == 1
+
+
+ISSHIN_LOG = Path(__file__).parent / "data" / "isshin_phases_lightning.csv.gz"
+TOMOE_LOG = Path(__file__).parent / "data" / "tomoe_mortal_blade.csv.gz"
+
+
+def test_the_worker_analyses_isshin_and_tomoe_logs_with_their_own_moves(client, seeded_session):
+    """Both joined the site once they passed their measurement (plan_sword_saint_isshin.md step 7, owner 2026-12-09)."""
+    c = app_client(new_token(client))
+    isshin_id = upload(c, body=ISSHIN_LOG.read_bytes(), boss="isshin-sword-saint", app_version="0.4.0",
+                       client_fight_id="fight-isshin").json()["id"]
+    tomoe_id = upload(c, body=TOMOE_LOG.read_bytes(), boss="genichiro-way-of-tomoe", app_version="0.4.0",
+                      client_fight_id="fight-tomoe").json()["id"]
+    for _ in range(2):
+        row = jobs.process_next_fight(seeded_session, GameLogAnalyzer())
+        assert row is not None and row.status == "done", row.error
+
+    isshin = client.get(f"/api/fights/{isshin_id}").json()
+    assert isshin["fight"]["boss_id"] == "isshin-sword-saint"
+    assert (isshin["fight"]["phase_reached"], isshin["fight"]["won"]) == (3, False)
+    assert [f["move_id"] for f in isshin["failures"]][:2] == ["counter-slash-sword-spear", "counter-slash-sword-spear"]
+    tomoe = client.get(f"/api/fights/{tomoe_id}").json()
+    assert tomoe["fight"]["boss_id"] == "genichiro-way-of-tomoe"
+    assert [(f["type"], f["move_id"]) for f in tomoe["failures"]] == [("damage", "mortal-blade")]
+    assert {s["boss_id"] for s in client.get("/api/fights/summary").json()} == {"isshin-sword-saint",
+                                                                                 "genichiro-way-of-tomoe"}
+
+def test_a_log_without_castle_genichiro_is_rejected(client, seeded_session):
+    text = gzip.decompress(LOG.read_bytes()).decode("utf-8")
+    lines = text.splitlines(keepends=True)
+    wolf_only = lines[0] + "".join(line for line in lines[1:] if ",wolf," in line)
+    upload(app_client(new_token(client)), body=gz(wolf_only))
+    row = jobs.process_next_fight(seeded_session, GameLogAnalyzer())
+    assert row.status == "rejected" and row.reject_code == "not_genichiro"
+    assert row.failures == [] and row.occurrences == []
+
+
+class BrokenAnalyzer:
+    version = "broken"
+
+    def analyze(self, log, boss):
+        raise RuntimeError("boom")
+
+
+def test_a_failed_analysis_keeps_nothing(client, seeded_session):
+    upload(app_client(new_token(client)))
+    row = jobs.process_next_fight(seeded_session, BrokenAnalyzer())
+    assert row.status == "failed" and "boom" in row.error
+    assert row.failures == [] and row.occurrences == []
+
+
+def test_a_move_the_boss_does_not_have_fails_the_fight(client, seeded_session):
+    class Unknown:
+        version = "x"
+
+        def analyze(self, log, boss):
+            fight = GameLogAnalyzer().analyze(log, boss)[0]
+            failure = fight.failures[0].__class__(time_s=1.0, type="damage", phase=3, sure=True, move="no-such-move",
+                                                   candidates=(("no-such-move", 1.0),), events=(("damage", 1.0),))
+            return [fight.__class__(**{**fight.__dict__, "failures": (failure,)})]
+
+    upload(app_client(new_token(client)))
+    row = jobs.process_next_fight(seeded_session, Unknown())
+    assert row.status == "failed" and "no-such-move" in row.error and row.failures == []
+
+
+def test_fight_logs_go_before_videos(client, seeded_session, monkeypatch):
+    upload(app_client(new_token(client)))
+    seen = []
+    monkeypatch.setattr(jobs, "check_next", lambda session: seen.append("check") or None)
+    assert jobs.run_once(seeded_session, None, GameLogAnalyzer()) is True
+    assert seen == [] and seeded_session.scalar(select(db.Fight)).status == "done"
+    assert jobs.run_once(seeded_session, None, GameLogAnalyzer()) is False and seen == ["check"]
+
+
+def test_without_the_log_analysis_fights_wait(client, seeded_session):
+    upload(app_client(new_token(client)))
+    assert jobs.run_once(seeded_session, None, None) is False
+    assert seeded_session.scalar(select(db.Fight)).status == "queued"
+
+
+def test_a_fight_left_half_done_goes_back_to_the_queue(client, seeded_session):
+    upload(app_client(new_token(client)))
+    row = seeded_session.scalar(select(db.Fight))
+    row.status = "processing"
+    row.failures.append(db.FightFailure(time_s=1.0, type="damage", phase=1, sure=False, candidates=[], events=[]))
+    seeded_session.commit()
+    jobs.recover_interrupted(seeded_session)
+    assert row.status == "queued" and row.failures == []
+
+
+# --- a recording attached to a fight for clips ------------------------------------------------------------------------
+
+from sekiro_analysis.gamelog.align import Alignment  # noqa: E402
+
+from app.worker import checks, media  # noqa: E402
+
+VIDEO = b"\x00\x00\x00\x18ftypmp42" + bytes(range(256)) * 4
+
+
+def analysed_fight(client, seeded_session):
+    fight_id = upload(app_client(new_token(client))).json()["id"]
+    jobs.process_next_fight(seeded_session, GameLogAnalyzer())
+    return fight_id
+
+
+def attach(client, fight_id, body=VIDEO, filename="fight.mp4"):
+    return client.post(f"/api/fights/{fight_id}/recording?filename={filename}", content=body)
+
+
+class FakeAligner:
+    def __init__(self, result=(Alignment(offset_s=5.0, matched=6, considered=6), None), error=None):
+        self.result, self.error, self.calls = result, error, []
+
+    def align(self, log, video, boss):
+        self.calls.append((log, video))
+        if self.error:
+            raise self.error
+        return self.result
+
+
+@pytest.fixture()
+def fake_media(monkeypatch):
+    """ffprobe and the clip cutter, without ffmpeg: a 60 s 1080p60 video, and clips that are small files."""
+    cut = []
+    monkeypatch.setattr(media, "probe", lambda path: media.VideoInfo(1920, 1080, 60.0, 60.0))
+    monkeypatch.setattr(checks, "format_problem", lambda info: None)
+
+    def cut_clip(video, start, end, out):
+        cut.append((round(start, 3), round(end, 3)))
+        out.write_bytes(b"clip")
+    monkeypatch.setattr(media, "cut_clip", cut_clip)
+    return cut
+
+
+def test_a_recording_goes_only_to_the_users_own_analysed_fight(client, other_client, seeded_session, recordings_dir):
+    queued = upload(app_client(new_token(client))).json()["id"]
+    assert attach(client, queued).json()["detail"]["code"] == "not_analysed"
+    jobs.process_next_fight(seeded_session, GameLogAnalyzer())
+    assert attach(other_client, queued).status_code == 404
+    assert attach(client, queued, filename="fight.txt").json()["detail"]["code"] == "unsupported_type"
+    resp = attach(client, queued)
+    assert resp.status_code == 202 and resp.json()["video_status"] == "uploaded"
+    row = seeded_session.get(db.Fight, int(queued))
+    assert (recordings_dir / row.video_path).read_bytes() == VIDEO
+    assert attach(client, queued).status_code == 409                  # one at a time
+    assert client.get(f"/api/fights/{queued}").json()["fight"]["video_status"] == "uploaded"
+
+
+def test_the_worker_cuts_a_clip_of_each_failure_and_keeps_only_the_clips(client, other_client, seeded_session,
+                                                                          recordings_dir, fake_media):
+    fight_id = analysed_fight(client, seeded_session)
+    attach(client, fight_id)
+    aligner = FakeAligner()
+    row = jobs.align_next_video(seeded_session, aligner)
+    assert row.video_status == "attached" and row.video_offset_s == 5.0 and row.video_matched == 6
+    assert row.video_path is None and not list((recordings_dir / "fights").rglob("*-video-*"))   # the video is gone
+    # the failures at 22.22 s and 34.63 s: video time = fight time + 5, from 3 s before to 2 s after
+    assert fake_media == [(24.22, 29.22), (36.63, 41.63)]
+    report = client.get(f"/api/fights/{fight_id}").json()
+    assert [(f["has_clip"], f["clip_start_s"]) for f in report["failures"]] == [(True, 19.22), (True, 31.63)]
+    failure_id = report["failures"][0]["id"]
+    assert client.get(f"/api/fights/{fight_id}/failures/{failure_id}/clip").content == b"clip"
+    assert other_client.get(f"/api/fights/{fight_id}/failures/{failure_id}/clip").status_code == 404
+
+
+def test_a_recording_of_something_else_is_turned_away(client, seeded_session, recordings_dir, fake_media):
+    fight_id = analysed_fight(client, seeded_session)
+    attach(client, fight_id)
+    row = jobs.align_next_video(seeded_session, FakeAligner(result=(None, "not_this_fight")))
+    assert row.video_status == "rejected" and row.video_reject_code == "not_this_fight"
+    assert row.video_path is None and fake_media == [] and not list((recordings_dir / "fights").rglob("*-video-*"))
+    assert all(not f["has_clip"] for f in client.get(f"/api/fights/{fight_id}").json()["failures"])
+    # another try is allowed
+    assert attach(client, fight_id).status_code == 202
+
+
+def test_a_recording_in_an_unsupported_format_is_turned_away_before_lining_up(client, seeded_session, monkeypatch):
+    fight_id = analysed_fight(client, seeded_session)
+    attach(client, fight_id)
+    monkeypatch.setattr(media, "probe", lambda path: media.VideoInfo(1920, 1080, 60.0, 900.0))
+    aligner = FakeAligner()
+    row = jobs.align_next_video(seeded_session, aligner)
+    assert row.video_status == "rejected" and row.video_reject_code == "too_long" and aligner.calls == []
+
+
+def test_a_failed_alignment_keeps_nothing(client, seeded_session, recordings_dir, fake_media):
+    fight_id = analysed_fight(client, seeded_session)
+    attach(client, fight_id)
+    row = jobs.align_next_video(seeded_session, FakeAligner(error=RuntimeError("boom")))
+    assert row.video_status == "failed" and "boom" in row.video_error and row.video_path is None
+    assert not list((recordings_dir / "fights").rglob("*-video-*"))
+    assert all(f.clip_path is None for f in row.failures)
+
+
+def test_a_new_recording_replaces_the_clips_and_deleting_the_fight_removes_them(client, seeded_session, recordings_dir,
+                                                                               fake_media):
+    fight_id = analysed_fight(client, seeded_session)
+    attach(client, fight_id)
+    jobs.align_next_video(seeded_session, FakeAligner())
+    clips = list((recordings_dir / "fights").rglob("*-clips/*.mp4"))
+    assert len(clips) == 2
+    attach(client, fight_id)
+    assert not any(c.exists() for c in clips)
+    assert all(not f["has_clip"] for f in client.get(f"/api/fights/{fight_id}").json()["failures"])
+    jobs.align_next_video(seeded_session, FakeAligner())
+    assert client.delete(f"/api/fights/{fight_id}").status_code == 204
+    assert [p for p in (recordings_dir / "fights").rglob("*") if p.is_file()] == []    # log, clips: all gone
+
+
+def test_a_recording_left_half_done_goes_back(client, seeded_session):
+    fight_id = analysed_fight(client, seeded_session)
+    attach(client, fight_id)
+    row = seeded_session.get(db.Fight, int(fight_id))
+    row.video_status = "aligning"
+    seeded_session.commit()
+    jobs.recover_interrupted(seeded_session)
+    assert row.video_status == "uploaded"
+
+
+def test_recordings_wait_without_an_aligner(client, seeded_session):
+    fight_id = analysed_fight(client, seeded_session)
+    attach(client, fight_id)
+    assert jobs.run_once(seeded_session, None, GameLogAnalyzer(), None) is False
+    assert seeded_session.get(db.Fight, int(fight_id)).video_status == "uploaded"
+
+
+# --- the summary of all fights (owner, 2026-11-30) ------------------------------------------------------------------
+
+COUNTS = ("came", "hit", "damage", "posture_break", "death")
+
+
+def test_moves_are_counted_only_when_certain():
+    by_move, uncertain_occurrences, uncertain_failures = companion_service.count_moves(
+        [("a", True), ("a", False), (None, True)],
+        [("a", True, "death"), ("a", False, "damage"), (None, False, "posture_break")])
+    assert [(m.move_id, m.came, m.hit, m.damage, m.posture_break, m.death) for m in by_move] == [("a", 2, 1, 0, 0, 1)]
+    assert uncertain_occurrences == 1
+    assert uncertain_failures.model_dump() == {"damage": 1, "posture_break": 1, "death": 0}
+
+
+def test_the_summary_adds_up_the_users_analysed_fights(client, other_client, seeded_session):
+    mine = app_client(new_token(client))
+    ids = [upload(mine, client_fight_id=f"fight-000{n}", started_at=f"2026-11-30T0{n}:00:00Z").json()["id"]
+           for n in (1, 2)]
+    upload(app_client(new_token(other_client)), client_fight_id="fight-other-01")
+    upload(mine, client_fight_id="fight-0003")  # left waiting: not in the summary
+    for _ in range(3):
+        jobs.process_next_fight(seeded_session, GameLogAnalyzer())
+
+    [summary] = client.get("/api/fights/summary").json()
+    assert summary["boss_id"] == "genichiro-ashina" and summary["fights"] == 2 and summary["won"] == 0
+    assert summary["first_at"].startswith("2026-11-30T01:00") and summary["last_at"].startswith("2026-11-30T02:00")
+
+    # the same numbers as the two reports added together
+    reports = [client.get(f"/api/fights/{i}").json() for i in ids]
+    expected: dict[str, dict[str, int]] = {}
+    for report in reports:
+        for m in report["by_move"]:
+            row = expected.setdefault(m["move_id"], dict.fromkeys(COUNTS, 0))
+            for key in COUNTS:
+                row[key] += m[key]
+    assert {m["move_id"]: {key: m[key] for key in COUNTS} for m in summary["by_move"]} == expected
+    assert summary["uncertain_occurrences"] == sum(r["uncertain_occurrences"] for r in reports)
+    assert sum(summary["uncertain_failures"].values()) == sum(r["uncertain_failures"] for r in reports)
+    by_move = {m["move_id"]: m for m in summary["by_move"]}
+    assert by_move["slash-combo"]["death"] == 2 and by_move["lightning-of-tomoe-smash"]["damage"] == 2
+
+    # the other user sees only their own fight
+    [theirs] = other_client.get("/api/fights/summary").json()
+    assert theirs["fights"] == 1
+
+
+def test_the_summary_is_empty_without_analysed_fights(client):
+    upload(app_client(new_token(client)))
+    assert client.get("/api/fights/summary").json() == []
+
+
+def test_the_summary_needs_the_users_session(client):
+    assert app_client(None).get("/api/fights/summary").status_code == 401       # no session
+    assert app_client(new_token(client)).get("/api/fights/summary").status_code == 401
+
+
+# --- the app's own log, sent for the administrator (app 0.2.1, owner 2026-12-01) ------------------------------------
+
+def send_log(c, body: bytes, app_version="0.2.1"):
+    return c.post(f"/api/companion/logs?app_version={app_version}", content=body)
+
+
+def test_the_app_sends_its_log_with_its_token(client, seeded_session, recordings_dir):
+    text = "2026-12-01 04:56:00.000Z upload 82ea (1104970 bytes): TryLater, HTTP 413, 3021 ms\n"
+    resp = send_log(app_client(new_token(client)), gz(text))
+    assert resp.status_code == 201, resp.text
+    row = seeded_session.get(db.CompanionLog, int(resp.json()["id"]))
+    assert row.user.username == "tester" and row.app_version == "0.2.1" and row.size_bytes == len(text.encode())
+    assert gzip.decompress((recordings_dir / row.storage_path).read_bytes()).decode() == text
+
+
+@pytest.mark.parametrize("body,status,code", [
+    (b"plain text, not gzip", 400, "not_a_log"),
+    (gzip.compress(b"\xff\xfe not utf-8"), 400, "not_a_log"),
+    (gzip.compress(b"x" * 20)[:-4], 400, "not_a_log"),                        # cut off
+])
+def test_a_log_that_is_not_gzip_text_is_refused(client, body, status, code):
+    resp = send_log(app_client(new_token(client)), body)
+    assert resp.status_code == status and resp.json()["detail"]["code"] == code
+
+
+def test_a_log_over_the_limits_is_refused(client, monkeypatch):
+    app_ = app_client(new_token(client))
+    monkeypatch.setattr(companion_service, "MAX_APP_LOG_BYTES", 100)
+    assert send_log(app_, gzip.compress(bytes(range(256)) * 4)).status_code == 413
+    monkeypatch.setattr(companion_service, "MAX_APP_LOG_BYTES", 1024**2)
+    monkeypatch.setattr(companion_service, "MAX_APP_LOG_TEXT_BYTES", 1000)
+    resp = send_log(app_, gz("x" * 5000))
+    assert resp.status_code == 413 and resp.json()["detail"]["code"] == "too_large"
+
+
+def test_sending_a_log_needs_the_apps_token(client):
+    assert send_log(app_client(None), gz("x\n")).status_code == 401
+    assert send_log(client, gz("x\n")).status_code == 401               # the session is not enough
+    assert send_log(app_client(new_token(client)), gz("x\n"), app_version="new").status_code == 400

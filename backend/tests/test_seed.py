@@ -104,6 +104,33 @@ def test_sync_rejects_a_move_described_differently_across_phases(session):
     assert count(session, Boss) == 0
 
 
+def test_sync_stores_a_one_character_crest_and_rejects_a_longer_one(session):
+    data = load_boss_data()
+    data[0].crest = "弦"
+    sync_reference_data(session, data)
+    assert session.scalar(select(Boss.crest).where(Boss.slug == data[0].id)) == "弦"
+
+    data[0].crest = "弦一"
+    with pytest.raises(SeedError, match="crest of 2 characters"):
+        sync_reference_data(session, data)
+
+
+def test_sync_lists_the_bosses_in_the_seed_order_even_when_one_was_added_later(session):
+    from app.services.boss_service import get_all_bosses
+
+    data = load_boss_data()
+    tomoe = next(b for b in data if b.id == "genichiro-way-of-tomoe")
+    # a database from before the Way of Tomoe Genichiro had a boss of his own: he gets the last id
+    sync_reference_data(session, [b for b in data if b is not tomoe])
+    sync_reference_data(session, data)
+    assert session.scalar(select(Boss.id).where(Boss.slug == "genichiro-way-of-tomoe")) > session.scalar(
+        select(Boss.id).where(Boss.slug == "isshin-sword-saint")
+    )
+    listed = [b.id for b in get_all_bosses(session)]
+    assert listed == [b.id for b in data]
+    assert listed.index("genichiro-way-of-tomoe") + 1 == listed.index("isshin-sword-saint")  # he opens Isshin's fight
+
+
 def test_sync_rejects_an_unknown_game(session):
     data = load_boss_data()
     data[0].game = "elden-ring"

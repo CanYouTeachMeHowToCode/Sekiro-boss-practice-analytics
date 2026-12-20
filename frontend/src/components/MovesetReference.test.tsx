@@ -5,6 +5,7 @@ import { withLanguage } from "../i18n/testLanguage";
 import type { Boss } from "../types";
 
 const boss: Boss = {
+  crest: null,
   id: "isshin-sword-saint",
   name: "Isshin, the Sword Saint",
   name_zh: "剑圣 苇名一心",
@@ -151,5 +152,13 @@ describe("MovesetReference", () => {
       "href",
       "https://sekiro-shadows-die-twice.fandom.com/wiki/Example"
     );
+  });
+
+  it("gives each move an anchor at its first appearance, for the fight report's links", () => {
+    const { container } = render(withLanguage(<MovesetReference boss={boss} />, "en"));
+    const anchored = Array.from(container.querySelectorAll("li[id]")).map((li) => li.id);
+    expect(new Set(anchored).size).toBe(anchored.length);
+    expect(anchored.length).toBeGreaterThan(0);
+    expect(anchored.every((id) => id.startsWith("move-"))).toBe(true);
   });
 });

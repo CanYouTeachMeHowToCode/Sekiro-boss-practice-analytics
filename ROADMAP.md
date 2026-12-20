@@ -768,13 +768,17 @@ Do not introduce them until actual research demonstrates the required cardinalit
 
 ---
 
-# Deferred — Boss Expansion
+# Boss Expansion
 
-Not part of V3.1 (owner decision, 2026-10-13). It starts after the V4 end-to-end flow works for Genichiro and is publicly deployed (V4 Milestone 4); when exactly is the project owner's decision.
+Not part of V3.1 (owner decision, 2026-10-13). It was to start after the V4 end-to-end flow works for Genichiro. It started with Owl (Father), ahead of Milestones 8 and 7 (owner decision, 2026-12-01): through the companion app, Milestones 5 and 6 work for castle Genichiro, and a new boss needs only its ground truth and its action-to-move table, no video references.
+
+Done so far: Owl (Father) (deployed 2026-12-04, companion app 0.3.0), and Sword Saint Isshin with the Way of Tomoe Genichiro as a boss of his own (deployed 2026-12-10, companion app 0.4.0). Each was measured on new fights labelled blind before the site took its fights. The owner put Milestones 8 and 7 before the next boss (2026-12-10).
 
 Each new boss then goes through the whole pipeline once: the ground truth and the data that V4's recognition needs. Expanding earlier would mean redoing those bosses once V4 shows what it needs.
 
 Expand systematically.
+
+The target is the 17 fights the game lets the player repeat. They use 11 character models (several fights share one, such as castle Genichiro, Inner Genichiro and the first phase of the Isshin fight), and animations, references and renders belong to a model, so a shared model is processed once. Before the second boss, the Genichiro-specific constants move into per-boss data and the render tools go into the repository.
 
 Prioritize bosses that exercise different combat structures, for example:
 
@@ -795,6 +799,8 @@ static engine tracing
 ↓
 semantic mapping
 ↓
+rendered move clips from the game files: the owner reviews looks and names
+↓
 controlled gameplay validation
 ↓
 completeness review
@@ -803,6 +809,8 @@ reference clips and labels for recognition (V4)
 ```
 
 Do not return to Wiki-only bulk content expansion.
+
+Rendering moves from the game files (2026-11-28): the model, animation, root motion and display masks give a clip of every catalog move without recording it; for Genichiro's 63 moves the owner judged them enough to recognise and name moves. Dev-menu recordings remain the runtime evidence. Whether rendered clips can also serve as recognition references is the next experiment; if they can, each boss needs fewer recordings.
 
 ---
 
@@ -949,7 +957,7 @@ Delivered (owner confirmed, 2026-10-25; `research/failure_attribution/results_m2
 
 ---
 
-## V4 Milestone 3 — Video Upload and Failure Report
+## V4 Milestone 3 — Video Upload and Failure Report ✅
 
 Once attribution is reliable, let users upload recordings.
 
@@ -973,9 +981,11 @@ PostgreSQL should store metadata and references.
 
 ---
 
-## V4 Milestone 4 — Public Deployment
+## V4 Milestone 4 — Private Test (running; public launch deferred)
 
 Public deployment moves here from V3.1. The public product starts with the end-to-end flow: a user uploads a recording and sees their failures and the moves that caused them.
+
+The private test is running: at most 20 testers on one Google Cloud VM, with visual style B, until 2027-02-17 when the Google Cloud trial ends. It runs the whole flow without process problems, and testers' feedback is about how well moves are recognised. So the public launch is deferred (owner decision, 2026-11-28): Milestones 5–8 come first, and the project owner decides when to launch. The conditions and concerns below still apply then.
 
 Deploy only after:
 
@@ -1008,7 +1018,9 @@ Choose hosting from these actual requirements. Do not introduce infrastructure t
 
 ---
 
-## V4 Milestone 5 — Automatic Move Detection
+## V4 Milestone 5 — Automatic Move Detection ✅
+
+Done for castle Genichiro through the companion app (owner confirmed, 2026-12-01).
 
 Detect every boss move in a fight, not only the ones before a failure. Move occurrences are the denominator that true per-move rates need.
 
@@ -1027,46 +1039,44 @@ full fight
 → move classification
 ```
 
+The dev-menu recordings' overlay readings name every animation the boss played, so development needs no new labelling.
+
+The owner's decisions (2026-11-29; `research/failure_attribution/plan_m5.md`):
+
+- An occurrence is one play of a product move under the version-2 rules.
+- The bar is occurrence recall and precision of at least 90%, with sure answers right at least 90%.
+- The frozen version is measured on 3–5 new dev-menu fights plus 1–2 normal fights labelled blind.
+- References stay the gameplay ones: grey renders of the game files failed as references (first candidate right 27% against 91%).
+- Comparing skeletons instead of images was tried and stopped: the boss's pose estimated from the footage was too noisy (2026-11-29).
+
+**From the game state instead of the video** (owner decision, 2026-11-29). A standalone companion app reads the boss's animation, HP and posture from the game's memory while the player fights. It only reads: it never writes to the game, injects code or changes game files. Video upload stays as the fallback. The feasibility test passed. The boss's animation agreed with the dev-menu overlay in 94.7% of the frames, not counting the overlay's own misreads, and the reader works without the debug menu. The analysis of the app's log passed the frozen measurement on 4 new fights (owner confirmed, 2026-11-30): every failure found with no false ones, the move right on all 28 after the owner's recheck (26 as labelled blind), and 40 of 40 sampled move occurrences right. The video-based detection is paused at 90% occurrence recall and 88% precision on development data. The app's plan is `companion/plan.md`.
+
 Expand coverage from what the system could not attribute in users' recordings: add samples, then the other Genichiro encounters (prologue, the Sword Saint fight's Way of Tomoe phase, Inner Genichiro).
 
 ---
 
-## V4 Milestone 6 — Player Response Detection
+## V4 Milestone 6 — Per-Move Counts ✅
 
-Detect or infer responses such as:
+Done (owner confirmed, 2026-12-01): each fight report and the summary of all fights show, per move, how often it came, how often it hit, and its hit rate (hit / came). Uploaded recordings keep failure counts only, since they do not observe occurrences.
 
-- deflect
-- block
-- dodge
-- Mikiri Counter
-- jump counter
-- Lightning Reversal
-- hit taken
-- death
-
-Only calculate metrics supported by observed events.
-
----
-
-## V4 Milestone 7 — True Per-Move Analytics
-
-Once move occurrences and outcomes are observable:
+Once Milestone 5 observes every move occurrence, the report can say how often each move came and how often it hit:
 
 ```text
 Floating Passage
 
 Occurrences: 12
-Handled Successfully: 8
-Failed / Damaged: 4
+Hit you: 4
 ```
 
-True rates become valid because the denominator is known.
+A failure is a hit, so this rate is valid as soon as occurrences are observed; it does not need the player's responses.
 
 This is fundamentally different from V1–V3 failure-count analytics.
 
 ---
 
-## V4 Milestone 8 — Practice Recommendations
+## V4 Milestone 7 — Practice Recommendations
+
+Comes after Milestone 8 (owner decisions, 2026-11-30 and 2026-12-10): recommendations need how each move was handled, not only how often it hit.
 
 Practice recommendations move here from the old V3 roadmap.
 
@@ -1088,6 +1098,33 @@ Practice the final sequence of Floating Passage.
 Recommendations must remain explainable.
 
 Do not introduce LLM-generated or opaque skill scores unless a real product need emerges.
+
+---
+
+## V4 Milestone 8 — Player Response Detection (current)
+
+Detect or infer responses such as:
+
+- deflect
+- block
+- dodge
+- Mikiri Counter
+- jump counter
+- Lightning Reversal
+- hit taken
+- death
+
+The overlay shows only the boss's animations, so this was planned as the hardest step and placed last (owner decision, 2026-11-28). The companion app's log changes that: it holds Wolf's own animations on every frame, and the game plays a different one for a deflect, a guard, a Mikiri Counter or a hit, so the responses are read rather than guessed. It is now the current milestone, before Milestone 7 (owner decisions, 2026-11-30 and 2026-12-10; plan: `research/failure_attribution/plan_m8.md`). Since 2026-12-19 it gets about 20% of near-term development time and the Sekiro Agent research track about 80% (owner decision); the product order stays M8, then M7. It covers the companion app's fights; uploaded videos keep failure counts. It refines the per-move counts:
+
+```text
+Floating Passage
+
+Occurrences: 12
+Handled Successfully: 8
+Failed / Damaged: 4
+```
+
+Only calculate metrics supported by observed events.
 
 ---
 

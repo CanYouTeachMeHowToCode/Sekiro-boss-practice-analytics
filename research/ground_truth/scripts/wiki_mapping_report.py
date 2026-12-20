@@ -28,7 +28,7 @@ RELATIONS = {
     "only_fandom": "Only Fandom describes it.",
     "engine_only": "Neither wiki describes it; it comes from the V3.1 engine research.",
 }
-# "owner_confirmed": the project owner decided the row through the V3.1 research (castle Genichiro, 2026-10-15).
+# "owner_confirmed": the project owner decided the row through the research (castle Genichiro 2026-10-15, Owl (Father) 2026-12-03).
 V4_STATUSES = {"unverified", "owner_confirmed"}
 
 
@@ -77,7 +77,7 @@ def report(mappings: list[dict]) -> str:
         "",
         "**Rows are not ground truth unless the project owner confirmed them.** A row is `unverified` until then. The V3.1 research "
         "adds runtime and engine evidence to `engine_evidence`; which semantic moves and mappings become ground truth is decided by "
-        "the project owner, never by tooling or by Claude. So far only castle Genichiro is `owner_confirmed`.",
+        "the project owner, never by tooling or by Claude. So far castle Genichiro and Owl (Father) are `owner_confirmed`.",
         "",
         "## Relations",
         "",

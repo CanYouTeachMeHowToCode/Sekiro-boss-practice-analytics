@@ -1,13 +1,15 @@
 """A local page for checking the detected failure events with the mouse (standard library only, 127.0.0.1).
 
-Usage: python -I review_events.py [port]          (default 8770; then open http://127.0.0.1:<port>)
+Usage: python -I review_events.py [port] [boss]   (default 8770, genichiro-ashina; then open http://127.0.0.1:<port>)
+
+The page shows the recordings of one boss (its product slug) and that boss's moves.
 
 For every recording in recordings.json that hud_pipeline.py has processed, the page lists the detected events
 (damage, death, resurrection, posture break, Wolf's deathblow) with their thumbnail and a button that plays the
 recording from two seconds before the event. The owner marks each one correct / wrong / unsure with a note, and adds the
 events the detector missed (the video's current time can be used as the event time).
 
-Reviews are written straight to research/ground_truth/annotations/<ruleset>/genichiro/<recording>/hud_events.csv:
+Reviews are written straight to research/ground_truth/annotations/<ruleset>/<boss>/<recording>/hud_events.csv:
 key, type, time_s, verdict (correct / wrong / unsure / missed), note, updated. A detected event is matched to its
 review by its key (type@time to 0.1 s), or failing that by type and a time within 0.3 s (1.0 s for posture breaks,
 whose time moves with the detector rule), so reruns of the detector keep the reviews. An event the owner added as
@@ -23,7 +25,7 @@ a note. Those reviews go to failure_moves.csv next to hud_events.csv: key (the f
 matches the current proposal is shown as needing another look. The side panel counts the failures per move, using the
 owner's corrections and merges.
 
-A test recording of the reliability validation (recordings.json "set": "test", without the overlay) gets the blind
+A test recording of the reliability validation (recordings.json "set": "test" or "scenario", without the overlay) gets the blind
 招式 view instead: the page is never sent the system's answer, its candidates or its scores, so the owner's labels are
 not pulled towards them. Each failure the pipeline reported, and each failure event the owner added as missed that
 no reported failure holds, is a card with its events, thumbnail and player; the owner picks the move from the list
@@ -46,11 +48,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import GT, TWO_SLASHES, annotation_dir, progress, recordings, video_path, work_dir  # noqa: E402
+from common import GT, TWO_SLASHES, analysis_boss, annotation_dir, boss_of, progress, recordings, video_path, work_dir  # noqa: E402
 
 FIELDS = ["key", "type", "time_s", "verdict", "note", "updated"]
 VERDICTS = {"correct", "wrong", "unsure", "missed", ""}
-TYPES = {"damage", "death", "resurrection", "posture_break", "deathblow"}
+TYPES = {"damage", "death", "resurrection", "posture_break", "deathblow", "reversal"}   # reversal: reversal.py
 MOVE_FIELDS = ["key", "time_s", "proposed", "verdict", "correct_move", "merge_prev", "note", "updated"]
 MOVE_VERDICTS = {"correct", "wrong", "unsure", ""}
 OTHER_MOVE = "other"
@@ -60,7 +62,16 @@ FAILURE_TYPES = {"damage", "posture_break", "death"}
 BLIND_KEEP = ("key", "time_s", "type", "types", "phase", "events")
 
 
-def product_moves():
+BOSS = "genichiro-ashina"             # the boss whose recordings the page shows (the second argument)
+
+
+def product_moves(boss="genichiro-ashina"):
+    """A boss's product moves; one classified by the action that hits has them in its action table."""
+    if boss != "genichiro-ashina":
+        from sekiro_analysis.gamelog import attribution
+
+        return [{"slug": m["slug"], "zh": m["zh"], "en": m["en"], "phases": sorted(m["phases"])}
+                for m in attribution.tables(analysis_boss(boss)).moves]
     rows = csv.DictReader(open(GT / "semantic/genichiro_product_moveset.csv", encoding="utf-8"))
     return [{"slug": r["slug"], "zh": r["name_zh"], "en": r["name_en"], "phases": r["phases"].split("、")} for r in rows]
 
@@ -74,7 +85,10 @@ def moves_file(rec):
 
 
 def file_label(rec):
-    """The recording's file name without folder and extension (测试录像5), shown with its id on the tabs."""
+    """The recording's file name without folder and extension (测试录像5), shown with its id on the tabs; a generated
+    copy (sim_resolution.py) is named after its original and its size (测试录像13 · 1080p)."""
+    if rec.get("answers_of"):
+        return f"{Path(recordings()[rec['answers_of']]['file_name']).stem} · {rec['id'].rsplit('-', 1)[1]}"
     return Path(rec["file_name"]).stem
 
 
@@ -97,7 +111,7 @@ def truth_file(rec):
 
 
 def blind(rec):
-    return rec.get("set") == "test" and not rec.get("overlay")
+    return rec.get("set") in ("test", "scenario") and not rec.get("overlay")
 
 
 def read_csv(path):
@@ -137,7 +151,9 @@ def page_data():
     out = []
     for rec_id, rec in recordings().items():
         events_csv = work_dir(rec_id) / "events.csv"
-        if not events_csv.exists():
+        if boss_of(rec) != BOSS:
+            continue
+        if not events_csv.exists() or rec.get("answers_of"):     # a generated copy: its answers are the original's
             continue
         events = drop_repeats(list(csv.DictReader(open(events_csv, encoding="utf-8"))))
         for e in events:
@@ -176,7 +192,11 @@ def page_data():
             f["review_key"] = r["key"] if r else f["key"]
         out.append({"id": rec_id, "file": file_label(rec), "use": rec.get("use", ""), "overlay": rec.get("overlay", False), "events": events,
                     "missed": missed, "failures": failures, "recheck": recheck_items(rec, events)})
-    return {"recs": out, "moves": product_moves(), "two_slashes": sorted(TWO_SLASHES)}
+    return {"recs": out, "moves": product_moves(BOSS), "two_slashes": sorted(TWO_SLASHES)}
+
+
+def last_phase(rec):
+    return analysis_boss(boss_of(rec)).phases[-1][2]
 
 
 def blind_data(rec_id, rec, events, missed):
@@ -197,7 +217,7 @@ def blind_data(rec_id, rec, events, missed):
         if m["type"] in FAILURE_TYPES and m["key"] not in inside:
             t = float(m["time_s"])
             cards.append({"key": m["key"], "time_s": m["time_s"], "type": m["type"], "types": m["type"],
-                          "phase": str(min(3, 1 + sum(b < t for b in blows))), "events": m["key"], "missed": True,
+                          "phase": str(min(last_phase(rec), 1 + sum(b < t for b in blows))), "events": m["key"], "missed": True,
                           "hit_list": [{"key": m["key"], "type": m["type"], "time_s": m["time_s"], "linked": "",
                                         "verdict": "missed"}]})
     cards.sort(key=lambda c: float(c["time_s"]))
@@ -210,7 +230,7 @@ def save_truth(rec_id, body):
     rec = recordings()[rec_id]
     if not blind(rec):
         raise ValueError("not a blind test recording")
-    slugs = {m["slug"] for m in product_moves()} | {OTHER_MOVE, "unsure", ""}
+    slugs = {m["slug"] for m in product_moves(boss_of(rec))} | {OTHER_MOVE, "unsure", ""}
     card = set(body["card_events"])
     detected = {e["key"]: float(e["time_s"]) for e in drop_repeats(read_csv(work_dir(rec_id) / "events.csv"))}
     times = {k: detected.get(k, float(k.split("@")[1])) for k in card}
@@ -277,7 +297,7 @@ def split_move_names(text, names):
 
 def recheck_items(rec, events):
     """The failures of a recording without the overlay whose version-1 label version 2 may split."""
-    if rec.get("overlay"):
+    if rec.get("overlay") or boss_of(rec) != "genichiro-ashina":         # version 1 and 2 are castle Genichiro's
         return []
     splits = v2_splits()
     blows = sorted(float(e["time_s"]) for e in events if e["type"] == "deathblow")
@@ -384,11 +404,14 @@ def progress_page():
         return f"完成，用了 {mins(used)}" if done else \
             f"{step} {frac:.0%} · 已用 {mins(used)}" + (f" · 预计还要 {mins(left)}" if left is not None else "")
 
-    # the test batch is listed whole, waiting recordings too, with a bar for the batch weighted by file size
+    # the latest batch (the set of the last registered recording) is listed whole, waiting recordings too, with a bar
+    # for the batch weighted by file size
     batch, rows = [], []
+    last = [r for r in recordings().values() if not r.get("answers_of")][-1]      # generated copies come last
+    batch_set, batch_day = last.get("set"), last["id"][:10]                       # ids start with the day added
     for rec_id, rec in recordings().items():
         p = progress(work_dir(rec_id))
-        if rec.get("set") == "test":
+        if rec.get("set") == batch_set and rec_id.startswith(batch_day):
             try:
                 size = video_path(rec).stat().st_size
             except OSError:
@@ -413,7 +436,9 @@ def progress_page():
                 head += f" · 预计还要 {mins(used * (1 - overall) / overall)}（按目前的速度和剩下的文件大小估算）"
         else:
             head = "还没开始"
-        body += "<h2>测试录像（只跑一次，跑完后你盲审）</h2>" + \
+        title = {"test": "测试录像（只跑一次，跑完后你盲审）", "scenario": "情景录像（跑完后你盲审）",
+                 "simulation": "模拟分辨率（缩小的测试录像，用你原来的答案打分，不用你审）"}.get(batch_set, "最新一批录像")
+        body += f"<h2>{title}</h2>" + \
             row("整批", overall, head).replace('class="rec"', 'class="rec total"', 1)
         for rec_id, rec, size, p in batch:
             name = f"{file_label(rec)}<br><small>{rec_id}</small>"
@@ -538,7 +563,7 @@ ul.hits { margin:4px 0 8px; padding-left:18px; font-size:13px; }
 const DATA = JSON.parse(document.getElementById('data').textContent);
 const recs = DATA.recs, MOVES = DATA.moves, TWO = new Set(DATA.two_slashes);
 const MOVE = Object.fromEntries(MOVES.map((m) => [m.slug, m]));
-const TYPE = { damage: '扣血', death: '死亡', resurrection: '回生（不算失败）', posture_break: '被打崩', deathblow: '狼的忍杀（不算失败）' };
+const TYPE = { damage: '扣血', death: '死亡', resurrection: '回生（不算失败）', posture_break: '被打崩', deathblow: '狼的忍杀（不算失败）', reversal: '成功的雷反（不算失败；不是成功的雷反就标错，并在同一时间补一个扣血）' };
 const VERDICT = { correct: '✅ 对', wrong: '❌ 不对', unsure: '？不确定' };
 const HINT = {
   events: '每个事件：看图或点"▶ 播放"从事件前 2 秒开始看录像，然后标 ✅ 对 / ❌ 不对 / ？不确定，可以写备注。点图片放大。回生和忍杀不算失败，只是方便你看清发生了什么。漏掉的事件在右边补上。',
@@ -990,6 +1015,7 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8770
+    BOSS = sys.argv[2] if len(sys.argv) > 2 else BOSS
     sys.stdout.reconfigure(encoding="utf-8")
     print(f"失败事件核对: http://127.0.0.1:{port}  (Ctrl+C 停止)")
     ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()

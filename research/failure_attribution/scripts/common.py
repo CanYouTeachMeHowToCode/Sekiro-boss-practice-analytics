@@ -4,13 +4,16 @@
 - Work files (HUD caches, series, events, thumbnails) go to research/failure_attribution/work/<recording id>/, which is
   gitignored: they are derived from the video and can be rebuilt.
 - The owner's review of the detected events is committed under
-  research/ground_truth/annotations/<ruleset>/genichiro/<recording id>/.
+  research/ground_truth/annotations/<ruleset>/<boss>/<recording id>/.
+- A recording's boss is its "boss" in recordings.json (a product slug); castle Genichiro when it has none. BOSSES says where
+  each boss's annotations are.
 - While hud_pipeline.py runs, work/<recording id>/progress.json says which step it is on and how far that step is
   (report()); progress() turns it into an overall fraction and a time left, for the review page's /progress view.
 """
 import configparser
 import json
 import os
+import sys
 import time
 from pathlib import Path
 
@@ -19,11 +22,36 @@ FA = HERE.parent
 REPO = FA.parent.parent
 GT = REPO / "research/ground_truth"
 WORK = FA / "work"
+# the pipeline's steps live in the analysis package (analysis/sekiro_analysis), shared with the recording worker
+ANALYSIS = REPO / "analysis"
+if str(ANALYSIS) not in sys.path:
+    sys.path.insert(0, str(ANALYSIS))
+from sekiro_analysis.moves import SAME_MOTION  # noqa: E402,F401
+
+
+# product slug -> (folder under observations/ and annotations/, the name shown)
+BOSSES = {"genichiro-ashina": ("genichiro", "弦一郎"), "owl-father": ("owl_father", "义父"),
+          "isshin-sword-saint": ("sword_saint_isshin", "剑圣一心"), "genichiro-way-of-tomoe": ("genichiro_tomoe", "巴流弦一郎")}
+
+
+def boss_of(rec: dict) -> str:
+    return rec.get("boss", "genichiro-ashina")
+
+
+def analysis_boss(slug: str):
+    """The boss as the game-state analysis knows it."""
+    from sekiro_analysis.gamelog import bosses
+
+    return bosses.get(slug)
 
 
 def recordings() -> dict:
     data = json.loads((FA / "recordings.json").read_text(encoding="utf-8"))
-    return {r["id"]: r for r in data["recordings"]}
+    out = {r["id"]: r for r in data["recordings"]}
+    local = FA / "recordings.local.json"         # local, gitignored: generated copies such as sim_resolution.py's
+    if local.exists():
+        out.update({r["id"]: r for r in json.loads(local.read_text(encoding="utf-8"))["recordings"]})
+    return out
 
 
 def video_path(rec: dict) -> Path:
@@ -42,7 +70,7 @@ def work_dir(rec_id: str) -> Path:
 
 
 # the steps of hud_pipeline.py, in order: id, name shown, share of the run time
-STEPS = [("hud_cache", "读 HUD", 0.40), ("events", "找失败事件", 0.02), ("boss_track", "跟踪 Boss", 0.45),
+STEPS = [("hud_cache", "读 HUD", 0.40), ("events", "找失败事件", 0.02), ("reversal", "找雷反", 0.04), ("boss_track", "跟踪 Boss", 0.41),
          ("features", "提取特征", 0.04), ("moves", "认招式", 0.03), ("thumbs", "缩略图", 0.06)]
 
 
@@ -76,10 +104,8 @@ def progress(work: Path):
 # deflect look like Two-Hit Slash, so either answer is right for such a play
 OPENERS, FOLLOW_UP = {3068, 3063}, 3092
 TWO_SLASHES = {"advance", "floating-passage", "floating-passage-phase-3"}
-# and (2026-10-16) Counter Slash and Deflect Counter Slash move almost the same, so they always count for each other;
-# (2026-11-12) the phase-1 Perilous Attack Follow Up is mainly its Mikiri thrust, so it and Perilous Thrust count for
-# each other (the follow-up exists in phase 1 only, so the rule never reaches another phase)
-SAME_MOTION = [{"counter-slash", "deflect-counter-slash"}, {"perilous-attack-follow-up", "perilous-thrust"}]
+# and SAME_MOTION (sekiro_analysis.moves): Counter Slash and Deflect Counter Slash, and the phase-1 Perilous Attack
+# Follow Up and Perilous Thrust, always count for each other (the follow-up exists in phase 1 only)
 
 
 def accepted(truth, play):
@@ -92,11 +118,11 @@ def accepted(truth, play):
 
 def observation_dir(rec: dict):
     """The V3.1 overlay readings of a dev-menu recording (frames.csv, occurrences.csv), or None before they exist."""
-    d = GT / "observations" / rec.get("ruleset", "vanilla") / "genichiro" / rec["id"]
+    d = GT / "observations" / rec.get("ruleset", "vanilla") / BOSSES[boss_of(rec)][0] / rec["id"]
     return d if rec.get("overlay") and (d / "occurrences.csv").exists() else None
 
 
 def annotation_dir(rec: dict) -> Path:
-    d = GT / "annotations" / rec.get("ruleset", "vanilla") / "genichiro" / rec["id"]
+    d = GT / "annotations" / rec.get("ruleset", "vanilla") / BOSSES[boss_of(rec)][0] / rec.get("answers_of", rec["id"])
     d.mkdir(parents=True, exist_ok=True)
     return d

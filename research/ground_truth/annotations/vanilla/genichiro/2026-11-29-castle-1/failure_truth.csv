@@ -1,0 +1,29 @@
+key,time_s,events,move,two_slashes,merge_prev,source,note,updated
+damage@100.8,100.792,damage@100.8,perilous-attack-follow-up,,,blind review (v2),,2026-11-29T23:08:09
+damage@145.1,145.142,damage@145.1 damage@145.5 damage@145.8 death@146.0 damage@146.0,floating-passage,,,blind review (v2),,2026-11-29T23:08:34
+damage@185.8,185.775,damage@185.8 death@187.1 damage@187.1,perilous-grab,,,blind review (v2),,2026-11-29T23:08:45
+damage@278.3,278.258,damage@278.3,hawk-shot,,,blind review (v2),,2026-11-29T23:09:08
+damage@319.6,319.626,damage@319.6,arrow-shot,,,blind review (v2),,2026-11-29T23:09:40
+damage@321.0,321.042,damage@321.0,two-hit-combo,,,blind review (v2),,2026-11-29T23:09:56
+damage@355.5,355.459,damage@355.5 posture_break@355.5,hawk-shot,,,blind review (v2),,2026-11-29T23:10:03
+damage@386.8,386.759,damage@386.8 damage@386.9,lightning-of-tomoe-smash,,,blind review (v2),,2026-11-29T23:10:11
+damage@394.3,394.292,damage@394.3,floating-passage-phase-3,,,blind review (v2),,2026-11-29T23:10:22
+damage@653.7,653.709,damage@653.7,deaths-thrust,,,blind review (v2),,2026-11-29T23:10:36
+damage@708.8,708.792,damage@708.8,slash-combo,,,blind review (v2),,2026-11-29T23:10:49
+damage@712.0,712.043,damage@712.0,deaths-thrust,,,blind review (v2),,2026-11-29T23:23:34
+damage@717.4,717.441,damage@717.4 death@717.4,perilous-grab-phase-3,,,blind review (v2),,2026-11-29T23:11:19
+damage@728.9,728.875,damage@728.9 damage@729.8,lightning-of-tomoe-shot,,,blind review (v2),,2026-11-29T23:11:31
+damage@731.1,731.110,damage@731.1,chasing-slice,,,blind review (v2),,2026-11-29T23:11:42
+damage@747.1,747.142,damage@747.1,floating-passage-phase-3,,,blind review (v2),,2026-11-29T23:11:51
+damage@809.6,809.558,damage@809.6,deflect-counter-slash,,,blind review (v2),,2026-11-29T23:11:57
+damage@822.9,822.875,damage@822.9,horizontal-slash,,,blind review (v2),,2026-11-29T23:12:04
+damage@826.1,826.076,damage@826.1,advance,,,blind review (v2),,2026-11-29T23:12:19
+death@860.5,860.493,death@860.5 damage@860.5,floating-passage,,,blind review (v2),,2026-11-29T23:12:29
+damage@882.6,882.592,damage@882.6,floating-passage,,,blind review (v2),,2026-11-29T23:12:58
+damage@889.3,889.276,damage@889.3,hawk-shot,,,blind review (v2),,2026-11-29T23:13:07
+damage@944.0,943.976,damage@944.0,floating-passage,,,blind review (v2),,2026-11-29T23:13:17
+damage@968.4,968.443,damage@968.4 posture_break@968.5 damage@968.7 death@968.7,hawk-shot,,,blind review (v2),,2026-11-29T23:13:59
+damage@986.4,986.392,damage@986.4,hawk-shot,,,blind review (v2),,2026-11-29T23:14:07
+damage@1024.3,1024.325,damage@1024.3,counter-slash,,,blind review (v2),,2026-11-29T23:14:21
+damage@1027.6,1027.559,damage@1027.6 death@1028.5 damage@1028.5,lightning-of-tomoe-shot,,,blind review (v2),,2026-11-29T23:14:31
+damage@1055.5,1055.526,damage@1055.5 damage@1056.6 damage@1056.8,closing-tide,,,blind review (v2),系统应该会标注成涨潮，但对玩家报告来说写成普通射击应该也行,2026-11-29T23:24:19

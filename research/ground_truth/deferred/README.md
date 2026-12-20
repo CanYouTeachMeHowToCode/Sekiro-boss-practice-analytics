@@ -12,6 +12,7 @@
 |---|---|
 | `genichiro_castle_tae_deferred.csv` | 270 个 TAE 编号（c7100、c7110）的分类草稿：分类、置信度、依据、天守阁 AI 会不会出、两次录像里出现几次、在哪些目录条目里。 |
 | `genichiro_castle_tae_deferred.md` | 同一份内容的中文表格，按分类分组。 |
+| `owl_father_tae_deferred.md` | 平田义父（c5060、鸟 c5070）动作表以外的 177 个编号，同样只做草稿、不审核；全部 217 个编号的数据在 `engine/owl_father_tae_classes.csv`。 |
 
 包括：
 
