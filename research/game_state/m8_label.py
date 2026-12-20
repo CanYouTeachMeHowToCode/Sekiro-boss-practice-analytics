@@ -201,7 +201,7 @@ input[type=text]{background:#0f1115;color:#e6e6e6;border:1px solid #444;border-r
 <div id="body"></div></div></div>
 <script>
 const D=__DATA__; let MARKS=D.marks, DONE=new Set(D.done), LAB=D.labels, SAM=D.samples, SAID=D.reviewed; const SEG=D.segments;
-const RESP=[['deflect','弹开','刀碰上了，完美弹开'],['guard','格挡','刀碰上了，没弹准'],['mikiri','识破','踩住突刺'],['lightning','雷反','在空中接住雷'],['dodge','垫步','垫步、闪身；倒地或受击时按垫步键起身也算'],['jump','跳','起跳，还没落地'],['prosthetic','义手忍具',''],['combat_art','战技',''],['attack','进攻','你出了刀，或刀刚被他弹开'],['guard_up','举刀没挡到','按着防御，刀上没接到攻击：没打到你，或者挡不住（危招、按晚了、从背后）'],['none','没有动作','走、跑（按住垫步键冲刺也算跑）、站着、已经落地、松开了防御、刚被打中'],['unsure','看不清','']];
+const RESP=[['deflect','弹开','刀碰上了，完美弹开'],['guard','格挡','刀碰上了，没弹准'],['mikiri','识破','踩住突刺'],['lightning','雷反','在空中接住雷'],['dodge','垫步','垫步、闪身；倒地或受击时按垫步键起身也算；垫步里出的刀也算垫步'],['jump','跳','起跳，还没落地'],['prosthetic','义手忍具',''],['combat_art','战技',''],['attack','进攻','你出了刀，或刀刚被他弹开'],['guard_up','举刀没挡到','按着防御，刀上没接到攻击：没打到你，或者挡不住（危招、按晚了、从背后）'],['none','没有动作','走、跑（按住垫步键冲刺也算跑）、站着、已经落地、松开了防御、刚被打中'],['unsure','看不清','']];
 const RK=['1','2','3','4','5','6','7','8','9','0','-','='], SAY=[['right','程序对'],['wrong','程序不对'],['unsure','看不出来']];
 const $=id=>document.getElementById(id), v=$('v');
 let rec=null, seg=null, cur=null, clip=null, tab='segs', stopAt=null, then_=null, busy=false, lastPlay=null, watched=new Set(), lit=null;
@@ -244,7 +244,7 @@ function samplesHTML(){
  if(!SAM.length)return `<p class="muted">先把录像段看完（每段点“看完了”），再做 ${D.cards} 个样本。</p>`;
  if(!cur)cur=(SAM.find(s=>!LAB[s.id])||SAM[0]).id;
  const s=SAM.find(x=>x.id==cur), l=LAB[cur]||{}, n=SAM.filter(x=>LAB[x.id]).length;
- return `<p><b>到这一下打到你、或金框闪完为止，你最后开始的动作是什么？</b>已标 ${n}/${SAM.length}。</p><ul class="muted"><li>刀碰上了就选弹开、格挡或识破。没碰上，选你最后开始的那个动作。</li><li>金框闪的时候才开始的动作也算，以最后开始的那个为准。</li><li>挨了打也照样选。动作隔了多久不用管，时限由程序按日志算。</li><li>做完之后已经在走、跑、落地、松开防御，选“没有动作”。</li>${s.fired?`<li>这是飞行物：灰框是射出，${s.arrives?'金框是按距离和速度算的到达时刻，不表示打中了你。看到达那一刻。':'到达时刻算不出来，你看它飞到你身边的那一刻。'}</li>`:''}</ul>
+ return `<p><b>到这一下打到你、或金框闪完为止，你最后开始的动作是什么？</b>已标 ${n}/${SAM.length}。</p><ul class="muted"><li>刀碰上了就选弹开、格挡或识破。没碰上，选你最后开始的那个动作。</li><li>金框闪的时候才开始的动作也算，以最后开始的那个为准；垫步里出的刀算那次垫步。</li><li>挨了打也照样选。动作隔了多久不用管，时限由程序按日志算。</li><li>做完之后已经在走、跑、落地、松开防御，选“没有动作”。</li>${s.fired?`<li>这是飞行物：灰框是射出，${s.arrives?'金框是按距离和速度算的到达时刻，不表示打中了你。看到达那一刻。':'到达时刻算不出来，你看它飞到你身边的那一刻。'}</li>`:''}</ul>
  <div class="card sel"><h3>${s.id}　${s.boss_zh}第 ${s.fight} 场　录像 ${fmt(s.video_t0)}</h3><div>${s.move}　<span class="muted">${s.hit}</span></div>
  <div class="bar"><button id="full">▶ 重播（R）</button><button id="slow">▶ 慢放（S）</button><button id="more">▶ 前后多看一点（E）</button></div>
  <div class="opts">${RESP.map(([c,z,d],i)=>`<label><input type="radio" name="fresp" value="${c}" ${l.response==c?'checked':''}><kbd>${RK[i]}</kbd>${z}${d?'<small>'+d+'</small>':''}</label>`).join('')}</div>

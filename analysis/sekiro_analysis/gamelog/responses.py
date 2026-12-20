@@ -485,6 +485,21 @@ def action(a):
     return None, None
 
 
+# a cut out of a step (GroundStepAttack*, owner 2026-12-19: round 3's S030 and round 1's S029, a step and then a cut
+# out of it as Isshin's back-step sweep went by): part of the step it came out of, while that step is within its lead
+STEP_ATTACKS = frozenset(a for a, (state, _, _) in wolf_classes().items() if state.startswith("GroundStepAttack"))
+
+
+def step_behind(starts, i):
+    """The step that the step attack starts[i] came out of: the latest start before it other than a layer or another
+    step attack, when that is a step. (its start, its animation) or None. starts: [(t, animation)]."""
+    for ts, a in reversed(starts[:i]):
+        if is_layer(a) or a in STEP_ATTACKS:
+            continue
+        return (ts, a) if wolf_class(a) == "step" else None
+    return None
+
+
 def doing(timeline, times, start, end):
     """What Wolf was doing as a hit came: his latest action up to `end` (the contact, the window's end, or a
     projectile's arrival). An action started after the window opened counts (a step or a press during it); other
@@ -498,8 +513,14 @@ def doing(timeline, times, start, end):
     Struck by an earlier hit, he is doing nothing of his own. (response, tool, (animation, its start)) or
     (None, None, None). Owner, 2026-12-12: attack (the 12-09 test video at 5:03.1), guard_up (at 5:58.0)."""
     lo = start - max(LEADS.values())
-    near = timeline[bisect_right(times, lo):bisect_right(times, end)]
-    for ts, a in reversed(near):
+    first = bisect_right(times, lo - LEADS["dodge"])           # the step behind a step attack can be a little older
+    near = timeline[first:bisect_right(times, end)]
+    for i in range(len(near) - 1, -1, -1):
+        ts, a = near[i]
+        if ts <= lo:
+            break
+        if a in STEP_ATTACKS and (step := step_behind(near, i)) and step[0] >= start - LEADS["dodge"]:
+            return "dodge", None, (step[1], step[0])
         cls = wolf_class(a)
         if cls in STRUCK:
             return None, None, None

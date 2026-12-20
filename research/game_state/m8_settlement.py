@@ -374,8 +374,15 @@ def last_actions(log, fight):
             opened + (seen[len(seen) // 2] if seen else span[1] if span else responses.BULLET_REACH) if h.kind == "bullet" else \
             fight.start_s + h.end_s + ROUNDING
         out[i] = (None, None, None)
-        for t, a in reversed(log.timeline[bisect_left(log.times, until - 6):bisect_right(log.times, until)]):
+        starts = log.timeline[bisect_left(log.times, until - 6):bisect_right(log.times, until)]
+        for k in range(len(starts) - 1, -1, -1):
+            t, a = starts[k]
             cls, (what, _) = responses.wolf_class(a), responses.action(a)
+            # a cut out of a step is part of that step while the step is within its lead (owner, 2026-12-19)
+            if a in responses.STEP_ATTACKS and (step := responses.step_behind(starts, k)) and \
+                    opened - step[0] <= responses.LEADS["dodge"]:
+                out[i] = ("dodge", opened - step[0], step[1])
+                break
             if cls in responses.STRUCK:
                 break
             if what:

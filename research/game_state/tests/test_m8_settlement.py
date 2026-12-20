@@ -278,3 +278,14 @@ def test_the_recount_times_a_shot_that_met_nobody_by_its_flight():
     shot = hit(9.95, None, "attack", anim=100003018, kind="bullet")
     what, _, anim = st.last_actions(log, fight(shot))[0]
     assert (what, anim) == ("attack", attack)
+
+
+def test_the_recount_takes_a_cut_out_of_a_step_for_the_step():
+    """Owner, 2026-12-19: the recount follows the analysis's rule for a cut out of a step (GroundStepAttack), so the
+    two agree on round 3's S030."""
+    step, cut = 213301, 50313001
+    log = Log(timeline=[(9.785, step), (10.0, cut)])
+    what, age, anim = st.last_actions(log, fight(hit(9.95, None, "dodge")))[0]
+    assert (what, anim) == ("dodge", step) and age == pytest.approx(0.165)
+    log = Log(timeline=[(9.35, step), (10.0, cut)])
+    assert st.last_actions(log, fight(hit(9.95, None, "attack")))[0][::2] == ("attack", cut)

@@ -1013,3 +1013,21 @@ def test_a_shot_that_met_nobody_is_timed_by_its_flight():
     assert responses.shot_reach(fights.Frames([k / 60, None, {}] for k in range(120)), shot) is None     # no places
     assert responses.shot_reach([list(f) for f in frames], shot) is None                                 # a plain list
     assert responses.shot_reach(frames, dict(shot, char="c7110")) is None                                # nobody there
+
+
+def test_a_cut_out_of_a_step_is_part_of_the_step():
+    """Owner, 2026-12-19 (round 3's S030 and round 1's S029: Isshin's back-step sweep, a step and then a cut out of it
+    while the window was open): a GroundStepAttack is part of the step it came out of while that step is within its
+    lead, whatever follows the cut; out of an older step, or of no step, it is an attack as before."""
+    from sekiro_analysis.gamelog import responses
+
+    step, cut, face, slash = 213301, 50313001, 790010, 50300000     # GroundStep_F, GroundStepAttack_F, a face, a slash
+
+    def run(*starts, start=10.0, end=10.233):
+        timeline = list(starts)
+        return responses.doing(timeline, [t for t, _ in timeline], start, end)
+
+    assert run((9.835, step), (10.185, cut)) == ("dodge", None, (step, 9.835))              # S030
+    assert run((9.835, step), (9.9, face), (10.185, cut)) == ("dodge", None, (step, 9.835))  # a layer between
+    assert run((9.4, step), (9.9, cut)) == ("attack", None, (cut, 9.9))                      # the step 0.6 s before
+    assert run((9.6, slash), (9.9, cut)) == ("attack", None, (cut, 9.9))                     # no step behind it
