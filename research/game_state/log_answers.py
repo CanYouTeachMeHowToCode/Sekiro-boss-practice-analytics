@@ -27,8 +27,8 @@ The events come from Wolf's HP in the log instead of the HUD:
     (StandDamageBreak_F 190000, StandDamageBreakDown_FaceDown 190011, StandDeflectBreak 50190100 in the logs; state
     names from his behavior graph). A break that knocks him away (BREAK_BLOW_ANIMS) shares its animation with the plain
     knock-back, so it counts only when his posture value also jumps back to its maximum (from BREAK_FROM or less)
-    within BREAK_ANIM. Not a break: HardDeflectStagger (50190500-50190502, the stagger when the boss knocks Wolf's
-    attack away; once in the 2026-11-28 log, posture unchanged). The posture value counts down from its maximum (420)
+    within BREAK_ANIM. Not a break: HardDeflectStagger (50190500-50190502, Wolf's perfect deflect emptied the
+    boss's posture, plan_m8.md item 17; once in the 2026-11-28 log, posture unchanged). The posture value counts down from its maximum (420)
     to 0; on every break in the logs it jumped back to the maximum at the animation's start, and every other jump was
     a resurrection or a deathblow. On the 2026-11-28 recording this finds the HUD's three breaks and one more (video
     394.4 s, a hit that broke the posture and took HP at once; the owner confirmed it, 2026-11-30: there the bar
@@ -44,7 +44,7 @@ The events come from Wolf's HP in the log instead of the HUD:
     failure. In the 2026-11-30 lightning log: three jump reversals, each -81 HP, the charge one frame after the loss
     and the send 0.73 s after the charge; a reversal with the Sakura Dance combat art takes no HP and has none of these
     states; a jump started too late was hit on the ground (-81 knocked back, -496 shock), one failure. Check, printed:
-    the reversed lightning striking Genichiro, seen as c7110 losing REVERSAL_HP or more in one frame to more than 1 HP
+    the reversed lightning striking Genichiro, seen as c7110 losing a share of his HP after a send (fights.reversal_strikes)
     (3612-4128 in the logs; a drop to 1 is a deathblow, and the drop in the first PLACEHOLDER_S of c7110 is his
     placeholder HP being set); it came 0.95-0.97 s after each reversal's HP loss. The video version's sign, the 打雷
     glyph over Genichiro, is that strike.

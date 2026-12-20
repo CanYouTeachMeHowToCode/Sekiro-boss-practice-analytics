@@ -90,7 +90,10 @@ def match(log: list[Drop], video: list[Drop], video_length_s: float) -> tuple[Al
 def video_drops(video, progress=None) -> tuple[list[Drop], float]:
     """Wolf's HP drops in a video, read from the HP bar 30 times a second, and the video's length in seconds. Times are
     the frames' own timestamps, not frame number / frame rate: a game recording drops frames now and then (Steam's
-    recording of 2026-11-30 drifted 2.5 s from its frame count over 4 minutes), and the log's clock does not."""
+    recording of 2026-11-30 drifted 2.5 s from its frame count over 4 minutes), and the log's clock does not.
+    The bar is read up to its end as the video pipeline reads it (hud_read.hp_cut): with less vitality it is shorter
+    than the strip, and read whole the HUD was missed in most frames around a hit (2026-12-19: one of three drops
+    found in a recording of a save with fewer prayer necklaces)."""
     import cv2
 
     from .. import hud_read, sampling
@@ -101,21 +104,31 @@ def video_drops(video, progress=None) -> tuple[list[Drop], float]:
     total = max(1, int(cap.get(cv2.CAP_PROP_FRAME_COUNT)))
     step = sampling.step(fps)
     scale = cap.get(cv2.CAP_PROP_FRAME_WIDTH) / hud_read.BASE_W
-    times, levels = [], []
+    times, strips = [], []
     n = 0
     while cap.grab():
         if n % step == 0:
             ok, frame = cap.retrieve()
             if ok:
-                hud, hp, _ = hud_read.read_hp(hud_read.columns(mask_overlay(frame), hud_read.HP_ROWS, hud_read.HP_X0,
-                                                               hud_read.HP_X1), scale)
+                strips.append(hud_read.columns(mask_overlay(frame), hud_read.HP_ROWS, hud_read.HP_X0, hud_read.HP_X1))
                 times.append(cap.get(cv2.CAP_PROP_POS_MSEC) / 1000.0)
-                levels.append(hp if hud else None)
         n += 1
         if progress and n % 600 == 0:
             progress(n / total)
     cap.release()
-    return drops_of_series(times, levels), (times[-1] if times else n / fps)
+    return drops_of_series(times, levels_of_strips(strips, scale)), (times[-1] if times else n / fps)
+
+
+def levels_of_strips(strips, scale=1.0) -> list[float | None]:
+    """The HP level of each frame's HP strip (hud_read.columns), None where no HUD was read; read up to the bar's end."""
+    from .. import hud_read
+
+    _, cut = hud_read.hp_cut(strips, scale)
+    levels = []
+    for cols in strips:
+        hud, hp, _ = hud_read.read_hp(cols[:cut] if cut else cols, scale)
+        levels.append(hp if hud else None)
+    return levels
 
 
 def drops_of_series(times: list[float], levels: list[float | None]) -> list[Drop]:

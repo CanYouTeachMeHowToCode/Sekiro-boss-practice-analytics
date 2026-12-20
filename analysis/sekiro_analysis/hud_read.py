@@ -179,6 +179,16 @@ def bar_end(hp, scale=1.0):
     return int(values[k]) if counts[k] >= max(50, 0.3 * len(found)) else None
 
 
+def hp_cut(hp, scale=1.0):
+    """(the cap's column, where each frame's HP strip is read up to) for the HP strips of one video. A shorter bar ends
+    inside the strip: it is read up to and with its cap, so the cap is the last two columns as for the full bar. A bar
+    that ends at the strip's end (every recording before 2026-11-17), or whose cap is not found often enough, is read
+    whole: the cut is None."""
+    end = bar_end(hp, scale)
+    width = len(hp[0]) if len(hp) else 0
+    return end, (end + 2 if end is not None and end < width - 4 else None)
+
+
 def read_line(cols):
     h, s, v, s_above, v_above = (cols[:, i].astype(int) for i in (0, 1, 2, 4, 5))
     red = ((h >= 165) | (h <= 6)) & (s >= 100) & (v >= 75) & ((v - v_above >= 30) | (s - s_above >= 50))
@@ -192,11 +202,8 @@ def series(cache_file, out):
         raise ValueError(f"{cache_file} has no break-line or boss HP strip: rebuild it (hud_pipeline.py <id> --recache)")
     fps = float(d["fps"])
     scale = float(d["scale"]) if "scale" in d else 1.0        # caches from before 2026-11-14 are all 2560×1440
-    end = bar_end(d["hp"], scale)
+    end, cut = hp_cut(d["hp"], scale)
     width = d["hp"].shape[1]
-    # a shorter bar ends inside the strip: read it up to and with its cap, so the cap is the last two columns as for the
-    # full bar; a bar that ends at the strip's end (every recording before 2026-11-17) is read as before
-    cut = end + 2 if end is not None and end < width - 4 else None
     print(f"HP bar: cap at column {end} of {width}" + (f", read up to column {cut}" if cut else ", whole strip"))
     with open(out, "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
