@@ -97,12 +97,12 @@ Sampling intervals have p99 18.0 ms and a longest of 30.2 ms. The shortest obser
 | Record | When |
 | --- | --- |
 | `seen` | a play of the attack starts, one per hit |
-| `would_press` | the hit's window is within the lead: the agent would press guard now. `press` is true only if the boss is locked on, the sample is fresh (within 50 ms of the one before, no gap, stale or out-of-order read) and the game is in the foreground. Unknown blocks like false; `blocked` lists the checks |
+| `would_press` | the hit's window is within the lead: the agent would press guard now. `press` is true only if the boss is locked on, the sample is fresh (within 50 ms of the one before, no gap, stale or out-of-order read), the observation is at most 50 ms old when checked (`age`, from the read's start) and the game is in the foreground. Unknown blocks like false; `blocked` lists the checks; the record keeps `interval_ms` and `age_ms` |
 | `withdrawn` / `dropped` | the play stopped after / before `would_press` |
-| `too_late`, `reached`, `unresolved` | as A0's late, reached and unresolved |
+| `too_late`, `reached`, `unresolved` | as A0's late, reached and unresolved. After a warning, `reached` has `after_warning_ms` and `warning_press` (whether that warning was allowed); files written before 2026-12-19 have `after_press_ms`, which meant the same as `after_warning_ms` |
 | `not_supported` | a warning of any other attack, once per hit |
 
-Live records also carry `read_ms` (the read of the frame) and `latency_ms` (read end to decision). Player inputs are not observed (`player_input: not_observed`); Wolf's animations are in the session file. Only the current and earlier samples reach the policy.
+Every record carries the read's `slot`. Live records also carry `read_ms` (the read of the frame) and `latency_ms` (read end to decision). Player inputs are not observed (`player_input: not_observed`); Wolf's animations are in the session file. Only the current and earlier samples reach the policy.
 
 **Run it.** From the repository root, with the game at the Way of Tomoe rematch (any Python 3.10+, standard library):
 
@@ -115,9 +115,33 @@ python -m research.sekiro_agent.sampling runs <out>/summary_*.json --out <report
 python -m pytest -q research/sekiro_agent/tests
 ```
 
-The live run writes `session_<id>.csv` (the rows it read, companion format plus `fg` and `slot`), `decisions_<id>.jsonl`, `timing_<id>.csv` (one row per read) and `summary_<id>.json`, and stops when the game exits. The replay feeds the session file through the same steps and reports the first record that differs from the live run.
+The live run writes `session_<id>.csv` (the rows it read, companion format plus `fg`, `slot` and `age_ms`), `decisions_<id>.jsonl`, `timing_<id>.csv` (one row per read, with its sample number and slot) and `summary_<id>.json`, and stops when the game exits or on Ctrl+C. The session rows are written after each decision, so writing never delays it, and they carry the age the check used: a replay checks the recorded age, never the replaying machine's clock or the live answer. A log without `age_ms` has an unknown age, which blocks like every unknown check. The replay feeds the session file through the same steps and reports the first record that differs from the live run.
 
-**Shortest live check.** Start the live command, fight the Way of Tomoe rematch for a minute or two with the boss locked on, quit the game. Then: `would_press` records for `3004` with `press: true` while locked on and in the foreground; a `withdrawn` or `dropped` record whenever he cuts `3004` short; `sent` 0 in the summary; the replay's records equal the live run's. Nothing needs to be labelled.
+**Check a live run.** `python -m research.sekiro_agent.shadow check --out <out>` checks the latest session in the folder end to end: the four files and none cut; nothing sent; timing's samples, slots and skipped slots against the session; the replay record by record; Tomoe and the foreground read at least once; no duplicate `would_press` for one hit and no allowed warning with a failed or unknown check; the attack hit by hit (seen, warned, allowed, blocked with each reason, reached after an allowed or a blocked warning, withdrawn, dropped, too late, unresolved); and the paired report (`paired_<id>/`). It writes `check_<id>.json` and gives one verdict:
+
+| Verdict | Means |
+| --- | --- |
+| `pass` | at least one hit of the attack was allowed (`press: true`) and then reached, and nothing above failed |
+| `valid_but_attack_not_covered` | the data is sound, but no hit of the attack was allowed and reached; the reason says why (never seen, all dropped, all blocked with their reasons, or allowed but withdrawn) |
+| `capture_or_replay_problem` | something above failed; the problems are listed in the order found. The exit code is 1 |
+
+**Shortest live run.** In PowerShell, from this checkout, with Sekiro 1.06: start the first command, fight one Way of Tomoe rematch as usual with him locked on, quit the game (or press Ctrl+C in the window), then run the second. Nothing needs labelling; the run stays outside the repository.
+
+```powershell
+$run = Join-Path $env:LOCALAPPDATA ("SekiroA1\" + (Get-Date -Format "yyyy-MM-dd_HHmmss"))
+python -m research.sekiro_agent.shadow live --out $run --sample-hz 120
+python -m research.sekiro_agent.shadow check --out $run
+```
+
+### Before the first live run (review of 2026-12-19)
+
+An independent review (Codex) reproduced three faults on the merged A1 with fake clocks and the repository's synthetic records; all three are fixed and tested:
+
+- **A boss position that cannot be read** stopped the whole recording (`pos=None` from `sekiro_state.character()`). The read now keeps its slot, time and animation, leaves the position empty and the lock-on unknown, which blocks; the next read recovers. A boss record that cannot be read leaves no boss row, as before; the summary counts both (`reader_could_not_read`).
+- **A late wake-up** read an overslept slot and then the next one 0.4 ms later. The slot is now chosen again after every sleep: an overslept slot is skipped, and each skipped slot is counted once, also after a slow read followed by a late wake-up.
+- **A slow read** could still be allowed: the check looked only at the interval between read starts. It now also checks the observation's age, from the read's start to the check, at most 50 ms; both are recorded. A fast read followed by a stall before the check is blocked as well. 50.000 ms passes, 50.001 does not, live and in the replay alike.
+
+Also from the review: `reached` now says how long after the warning and whether that warning was allowed, every record has its slot, and the timing file maps each sample to its slot.
 
 **Verified offline (2026-12-19).** 47 tests: A0's 33 unchanged, and 14 for A1. The frames hold A0's samples and the tracker gives A0's events. On the fixture, `3004` is seen twice and dropped twice without a press, as A0 cancels it; with `--attack 3092` there are seven `would_press`, all blocked by `focus` because the fixture has no foreground column, and seven `reached`. Every prefix of the fixture gives the full run's records; samples read twice decide the same; one past with two futures decides the same until they part. Synthetic records cover a press withdrawn when the play stops, a slow read blocking the press, a boss not locked on, and castle Genichiro's phase 3 (the same `c7110` model) giving no record. A fake live reader over the fixture writes a session that replays to the same records. A scan finds no input or memory-writing call in the agent or its reader.
 
@@ -137,11 +161,11 @@ A second read per game frame can see a new state sooner: on average 4.17 ms inst
 
 **Deciding.** Take 120 Hz into A2 first if both phases, over several recordings, lengthen the short leads or remove late warnings, and the live runs show no new duplicate or wrong decisions and no visible stutter; keep 60 Hz as the fallback. Otherwise, or with too little evidence, stay at 60 Hz. A duplicate warning, a state going back or a stale action approved is a bug to fix with a regression test, never a threshold to tune.
 
-**Verified offline (2026-12-19).** 61 tests: the 47 above unchanged and 14 for sampling. On the ideal 120 Hz input the full and even streams warn at 100.00 ms and the odd stream at 108.33 ms, 8.33 ms later; the same odd slots replayed on a clock of their own would show 0 ms. A 60 Hz game read at 120 Hz repeats every state and still warns once per hit, the phase that reads the new state second warning 8.33 ms later. A play cut after its warning is cancelled, and a recording cut mid-play leaves its hits unresolved, in all three streams. Skipped slots keep their times. The same animation played twice pairs each play with its own; a play one stream missed does not shift the others. Every prefix of each stream gives its events. The fixture split into even and odd gives A0's sparse check again (shortest lead 83.0 and 82.1 ms). The schedule skips overdue slots, a fake 120 Hz session records every read's timing and replays to its own records, and the scan of the agent's sources (now including `sampling.py`) finds no input or memory-writing call. On the owner's two 60 Hz development logs, split into 30 Hz streams as a check of the tool, all 188 hits pair with none unmatched or renumbered.
+**Verified offline (2026-12-19).** 61 tests: the 47 above and 14 for sampling (76 since the review fixes: 15 more, and the synthetic A1 rows now carry the age a live run writes). On the ideal 120 Hz input the full and even streams warn at 100.00 ms and the odd stream at 108.33 ms, 8.33 ms later; the same odd slots replayed on a clock of their own would show 0 ms. A 60 Hz game read at 120 Hz repeats every state and still warns once per hit, the phase that reads the new state second warning 8.33 ms later. A play cut after its warning is cancelled, and a recording cut mid-play leaves its hits unresolved, in all three streams. Skipped slots keep their times. The same animation played twice pairs each play with its own; a play one stream missed does not shift the others. Every prefix of each stream gives its events. The fixture split into even and odd gives A0's sparse check again (shortest lead 83.0 and 82.1 ms). The schedule skips overdue slots, a fake 120 Hz session records every read's timing and replays to its own records, and the scan of the agent's sources (now including `sampling.py`) finds no input or memory-writing call. On the owner's two 60 Hz development logs, split into 30 Hz streams as a check of the tool, all 188 hits pair with none unmatched or renumbered.
 
 **Not measured yet.** No 120 Hz recording and no native run exist. CPU cost, game frame time, scheduling at 120 Hz and the leads it gives are unknown.
 
-**Shortest live steps.** (1) `shadow live --sample-hz 120` through one normal Way of Tomoe rematch, then `sampling paired` on its session: this is the same-fight comparison. (2) Later, during normal practice, sessions at 60, 120, 120 and 60 Hz, then `sampling runs` on their summaries. Nothing needs labelling.
+**Shortest live steps.** (1) The live run above at 120 Hz: `check` writes its same-fight comparison. (2) Later, during normal practice, sessions at 60, 120, 120 and 60 Hz, then `sampling runs` on their summaries. Nothing needs labelling.
 
 ## A2 acceptance order (not started)
 

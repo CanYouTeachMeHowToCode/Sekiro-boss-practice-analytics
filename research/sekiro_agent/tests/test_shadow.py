@@ -27,9 +27,9 @@ def of(records, kind):
     return [r for r in records if r["kind"] == kind]
 
 
-def checked(rows, locked="1", fg="1"):
-    """Synthetic rows with the lock-on and foreground read."""
-    return [dict(r, locked=locked, fg=fg) for r in rows]
+def checked(rows, locked="1", fg="1", age_ms="1.000"):
+    """Synthetic rows with the lock-on, foreground and observation age read, as a live session writes them."""
+    return [dict(r, locked=locked, fg=fg, age_ms=age_ms) for r in rows]
 
 
 def synthetic_frames(rows):
@@ -62,15 +62,16 @@ def test_3004_cut_short_is_seen_and_dropped_without_a_press():
     assert len(of(records, "not_supported")) == 11          # every warning of the fixture is of another attack
 
 
-def test_3092_would_press_seven_times_but_focus_was_not_read():
+def test_3092_would_press_seven_times_but_age_and_focus_were_not_read():
     records, _ = run(fixture_frames(), 3092)
     pressed = of(records, "would_press")
     assert [r["hit"] for r in pressed] == list(range(1, 8))
-    assert all(r["press"] is False and r["blocked"] == ["focus"] for r in pressed)
-    assert all(r["checks"] == {"locked": True, "fresh": True, "focus": None} for r in pressed)
+    assert all(r["press"] is False and r["blocked"] == ["age", "focus"] for r in pressed)
+    assert all(r["checks"] == {"locked": True, "fresh": True, "age": None, "focus": None} for r in pressed)
     assert all(0 < r["to_go_ms"] <= 100.0 + 1 for r in pressed)
     reached = of(records, "reached")
-    assert [r["hit"] for r in reached] == list(range(1, 8)) and all(r["after_press_ms"] > 0 for r in reached)
+    assert [r["hit"] for r in reached] == list(range(1, 8))
+    assert all(r["after_warning_ms"] > 0 and r["warning_press"] is False for r in reached)
 
 
 def test_every_prefix_gives_the_full_runs_records():
@@ -93,7 +94,8 @@ def test_repeated_samples_change_no_decision():
         rows += [dict(r) for r in g] + [dict(r, t_perf=f"{float(r['t_perf']) + 0.001:.4f}") for r in g]
     once, _ = run(fixture_frames(), 3092)
     twice, _ = run(synthetic_frames(rows), 3092)
-    strip = lambda rs: [{k: v for k, v in r.items() if k not in ("sample", "t", "after_press_ms")} for r in rs]  # noqa: E731
+    strip = lambda rs: [{k: v for k, v in r.items() if k not in ("sample", "t", "after_warning_ms", "interval_ms")}  # noqa: E731
+                        for r in rs]
     assert strip(twice) == strip(once)
 
 
