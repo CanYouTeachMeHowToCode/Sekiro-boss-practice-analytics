@@ -872,6 +872,8 @@ Resurrection is not part of `v3.1.0` (see "Deferred — Resurrection Mapping").
 
 # V4 — Automated Gameplay Analysis
 
+**First release: `v4.0.0` (2026-12-20).** It holds Milestones 1–3, 5 and 6, the private test of Milestone 4, and three more bosses: Owl (Father), Genichiro, Way of Tomoe and Isshin, the Sword Saint. Milestones 7 and 8 come in later 4.x releases (owner decision).
+
 ## Core Question
 
 > **What actually happened during this fight without asking the player to manually record everything?**
