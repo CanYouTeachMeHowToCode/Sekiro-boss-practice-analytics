@@ -1,6 +1,6 @@
 # Sekiro Agent
 
-**Research prototype · A0 offline replay (complete) · A1 shadow mode (complete: live run passed 2026-12-20) · A2 perfect deflects (dry-run prototype, Windows validation pending) · Genichiro, Way of Tomoe**
+**Research prototype · A0 offline replay (complete) · A1 shadow mode (live run passed 2026-12-20) · A2 perfect deflects (dry runs only, full live combo pending) · Genichiro, Way of Tomoe**
 
 Can we warn about an upcoming attack using only the frames seen so far, then cancel the pending response if the boss changes course?
 
@@ -181,7 +181,7 @@ A second read per game frame can see a new state sooner: on average 4.17 ms inst
 
 ## A2: perfect deflects (dry only)
 
-**Round 2 · 2026-12-20.** Run from the repository root. Choose a new, empty directory outside the checkout for each run. The tracked fixture exercises the interrupted attack. The following commands use PowerShell.
+**Round 3 · 2026-12-21.** Run from the repository root. Choose a new, empty directory outside the checkout for each run. The tracked fixture exercises the interrupted attack. The following commands use PowerShell.
 
 ```powershell
 $out = Join-Path $env:TEMP ("SekiroA2-" + [guid]::NewGuid().ToString("N"))
@@ -199,11 +199,12 @@ python -m research.sekiro_agent.a2 check --out "$live"
 
 - `replay` accepts companion or A1 logs (.csv or .csv.gz). Missing focus or age leaves proposals advisory. The CLI has no device mode. `live` defaults to 60 Hz. The command above explicitly selects the 120 Hz experiment.
 - `trace.jsonl` contains sample-level events and *virtual* edge times, all with `sent: false`. `report.json` separates each plan and its blockers from the player's M8 observations. `agent_deflect_rate` stays null. A simulated release time is an ideal timer deadline or an earlier cancellation, with the processing sample recorded separately.
-- The v2 live report adds actual Hz, skipped slots, read-to-decision and difficulty snapshot durations in `sampling`. The corresponding files are `session.csv` and `timing.csv`. Run `check` on the recording version. The replay verifies the trace, timing, hashes and post-fight comparison.
+- The v3 live report keeps whole-session `sampling` and adds `sampling.boss_present`. It uses `session.csv` and `timing.csv` after the session ends. The new group gives first and last presence in seconds, actual Hz, skipped slots, gaps, slots skipped immediately after snapshots and read-to-decision latency (n, p50, p99, max). Only adjacent reads that both contain the target contribute to frequency and skipped slots.
+- `check` verifies both v2 and v3 recordings under their recorded rules. It recomputes both sampling groups and leaves the original files intact. For v2 it returns the additional figures in the command output. To test the current policy against a v2 session, run `replay` on its CSV in a new output directory. A single CSV lacks the live timing data.
 - Read `coverage_by_play` for counts. The second decision uses the actual first response of the player. A plain guard fails the first deflect even when the second hit has a `guard_reverse` proposal. The `lockout` field gives the stop sample, reason and subsequent reached windows.
 - The profile in [deflect.py](deflect.py) is an uncalibrated timing hypothesis. Override fields with an optional `--profile` JSON file (seconds, distance in game units). Keep one profile for both sampling rates. Never copy these values into a live controller as measured input latency.
 
-**Verified in the review workspace.** 192 tests passed. A0 and A2 each matched on all 1,200 fixture prefixes. The two `3004` candidates were cancelled before either window. The standing allowlist, guard reversal, player re-raise and read bounds were checked with synthetic data. The [round 2 review](A2_HANDOFF.md) still requires private log replays and a read-only Windows run.
+**Verified in the review workspace.** 214 tests passed. A0 and A2 each matched on all 1,200 fixture prefixes. The two `3004` candidates were cancelled before either window. Five synthetic v2 directories passed the new check without any file changes. The owner's round 2 Windows recording contained three interrupted plays and no reached `3004` window. The [round 3 handoff](A2_HANDOFF.md) lists the two private logs and the original Windows directory for independent comparison.
 
 The goal (owner, 2026-12-19), on normal and hard difficulty alike: every melee hit that would touch Wolf and can be deflected with the sword gets a perfect deflect. A plain guard is a failure, even without HP lost. No holding the guard as a fallback and no mashing: one new press per hit, its release scheduled when it is pressed. The first version handles Tomoe's `3004` only, standing at close range, locked on. A2 to A8 are developed and tested on the owner's double-hard save (Kuro's Charm given back, Demon Bell rung); normal mode is re-checked with a frozen version and reported apart, and a double-hard success never stands in for it. Each session records the charm and the bell (`game_status.py`: checked; otherwise the owner's word or unknown). The design, the mechanics checked against the game files and the owner's logs, the interfaces and the verification plan are in [ARCHITECTURE.md](ARCHITECTURE.md) ("A2 完美弹开").
 
@@ -216,7 +217,7 @@ The owner started A2 on 2026-12-20, after the live A1 run was checked, for offli
 
 The owner's files and development logs support a short press. All 76 observed releases began at 0.299 s or later. Pressing again during a raise that touched nothing incurred a penalty in 42 of 43 cases. There was no penalty in 22 re-presses after release or 116 after a melee deflect. The five complete December 9 pairs and one December 20 pair show the player deflecting twice with a protected re-raise. The other December 20 pair began with a guard, followed by a direct raise and a player deflect.
 
-The round 1 review found 9 direct raises during 22 guard reactions and no `299060` in those reactions. The earliest observed direct raise was 0.100 s into the reaction. Round 2 uses this as the default lower bound for game reads in `guard_reverse`. The press-to-guard delay, shortest hold and re-press gap remain uncalibrated.
+The round 2 review covered ten development logs. Of 21 presses during 46 guard reactions, 20 produced a direct raise and one incurred a penalty. The earliest acceptances were 0.033 s and 0.067 s. Round 3 retains the conservative 0.100 s floor and caps reads by TAE reference 227 for seven guard reactions. Three medium deflect reactions now share the small deflect rules, switching from protection to direct re-raise at 0.300 s. The press-to-guard delay, shortest hold and re-press gap remain uncalibrated.
 
 ## Where this goes
 

@@ -1,68 +1,107 @@
-# A2 第二轮交接 · 巴流弦一郎 3004 只读空跑
+# A2 第三轮交接 · 巴流弦一郎 3004 只读空跑
 
-2026-12-20 · Codex 离线修复和自测，Claude Code 独立复核，负责人操作游戏、决定后续授权。
+2026-12-21 · **离线验收通过。待 Claude 在负责人电脑上核对三份原始数据。** 第二轮实机的三套 3004 都在第一刀前中断。采集和回放已有实机证据，完整二连的实时规划仍缺证据。
 
-**离线回归通过，等待第二轮私人日志复跑与 Windows 只读空跑。** 第一刀的普通格挡仍算玩家这次弹开失败。第二刀的规划依赖玩家第一刀的实际结果。两次虚拟按下、玩家弹开、回放一致均无法证明 Agent 自动弹反成功。
-
-| 对象 | 核对值 |
+| 版本 | 核对值 |
 | --- | --- |
-| 已合并基线 | `dev` 的 `28361fb7a54a47d36cb6bbbc657f2605d1005c6e` |
-| 第一轮 | 代码 `c33bd4b3e415eee85b7a632e20f94440dad1480b`，受审快照 `f19b7ef4997d3ba61c8c39e62f2a04ebfd019a78`，相差 5 份文档 |
-| 第二轮待审代码 | [`91fa8a7`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/commit/91fa8a7d8861ac10ee20837ee62645848d2e489f) · `91fa8a7d8861ac10ee20837ee62645848d2e489f`。本交接随下一笔纯文档提交发布，最终 SHA 用下方 `$tip` 核实 |
-| 分支与范围 | `feature/agent-a2-dry-run`，未合并。实体 `1120830`、动画 `3004`、同次两击、近距离锁定。只改 `research/sekiro_agent/` 下的 A2、测试和文档 |
-| 授权 | 离线、自动测试、实机只读空跑。禁止发键、安装输入驱动、读取实体按键、写游戏、录屏或训练。保持正式 Companion、`analysis/`、`backend/`、M8 盲测集和 `dev` 不动。Claude 不提交、不推送、不合并 |
+| 基线 | `dev` 在复核时为 `28361fb7a54a47d36cb6bbbc657f2605d1005c6e`。分支 `feature/agent-a2-dry-run` 未合并 |
+| 第二轮受审快照 | `828c3d821046f78c74b72c18140b81908e5ffc38`，代码 `91fa8a7d8861ac10ee20837ee62645848d2e489f`，两者只差 5 份文档 |
+| 第三轮代码与测试 | [30bd70d](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/commit/30bd70d7121fa5a3ca1a8318f06a87f38dab5dab) · `30bd70d7121fa5a3ca1a8318f06a87f38dab5dab`，直接接在 `828c3d8` 后。下一笔仅更新交接等文档，第 4 节的 `$tip` 给出最终提交 |
+| 范围 | 只改 `research/sekiro_agent/`。实体 `1120830`、近距离锁定、同次播放的两击。A0 事件和 A1 行为不变 |
 
-## 1. 独立复核与处理清单
+只允许离线开发、自动测试和实机只读空跑。负责人操作游戏。禁止发键、读取实体按键、安装输入驱动、写游戏、录屏或训练。正式 Companion、`analysis/`、`backend/` 和 M8 正式盲测集保持原状。Claude 只审查，不改代码、不提交、不推送、不合并。原始日志、游戏文件及输出留在负责人本机。
 
-已在第一轮快照上复现两项 P1 和可离线复现的 P2。先运行新增的失败测试，再改实现。下表第一轮行号属于 `f19b7ef`，第二轮行号属于 `91fa8a7`。原始日志、TAE 时间和附录 A、B 的数字来自负责人提供的《Sekiro_A2_第一轮独立审查_Claude.md》，本轮未在负责人电脑上重测。
+**判读边界**　第一刀普通格挡仍算玩家该刀弹开失败。第二刀的计划依赖玩家第一刀的真实结果。`input="not_observed"`、`sent=0`、`agent_deflect_rate=null`。模拟按下、玩家弹开、回放一致都不能证明 Agent 自动弹反成功。
 
-| 项目 | 第一轮证据 | 第二轮处理与边界 |
-| --- | --- | --- |
-| P1-1 已修 | `wolf_state.py:31–38`、`deflect.py:107–108`。合成序列中 `0/203/401` 各 47 次第一刀决策均为 `busy`。`responses.py:143` 的收刀集合还漏了 `50203011` | `wolf_state.py:10–42` 单列 A2 白名单。30 个允许 ID 均能出 `standing`。表中 71 个名称含 Sprint 的 ID 均未出第一刀计划。五类排除原因见下节 |
-| P1-2 已修 | `deflect.py:96–99` 和 `tests/test_a2.py:88–91`。`sequence(GUARD)` 只有第一刀模拟，第二刀 23 次 `guard_recovery`，另 1 次 `await_first` | `deflect.py:92–103,134–151` 限 6 个格挡反应。只允许一次直接重举的模拟按下。用反应中玩家重举、无按键 0.600 s 后收刀两条序列替换 8 帧后回到 300 的假设 |
-| P2-1 仅补证据 | `deflect.py:17–24,75–76` 的接触假设未覆盖部分远端样本 | 14 击以首次读到架势或 HP 下降为结算。判定开始后第 1、2、3 帧分别 10、2、2 击。第 3 帧两击均为 12-09 播放 126，距离 2.19、2.22。超过 2 个单位仅 n=2。按负责人决定保留原参数，不能把 0–2 帧当作全距离事实 |
-| P2-2 已修 | `evaluation.py:79–84` 只给最高覆盖等级，提前量未标时钟 | `evaluation.py:9–18,34–50,114–129` 增加按套计数、玩家依赖与接触时钟说明。第一刀普通格挡唯一配对时记录 `player_deflect_success=false`。Agent 成功率仍为 null |
-| P2-3 保持整局锁停，已补报告 | `dry_run.py:135–137` 在已出现无拦截提议后遇检查失败会锁停 | `evaluation.py:65–83` 记录首次锁停样本、原因、所有失败检查、后续到达及其中未模拟的击数。继续采样，不自动恢复 |
-| P2-4 已修 | `dry_run.py:105–107` 抛错。只改在线路径仍会在战后 `analysis/sekiro_analysis/gamelog/chains.py:237` 把 NaN 转成整数时报错 | `dry_run.py:105–114,128,148–149` 与 `a2.py:61–82` 跳过目标时间无效的动画环、按样本计数，保留原始输入和时钟。已进入保护性锁停条件时照常虚拟松开。战后只在自动清理的临时 CSV 中将对应 Boss 的 `raw` 留空，报告列出样本号。缺口附近的 M8 配对需人工检查 |
-| P2-5 已修 | `tests/test_shadow.py:163` 漏扫 `game_status.py`。在内存中给文件文本加禁止符号，原测试未报警 | 扫描 Agent 模块、两个 Windows 读取器和已导入的本地分析依赖。回归测试对两个读取器及 `fights.py`、`responses.py` 注入文本标记，均能检出。只改测试，静态扫描不代替独立审查 |
-| P2-6 已修，实机待验 | `a2.py:107–112,168–170` 缺等待和耗时统计。`sekiro_state.py:90–120` 对游戏未运行、访问失败均用 `SystemExit` | `a2.py:90–118,139–167,193–237` 只在游戏未运行时每 3 s 重试，打不开进程、模块或版本不符则退出。按实测时钟汇总采样、决策和快照，`check` 复算。假读取器已测，Windows 表现待核 |
-| P2-7 已修 | `deflect.py:94–95,116–117` 无引用 227 上界。构造反应已过 0.820 s、距窗口还有 0.200 s，旧版仍给计划 | `deflect.py:17–18,104–118,140–144` 对 `50130101/50130102` 限 0.800/0.700 s。`50130100` 仅保留已有保护段。未核实的中力度弹开暂不规划。普通格挡 `50120201/50120202` 按 P1-2 单独处理 |
-| 第 6 节 未改，待负责人决定 | `analysis/sekiro_analysis/gamelog/responses.py:128` 的格挡保护注释与附录 B 不一致 | 由负责人决定是否另开 M8 复核。A2 不假设普通格挡产生 `299060`，未修改共享定义 |
+## 1. 独立核实与处理结果
 
-### 白名单、窗口与证据
+先核对 GitHub 两个版本、共享文档和受审快照的 50 个文件，再跑原版 192 项测试。`828c3d8` 上补测试后，规划有 21 个用例失败，报告有 6 个用例失败，然后才修改实现。以下旧行号均指 `828c3d8`。本地仅复核代码、固定样本和合成数据。TAE、10 份开发记录、14 击逐击重算、两次历史回放和 Windows 数据均采用《Sekiro_A2_第二轮独立审查_Claude.md》及负责人给出的结果。
 
-- 第一刀允许待机 `0`、转身 `10–11`、走起步/循环/停止 `100–103/200–203/300–303`、跑起步/循环/停止 `400–403/500–503/600–603`，以及已开始收刀的 `50203010/11/12`。附录 A 的 373 次标准举刀里，移动共 298 次，含原白名单 35 次。其余方向来自同族扩展。另有收刀后再按 22 次、受罚 0 次。新范围只用于第一刀，保留原第二刀一般恢复的停步条件。
-- 冲刺举刀 `50203001` 缺验证。喝药、出刀收招、自己的刀被弹、义手、垫步分别记录 `item`、`own_attack`、`own_attack_deflected`、`prosthetic`、`step`。取得各自动画可取消窗口前不放行。
-- 附录 B 的 22 次普通格挡里，反应中再按的 9 次均直接出 `50203002`，最早 0.100 s。22 次均未见 `299060`。7 次无按键收刀在 0.600–0.801 s。TAE 的 `50120100/50120101` 引用 227 覆盖 0–0.9333 s。按负责人决定，游戏读到的下限统一用新增 `guard_reverse_min=0.100`，这两个反应上限取 0.9333 s，其余有日志证据的 `50120102/50120104/50120201/50120202` 取 0.600 s。这个保守上限不覆盖附录 B 的 0.717 s 样本。没有证据的格挡不规划。单次重举的时间差不能当作输入延迟。
-- 令 `s = 当前采样时间 − 狼当前同一反应的动画进度`，预测接触区间为 `[L,H]`，延迟为 `[dmin,dmax]`，余量为 `m`。`guard_reverse` 和 `direct_repress` 共享下列公式，窗口从游戏读到按键起持续 0.200 s。`[a,b]` 是相对反应起点的可读区间。弹开后直接重举取 `a=0.300`，其余界限见上表。
+| 项目 | 独立核实及第三轮处理 |
+| --- | --- |
+| 接触说明，已修 | `evaluation.py:14` 和原交接第 179 行把不同时间混为一谈。按第 2 节更正报告和测试。未改任何配对、结算或提前量算法 |
+| 格挡下限，保留 | `deflect.py:32` 原注释只覆盖首批观察。更新证据，`guard_reverse_min` 仍为 0.100 s。构造接触在反应后 0.120 s，仍因覆盖不足而拒绝 |
+| 格挡上限与范围，已修 | `deflect.py:15`、`deflect.py:96`。旧版 `50120102` 在反应后 0.800 s 接触时无解，`50120105` 被排除。新版两者均可给 `guard_reverse`，最晚读入受引用 227 限制 |
+| 中力度弹开，已修 | `deflect.py:105` 的旧保护集合排除了三个中力度反应。新版按 0.300 s 分支，保留完整覆盖、延迟和上次松开的限制 |
+| `50130100`，已修 | `deflect.py:116` 的旧表没有此项。原保护段保留，补直接重举上限 0.700 s |
+| Boss 在场采样，已修 | `a2.py:90` 只统计全程。新增 `sampling.boss_present`，沿用 A1 的在场定义，仅战后读取已落盘的两个 CSV。没有新增实时读取 |
+| 旧目录兼容，已修 | `a2.py:207` 和 `a2.py:211` 会比较旧统计和报告文字。仅替换旧说明也会触发 `report differs from replay`。现按格式复算原决策，校验旧字段，并返回新增统计，见第 3 节 |
+
+第二轮的 P1-1、P1-2 及 P2-2 至 P2-7 继续做回归。未发现新的 P0 或需要另改的在线缺陷。P2-1 的远距反例和 P2-3 的整局锁停均按负责人决定保留，未决项见第 6 节。
+
+## 2. 时间、证据与反应表
+
+### M8、游戏结算读数和 A0 窗口
+
+`sim_lead_to_human_contact_s = M8 接触时刻 − 虚拟按下时刻`。`analysis/sekiro_analysis/gamelog/responses.py:765` 对该击的 `contacts` 取最早时间，无接触为 `None`。核对时按击列出 `kind`、`t` 和 `contact_s`，与架势或 HP 首次下降的游戏结算读数、A0 到达时刻分列。`42/1` 用到了掉血事件，不能把所有接触都当成狼反应动画开始。
+
+| 14 击的差值 | 负责人逐击重算 |
+| --- | --- |
+| M8 接触减游戏结算读数 | **−0.4 至 34.2 ms**。10 击约 33 ms。12-09 的 96/2、126/1、126/2 共 3 击约 17 ms。12-20 的 42/1 是普通格挡，掉血时刻使差值约 0 ms |
+| M8 接触减 A0 窗口到达 | **33–67 ms**。不统一减帧，不据此改接触预测 |
+
+### 只改第二刀已核实的反应
+
+时间均相对同一次反应起点，表内限制的是**游戏读到按键**的时刻。来源为第二轮回执第 5 节及负责人决定。引用 227 给直接重举窗口，228 给保护段，412 标记自动重举。
+
+| 第一刀反应 | 允许的第二刀分支和读入边界 |
+| --- | --- |
+| 普通格挡 `50120100`、`50120101`、`50120102`、`50120104`、`50120105` | `guard_reverse`，0.100–0.9333 s。新增的 `50120105` 与 `50120100` TAE 相同，有一次直接出 `50203002` 的日志证据 |
+| 普通格挡 `50120201`、`50120202` | `guard_reverse`，0.100–1.7667 s |
+| `50120103`、`50120200`、`50120205` | 只有 TAE，缺反应中按键样本，继续排除 |
+| `50120301`、`50120000` | 前者 227 到 1.7 s 才开始，后者出现过 `50203007` 惩罚，继续排除。其他未核实格挡也不规划 |
+| 小力度弹开 `50130100`、`50130101`、`50130102` | 反应进度小于 0.300 s 用 `protected`。从 0.300 s 起用 `direct_repress`，上限依次为 0.700、0.800、0.700 s |
+| 中力度弹开 `50130200`、`50130201`、`50130202` | 228 在 0–0.300 s，412 在 0.300 s，227 在 0–1.300 s。前段同小力度，直接重举从 0.300 s 到 1.300 s |
+
+- 10 份开发记录共有 46 次普通格挡反应，期间 21 次按键中 20 次直接重举，1 次受罚，0 次 `299060`。`50120104` 在 0.033 s、`50120105` 在 0.067 s 已接受按键，放行反应的引用 227 从 0 s 生效。0.100 s 是保守下限。典型 3004 反应后约 0.400 s 接触，覆盖公式本身已要求读入约 0.250 s 以后。
+- 198 次中力度弹开反应中有 59 次反应内按键，47 次出 `299060`、12 次出 `50203002`。只有弹开的 `protected` 才用 0.300 s 的自动重举覆盖第二刀，提前读入及覆盖都要满足余量。接近边界可能已无可行解，不能补按。普通格挡只计划一次直接重举，不假定保护或自动重举。
+- 令 `s = 当前样本时间 − 当前反应进度`，接触为 `[L,H]`，延迟为 `[dmin,dmax]`，余量为 `m`。格挡和弹开后的直接重举都从读入起覆盖 0.200 s。若表中读入范围为 `[a,b]`，则虚拟按下须同时满足以下两式。
 
 ```text
 earliest = max(H + m − 0.200 − dmin, s + a − dmin, 上次虚拟松开 + release_gap)
 latest   = min(L − m − dmax, s + b − dmax)
 ```
 
-首次没有上次松开时忽略该项。交集为空或已迟到则不按。每个推进样本重算，仲裁器对每击至多批准一次。观察到玩家 `50203002` 或 `299060` 后不再给这次第二刀补计划。保护段 `protected` 仅用于已允许的小力度弹开，与格挡直接重举分开。
+无上次松开就忽略该项。已过期、交集为空或观察到玩家 `50203002`、`299060` 后不再规划。每击至多模拟一次按下。默认延迟 2–4 帧、接触 0–2 帧、余量 1 帧、按住 3 帧、间隔 2 帧、距离门限 3.0 均未改。每帧为 1/60 s，60 和 120 Hz 共用同一套未校准假设。
 
-除新增下限外，`Profile` 保持延迟 2–4 帧、接触 0–2 帧、余量 1 帧、按住 3 帧、间隔 2 帧、距离门限 3.0。每帧为 1/60 s。60 和 120 Hz 共用一套假设，输入时延尚未校准。
+第一刀白名单仍为 30 个 ID。待机 `0`，转身 `10–11`，走跑起步、循环和停步 `100–103`、`200–203`、`300–303`、`400–403`、`500–503`、`600–603`，以及已开始收刀的 `50203010/11/12`。冲刺、出刀及收招、自己的刀被弹、义手、喝药、垫步、跳跃和空中攻击继续排除。第二刀一般恢复仍限停步。
 
-## 2. 固定版本并复现离线验收
+## 3. 解读新报告和旧目录
 
-在负责人仓库根目录用 PowerShell 操作。若当前就是对应的干净检出，可省去新建 worktree。保留其他工作。对照负责人转发的最终 SHA，如有额外实现变更先停下核对版本。
+`tomoe-3004-dry-v3` 的实机 `report.json` 保留原 `sampling.actual_hz`、`skipped_slots`、`read_to_decision_ms` 和 `snapshot_ms`。全程跳槽含首读之前的空槽。新增的 `sampling.boss_present` 与全程统计一起由 `check` 复算。`a2.py:102` 对齐 `session.csv` 和 `timing.csv` 的样本、槽位、时钟，`a2.py:120` 统计在场部分。快照和采样汇总不参与决策。
+
+| 在场字段 | 复算口径 |
+| --- | --- |
+| `start_s`、`end_s` | 目标实体首次和最后一次被读到的 `t_sample_start` 减全程首读开始时间，单位秒。沿用 `shadow.py:572` 的实体筛选。出现目标 Boss 行就计入，即使动画环为空。同模型的其他实体不计 |
+| `actual_hz` | 同 `shadow.py:589`，只取前后两次相邻采样都在场的间隔。间隔数除以这些间隔的总秒数。多次进出时不跨离场段。重复读取也计入 |
+| `skipped_slots`、`skip_gaps` | 对上述相邻样本求 `本次 slot − 上次 slot − 1`。分别报告缺失槽位总数和出现缺口的间隔数 |
+| `skipped_slots_after_snapshot` | 缺口前一次采样的 `snapshot_ms` 非空就累计该缺口中的全部缺失槽位。耗时恰为 0 也算快照 |
+| `read_to_decision_ms` | 所有在场样本的 `1000 × (t_decide − t_sample_start)`，输出 `n`、`p50`、`p99`、`max`。包含单独出现的样本。无在场样本时 n 和跳槽数为 0，起止和耗时统计为 null。无有效间隔时频率为 null |
+
+**对回执第 7 节的一点保留**　25 个跳槽中仅 1 个紧跟快照，足以描述时间上的相邻程度，不能单独排除快照影响。受审版 `a2.py:149` 先记录决策，`a2.py:156` 附近另测快照，`shadow.py:535` 在下次读取前调度。按上表逐个列出正缺口及前一个 `snapshot_ms` 可以复算相邻数，两个 CSV 无法分解所有停顿原因。合成测试 `test_boss_sampling_excludes_startup_and_absence_and_counts_slots_not_gaps` 还验证了 3 处缺口共 6 个槽位，其中 3 个紧跟快照。
+
+- `check` 只读核验完整实机目录。v3 复算并比较两组统计，删改在场组会失败。v2 用第二轮反应表重放，验证原轨迹、计数、原全程统计、历史说明文字摘要和三个文件的哈希。旧版没有在场组，复算值只出现在 `check` 的返回结果中。旧报告原封保留，时间解释以第 2 节为准。
+- `replay` 才对旧 CSV 使用第三轮规则。在新目录生成报告，不回写原目录。单个 CSV 不能提供完整实机计时，离线报告不生成 `sampling`。仅凭 v2 的 `replay_identical` 不能推断第三轮计划是否相同。
+- `coverage_by_play` 按战斗、实体、播放、动画分组。任一刀未到达归 `not_reached_or_interrupted`。均到达时，按模拟 0、1、2 刀分别归 `reached_without_simulation`、`partial`、`both_simulated`。`lockout` 保留首次停机样本、原因、全部拦截项和停机后到达的击数，另列其中此前未模拟的击数。整局锁停不自动恢复。
+
+## 4. 固定版本与离线复现
+
+在仓库根目录用 PowerShell 核对负责人转发的最终 SHA，保留原工作区。已有对应的干净检出可以省去新建 worktree。
 
 ```powershell
 git status --short --branch
 git fetch origin feature/agent-a2-dry-run
 if ($LASTEXITCODE -ne 0) { throw "fetch failed" }
 $tip = (git rev-parse FETCH_HEAD).Trim()
-$first = "f19b7ef4997d3ba61c8c39e62f2a04ebfd019a78"
-$code = "91fa8a7d8861ac10ee20837ee62645848d2e489f"
-git merge-base --is-ancestor $first $code
-if ($LASTEXITCODE -ne 0) { throw "unexpected round 1 revision" }
-git merge-base --is-ancestor $code $tip
+$base = "828c3d821046f78c74b72c18140b81908e5ffc38"
+$code = "30bd70d7121fa5a3ca1a8318f06a87f38dab5dab"
+git merge-base --is-ancestor $base $code
 if ($LASTEXITCODE -ne 0) { throw "unexpected round 2 revision" }
+git merge-base --is-ancestor $code $tip
+if ($LASTEXITCODE -ne 0) { throw "unexpected round 3 revision" }
 git diff --quiet $code $tip -- . ':(exclude)research/sekiro_agent/*.md'
-if ($LASTEXITCODE -ne 0) { throw "code moved after round 2" }
-git diff --name-status $first $tip
+if ($LASTEXITCODE -ne 0) { throw "code moved after round 3" }
+git diff --name-status $base $tip
 $review = Join-Path $env:TEMP ("SekiroReview-" + [guid]::NewGuid().ToString("N"))
 git worktree add --detach "$review" $tip
 if ($LASTEXITCODE -ne 0) { throw "worktree creation failed" }
@@ -82,15 +121,16 @@ python -m research.sekiro_agent.replay --log $fixture --lead-ms 100 --check-pref
 python -m research.sekiro_agent.a2 replay --log $fixture --out "$root\fixture"
 ```
 
-| Codex 本轮实跑 | 结果 |
+| Codex 实测 | 结果 |
 | --- | --- |
-| 环境和来源 | Linux，Python 3.12.16，pytest 9.2.0。按 GitHub blob SHA 核对第一轮 49 个文件，包含 Agent、两份读取器、分析依赖、表和样本。第二轮代码提交 8 个文件与测试工作区逐一核对。工作区为文件子集，本地 Git 快照号不用作交接版本 |
-| 全部 Agent 测试 | 第一轮原样 134 项通过，第二轮 192 项通过。`tests/test_a2.py` 覆盖计划，`tests/test_a2_report.py` 覆盖统计、损坏输入、假读取器与计时，`tests/test_shadow.py` 补扫描 |
+| 环境与文件 | Linux、Python 3.12.16、pytest 9.2.0。工作区为按 GitHub 文件哈希核对的子集，交接版本以 GitHub 提交为准。第三轮 6 个代码和测试文件逐个核对一致 |
+| 全部 Agent 测试 | **214 项通过**。含 A0/A1 回归、无发键扫描、两端延迟、失效、玩家重举、无效动画环、锁停、假读取器及报告防篡改测试 |
 | 固定样本 SHA-256 | `857b6a70f35a03c9041175fdcb13d9c9e35caf4e45d149efaabdf90c9786ee62` |
-| A0 | 1,200 个样本，13 候选、11 预警、11 到达、2 取消、0 未决，1,200 个前缀一致。未改 A0 或 A1 运行代码 |
-| A2 | 2 候选、15 决策、2 取消，0 次模拟按下，0 次发送。`no_reached_3004`，按套为 1 套中断，其余为零。19 条在线记录，1,200 个前缀一致。该样本不能验证完整二连 |
+| A0 | 1,200 个样本，13 候选、11 预警、11 到达、2 取消、0 未决。1,200 个前缀一致 |
+| A2 | 2 候选、15 决策、2 取消，0 次模拟按下，0 次发送。`no_reached_3004`，1 套中断。19 条在线记录，1,200 个前缀一致 |
+| 跨版本合成目录 | 先用 `828c3d8` 生成 5 份 v2 目录，再用第三轮 `check` 全部通过，20 个文件哈希未变。第三轮另做 `replay`，中断、`50130101`、`50120101` 三组逐条一致。`50120105`、`50130201` 两组首个分歧都在样本 49，第二刀从排除变为等待计划，整套模拟按下各由 1 次变为 2 次 |
 
-单独验证 A2 所有前缀，仅比较在线记录。输入结束的结算不参与。
+A2 前缀只比较在线输出，排除输入结束时才生成的结算。
 
 ```powershell
 @'
@@ -108,81 +148,86 @@ print(len(groups), len(full))
 '@ | python -
 ```
 
-最小复现用合成序列。下面的编号从 0 起，均为本轮离线结果。完整测试还覆盖自定义下限、最慢读入越过上界、无可行解、重复采样、失焦和被中断。
+合成复现可单跑以下测试。`test_reference_227_caps_latest_read_including_worst_delay` 让反应进度等于上限减 0.100 s，距接触还有 0.180 s，验证 `latest + delay_max` 恰好卡在上限。进度再前推 0.050 s 时无解。`test_deflect_switches_to_direct_at_protection_boundary` 验证 0.300 s 恰好切换为直接重举，也验证玩家先重举后停止规划。
 
 ```powershell
-@'
-import sys
-sys.path.insert(0, "research/sekiro_agent/tests")
-import test_a2 as T
-for anim in (0, 203, 401, 1200, 50203001):
-    ds = T.of(T.run(T.sequence(initial=anim, frames=48)), "decision")
-    print(anim, sorted({d["plan"]["branch"] for d in ds if d["plan"]}))
-for after in (None, (61, (50203002,)), (55, (T.GUARD, 299060)), (85, (50203010,))):
-    trace = T.run(T.sequence(T.GUARD, frames=90, after=after))
-    plans = [d for d in T.of(trace, "decision") if d["key"][-1] == 2 and d["plan"]]
-    assert plans and all(d["plan"]["branch"] == "guard_reverse" for d in plans)
-    offsets = [d["plan"]["earliest"] + T.Profile().delay_min - (d["t"] - d["wolf_elapsed"]) for d in plans]
-    assert min(offsets) >= T.Profile().guard_reverse_min - 1e-9
-    print(after, plans[0]["sample"], plans[-1]["sample"], round(min(offsets), 4),
-          [(r["sample"], r["reason"]) for r in T.of(trace, "sim_down")])
-'@ | python -
+python -m pytest -q research/sekiro_agent/tests/test_a2.py -k "guard or deflect or reference_227 or repress or standing"
+python -m pytest -q research/sekiro_agent/tests/test_a2_report.py
 ```
 
-- `0/203/401` 第一刀均有 `standing`，`1200/50203001` 均无。默认格挡样本 49 开始有计划，最早可读下界约为反应后 0.250 s，由本例接触区间决定。0.100 s 只是下限。
-- 无玩家重举时第二刀模拟按下在样本 64，仅一次。玩家在 61 重举或 55 出保护层时，最后一次提议分别在 60 或 54，第二刀无模拟按下。无按键收刀出现在 85，距格挡起点 36 帧。
-- `test_corrupt_time_while_held_keeps_raw_capture_and_checks` 在样本 41、42 注入时间无效的合成动画环。应看到 2 个被拦截样本、41 锁停并提前虚拟松开，随后两击仍到达。原始 CSV 保留原始读数，回放、报告与 `check` 均完成。
+## 5. Claude 在负责人电脑上复跑三份数据
 
-## 3. Claude 在负责人电脑上复跑
+以下是第二轮实测基准及第三轮预期，**第三轮本机结果待填**。完整二连的第二刀只涉及小力度弹开或 `50120101` 格挡，新增规则没有命中这些记录。实机三套均被打断。预期三份数据的逐样本计划和模拟次数均不变。不要把计划行数、出过计划的击数和模拟按下数混在一起。
 
-以下为第一轮审查回执的基准和第二轮预测。**第二轮真实套数、计划数、模拟次数和锁停情况均待核。** 只使用原开发记录，核对完整哈希并在本机留档。把 `$dec09`、`$dec20` 分别设为已确认的开发日志和 A1 原始 `session_*.csv`，不补造字段，不改参数，不使用 M8 正式盲测集。
+把 `$dec09`、`$dec20` 分别指向原始开发日志和 A1 会话 CSV，`$live2` 指向第二轮 A2 实机目录。先核对完整哈希、采样数和原 Profile，下列回放命令对应默认 Profile。保留旧目录和字段原状。
 
 ```powershell
 Get-FileHash -Algorithm SHA256 -Path $dec09,$dec20
+Get-ChildItem -File "$live2" | Get-FileHash -Algorithm SHA256
+python -m research.sekiro_agent.a2 check --out "$live2"
+Get-ChildItem -File "$live2" | Get-FileHash -Algorithm SHA256
 python -m research.sekiro_agent.a2 replay --log "$dec09" --out "$root\dec09"
 python -m research.sekiro_agent.a2 replay --log "$dec20" --out "$root\dec20"
-foreach ($name in "dec09","dec20") {
+python -m research.sekiro_agent.a2 replay --log "$live2\session.csv" --out "$root\live-replay"
+foreach ($name in "dec09","dec20","live-replay") {
     $r = Get-Content -Encoding UTF8 -Raw "$root\$name\report.json" | ConvertFrom-Json
-    $r | Select-Object samples,counts,coverage_by_play,lockout,m8_masked_boss_samples,sent,agent_deflect_rate | ConvertTo-Json -Depth 5
-    $r.hits | Select-Object key,result,@{n='first_branch';e={$_.first_plan.branch}},sim_down,sim_up,alignment,player_deflect_success,reasons,blocked | ConvertTo-Json -Depth 5
+    $r | Select-Object samples,counts,coverage_by_play,lockout,m8_unmatched,sent,agent_deflect_rate | ConvertTo-Json -Depth 5
+    $r.hits | Select-Object key,result,first_plan,sim_down,sim_up,alignment,player_deflect_success,reasons,blocked | ConvertTo-Json -Depth 5
 }
 ```
 
-| 输入或播放 | 应核对的变化 |
+| 数据 | 回放应见的计划、模拟与配对 |
 | --- | --- |
-| 12-09，SHA-256 前缀 `8a1a1ed0`，109,496 样本 | 基准为 5 套完整、4 套中断，10 到达、8 取消、0 未决，M8 唯一配对 10/10。预期 `coverage_by_play` 为 4 套中断、5 套到达但未模拟，其他为 0 |
-| 12-09 五套完整的第一刀 | 第一轮 0/5 出计划。现在应开始看到 `standing`，重点找 `401` 和 `203`。分别列出播放 16、60、94、96、126 的首个计划样本或未出原因。若整段只有出刀收招、义手或已经举刀，仍可能没有计划。不要硬设 5/5 |
-| 12-09 第二刀 | 核验玩家弹开后的 `protected` 和玩家 `299060` 后的 `observed_repress`。旧日志缺前台与观测年龄，`focus` 和 `age` 仍拦截所有计划，两刀合计 0 次模拟按下。请再核对播放 126 两击的结算帧、距离与 M8 反应起点 |
-| 12-20，SHA-256 前缀 `455f18d2`，21,877 样本，120 Hz | 基准为 2 套完整、2 套中断，4 到达、4 取消、0 未决，M8 唯一配对 4/4。首轮仅 67/1 有模拟按下。先核对按套统计，再看每击，勿把预期当作实测 |
-| 42/1 与 42/2 | 第一刀 `50300110` 应细分为 `own_attack`，玩家普通格挡仍算失败。第二刀在 `50120101` 期间应由 `guard_recovery` 变为 `guard_reverse` 提议。若玩家先重举 `50203002`，随即停止提议。列出首个计划、可读区间和首次观察重举的样本。不能要求产生第二刀模拟按下 |
-| 67/1 与 67/2 | 第一刀对照首轮 `standing` 模拟时刻 94.2757 s。第二刀对照 `protected` 目标 94.533 s 和读取 `299060` 的 94.525 s。若顺序不变，第二刀仍应被玩家先行重举阻止 |
-| 101、136 | 预期仍在约 0.233 s 取消，归入中断。检查 `own_attack` 等细分原因。若出现锁停，报告首次触发与后续到达，不据此修改门限 |
+| 12-09，SHA-256 前缀 `8a1a1ed0`，109,496 样本 | 9 套，4 中断、5 到达但未模拟。10 击到达、8 取消、0 未决，M8 唯一配对 10/10。旧日志无前台和观测年龄，所有计划被 `focus`、`age` 拦截，**0 次模拟按下** |
+| 12-09 五套完整二连 | 第一刀 16 在 s87186、126 在 s103053 起有 `standing`，126 的 s103048 距离 3.3，s103091 已过期。60、94 为 `own_attack`，96 为 `prosthetic`，均无第一刀计划。五个第二刀均为 `protected`，后转 `observed_repress` |
+| 12-20，SHA-256 前缀 `455f18d2`，21,877 样本 | 4 套，2 中断、1 到达但未模拟、1 部分模拟，M8 唯一配对 4/4。101 和 136 约 0.233 s 取消。**仅 67/1 有 1 次模拟按下** |
+| 12-20 播放 42 | 42/1 从 `own_attack` 转 `raised`，玩家普通格挡，`player_deflect_success=false`。42/2 在 s8312 的 `50120101` 出 `guard_reverse`，目标 69.575 s。s8338 读到玩家 `50203002`，转 `observed_repress`，没有第二刀模拟。分列预测接触 69.709–69.742 s、结算读数 69.7251 s、M8 接触 69.758 s |
+| 12-20 播放 67 | 67/1 `standing` 虚拟按下 94.2757 s，松开 94.3257 s。67/2 `protected` 目标 94.533 s，94.5253 s 已观察到玩家 `299060`，停止规划 |
+| 12-21 第二轮 Windows 目录，29,736 样本 | v2 `check` 应有 67 条记录，`replay_identical=true`。17、83、135 分别约 0.550、0.250、0.117 s 取消。3 套均在第一刀之前中断，**0 计划、0 模拟按下**，`no_reached_3004`，M8 无该招击打、未配对 0。三份数据预期均无锁停，发送 0，Agent 成功率 null |
 
-沿用第一轮 12-20 的 21 个截断点，并在新增首个计划、玩家重举或锁停处补查前缀。若与原记录有分歧，附最早样本、播放键、狼基础动画与新写入、计划分支、检查结果。将预测接触、虚拟边沿、结算读数和 M8 反应起点分列。切勿用动画反推实体按键时刻。
+### Windows 目录的采样对照
 
-## 4. Windows 只读空跑
+比较新版 `check` 返回值和本机独立计算，允许展示精度差异。旧版 `report.json` 本身不会新增字段。核对第 2 加载段的 95 次快照均为 `charmless_active=true`、`demon_bell_active=true`，不要用读盘或未稳定记录判难度。
 
-确认前述检查无安全或采集阻塞后，用新的仓库外目录。只开一个读取器，负责人自行加载 1.06 双难存档、锁定并正常打一局巴流单独复战。可在游戏启动前验证等待。结束后在终端按 Ctrl+C 等待写完报告，或退出游戏。禁止由 Agent 操作游戏。
+| 口径 | 时段、频率与槽位 | 从开始读取到决策，单位 ms |
+| --- | --- | --- |
+| 全程 | 约 250.7 s，118.63 Hz，343 个跳槽，其中 283 个在启动后前 30 s。250 次难度快照 | n=29,736，p50 0.408，p99 1.483，max 约 33.6 |
+| 目标 Boss 在场 | 约 105.5–200.7 s，119.74 Hz，25 个跳槽分 22 处，1 个跳槽紧跟快照 | p50 约 0.59，p99 约 1.94，max 约 12.1。回执未给精确 n，请从 CSV 独立计数，回填 n 和精确起止时刻 |
+
+### 定位第一个分歧
+
+将 `$old09` 和 `$old20` 指向第二轮相同输入的回放输出目录。若未保留，在 `828c3d8` 独立检出中对两个原 CSV 分别运行同一 `a2 replay`，输出到新的仓库外目录。按原顺序比较在线记录，忽略依赖会话结束原因的 `final`，另查最终松开、取消与未决。以下脚本同时统计有计划的决策行、有计划的击数和虚拟按下次数，遇差异打印第一对不同记录及最早样本。
 
 ```powershell
-python -m research.sekiro_agent.a2 live --sample-hz 120 --out "$root\live"
-python -m research.sekiro_agent.a2 check --out "$root\live"
+@'
+import json, sys
+from itertools import zip_longest
+from pathlib import Path
+
+def online(directory):
+    with (Path(directory) / "trace.jsonl").open(encoding="utf-8") as f:
+        return [r for r in map(json.loads, f) if not r.get("final")]
+
+for old, new in zip(sys.argv[1::2], sys.argv[2::2], strict=True):
+    left, right = online(old), online(new)
+    for path, rows in ((old, left), (new, right)):
+        plans = [r for r in rows if r.get("plan")]
+        print(path, "plan rows", len(plans), "planned hits", len({tuple(r["key"]) for r in plans}),
+              "virtual downs", sum(r["kind"] == "sim_down" for r in rows))
+    for i, (a, b) in enumerate(zip_longest(left, right)):
+        if a != b:
+            print("first differing sample", min(r["sample"] for r in (a, b) if r is not None),
+                  "record", i, "old", a, "new", b)
+            raise SystemExit(1)
+    print("online records match", len(left))
+'@ | python - "$old09" "$root\dec09" "$old20" "$root\dec20" "$live2" "$root\live-replay"
 ```
 
-| 证据 | 核查口径 |
-| --- | --- |
-| `session.csv` 与 `trace.jsonl` | 原始观测、`slot`、仲裁前 `age_ms`、计划、拒绝、虚拟按下与松开、到达与取消。真实发送恒为 0，所有记录 `sent=false`。无物理键记录 |
-| `timing.csv` 与 `report.json.sampling` | 实际频率用读取间隔数除以首末开始时间差。跳槽数含首读前的空槽。`read_to_decision_ms` 从读取开始到决策完成。`snapshot_ms` 单独测量决策后每秒一次的难度快照。两者报 n、p50、p99、max。对照快照后一个样本的跳槽，检查是否有周期性卡顿 |
-| `settings` | 选同一加载段狼已稳定时的 `charmless_active` 和 `demon_bell_active`，各自注明自动核验、玩家确认或未知。冲突、空白或读不到狼时不可声称自动核验 |
-| `coverage_by_play` | 按战斗、实体、播放、动画分组。任一刀未到达归 `not_reached_or_interrupted`，逐击 `unresolved` 仍保留。两刀均到达时按模拟 0、1、2 刀归 `reached_without_simulation`、`partial`、`both_simulated`。有多类时 `coverage=mixed`，无候选时四类全 0 |
-| `lockout` | 无锁停时为 null。锁停时记录从 0 起的 `sample`、首个 `reason` 和全部 `blocked`。`reached_after_stop` 仅数该样本之后到达的 3004 击次，`unsimulated_reached_after_stop` 再排除锁停前已模拟的击次。两数均不预测能否获批。正常结束原因单看 `end` |
-| `hits` 与 `m8_unmatched` | 检查双向唯一配对、漏配、歧义。`sim_lead_to_human_contact_s` 是 M8 接触时刻减虚拟按下。审查 14 击中，狼反应动画开始比结算读数晚 33–50 ms，约 2–3 游戏帧。无接触时不填，不统一减帧 |
-| `check` | v2 复算记录、计数、锁停和采样统计，校验会话、轨迹及计时文件哈希。旧 v1 空跑用原版 `check`，已有 CSV 仍可用新版 `replay`。`replay_identical` 只能证明确定性 |
+如有变化，先报告首个分歧的 `sample`、`slot`、播放键、狼动画与进度、新写入、计划区间、拦截和虚拟边沿，再核对原始样本。统计有差异时先找第一个在场标志、相邻槽差、快照标记或计时值不同的样本。沿用第二轮 12-09 的 7 个和 12-20 的 24 个截断点，重点核对 s8313、s8336、s8337 和首次分歧前后。保留反例，不调参对齐总数。
 
-原始文件与 `check` 输出保留在本机，注明提交、记录来源、操作者和难度。空跑 `input="not_observed"`、`sent=0`、`agent_deflect_rate=null`。缺报告或验证失败时保留现场。未同步采集的视频、实际收帧时刻和实体操作无法事后补回，当前数据只供规则回归。以后专门采集前另行确定授权与同步方法，本轮不追加录制。
+## 6. 未修、补查和负责人待决
 
-## 5. 交接回执与待决事项
-
-1. Claude 分别给离线、12-09、12-20 和 Windows 空跑标明通过、失败或证据不足，附实测版本、环境、命令、样本数、每套结果、两刀示例、锁停、时序、难度及首个分歧。只给脱敏摘要，保持独立判断。发现真实发送、重复批准、未来信息、失效后补批、未松开或错误归功，立即停止并上报。
-2. Claude 本机补查 `50130100`、中力度弹开和 4 个仅有日志支持的格挡反应的引用 227。首轮架构文档曾写中力度到 1.3 s，第二轮按负责人决定暂不采用。核对早于 0.100 s 的已有证据和上述远距两击。证据不够就保留未知，禁止为此监听或发送按键。
-3. 留给负责人决定是否另查 M8 注释和实际依赖，是否在更多远距样本后改接触或距离参数，以及以后是否调整整局锁停。五类排除动作等 TAE 取消窗口明确后再评估。真实输入校准、控制、训练与合并均须另行授权，不属于本轮退出条件。
+1. **Claude 本机补查。** 分别给离线、12-09、12-20、旧实机目录标注通过、失败或证据不足。附实测 SHA、环境、首个分歧或逐条一致证据、两组采样统计、难度和脱敏结果。若发现重复批准、未来信息、失效后补批、未松开、真实发送或错误归功，立即停止并上报。
+2. **目前保留。** 早于 0.033 s 的普通格挡接受情况和未放行反应仍缺证据。距离大于 2 的样本只有 12-09 播放 126 两击，距离 2.19 和 2.22，均在判定起点后第 3 帧结算。保留 0–2 帧假设及距离门限，明确它无法覆盖这两个反例。请仅在已有开发记录和 TAE 中补查其他距离、反应和排除动作的可取消窗口。M8 `responses.py` 的注释和逻辑留给负责人另行决定。
+3. **负责人决定是否再打一次只读空跑。** 三份原始记录的复核无需新开游戏。若另打一局，目标是观察完整 3004，使用仓库外新目录并按 [README](README.md) 运行 `live`、`check`。由负责人全程操作，分开报告计划、拦截、模拟和玩家结果。对跳槽原因如需额外测量，先确定验证方法。第二轮三套中断无法验证实机完整规划。
+4. **后续授权。** 输入延迟、最短按住和再按间隔仍未校准。控制、训练与合并均未开展。跨路线保留报告版本、代码版本和来源。历史记录缺少同步画面、真实收帧时刻和实体操作，不能事后补齐。B 线专门采集前再定同步方案与授权，本轮不增加采集。
