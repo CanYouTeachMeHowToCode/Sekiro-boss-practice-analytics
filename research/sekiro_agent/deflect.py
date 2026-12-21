@@ -10,12 +10,25 @@ NORMAL = responses.PRESSES[50203000][1]
 REVERSE = responses.PRESSES[50203002][1]
 PROTECTION = responses.REPRESS_KEPT
 
-# End of reference 227, in seconds of the *same* reaction. For the four
-# log-only guards use the earliest unforced release (round 1 review, Appendix B).
-GUARD_END = {50120100: 0.9333, 50120101: 0.9333, 50120102: 0.6,
-             50120104: 0.6, 50120201: 0.6, 50120202: 0.6}
-DIRECT_END = {50130101: 0.8, 50130102: 0.7}
-PROTECTED_DEFLECTS = {50130100, 50130101, 50130102}
+# TAE reference 227 ends in seconds of the same reaction (round 2 review, §5).
+# Guard eligibility also requires evidence for the direct raise in development logs.
+GUARD_END = {50120100: 0.9333, 50120101: 0.9333, 50120102: 0.9333,
+             50120104: 0.9333, 50120105: 0.9333, 50120201: 1.7667, 50120202: 1.7667}
+DIRECT_END = {50130100: 0.7, 50130101: 0.8, 50130102: 0.7,
+              50130200: 1.3, 50130201: 1.3, 50130202: 1.3}
+# The six deflects share reference 228 until 0.3 s and 412 at 0.3 s.
+PROTECTED_DEFLECTS = frozenset(DIRECT_END)
+
+
+@dataclass(frozen=True)
+class ReactionWindows:
+    """Replay can verify a previous recording with its original evidence tables."""
+    guard_end: dict[int, float]
+    direct_end: dict[int, float]
+    protected: frozenset[int]
+
+
+REACTIONS = ReactionWindows(GUARD_END, DIRECT_END, PROTECTED_DEFLECTS)
 
 
 @dataclass(frozen=True)
@@ -29,7 +42,9 @@ class Profile:
     hold: float = 3 * FRAME
     release_gap: float = 2 * FRAME
     max_distance: float = 3.0
-    guard_reverse_min: float = 0.100  # earliest observed acceptance (n=9), not measured input latency
+    # Conservative floor. Across 10 development logs, raises were accepted at
+    # 0.033 s (50120104) and 0.067 s (50120105). TAE reference 227 starts at 0 s.
+    guard_reverse_min: float = 0.100
 
     def __post_init__(self):
         if any(type(x) not in (int, float) or not math.isfinite(x) or x < 0 for x in astuple(self)):
@@ -71,7 +86,7 @@ class FirstHit:
                     self.reaction, self.anim = kind, anim
 
 
-def propose(event, wolf, prior, profile, last_up, first_end):
+def propose(event, wolf, prior, profile, last_up, first_end, *, reactions=REACTIONS):
     """Return (proposal, reason). It expires unless recomputed on another advancing sample.
 
     Contact is a forecast from current animation progress at 1x, never a claim of contact.
@@ -95,14 +110,14 @@ def propose(event, wolf, prior, profile, last_up, first_end):
         if prior.reaction == "guard":
             if wolf.state != "guard" or wolf.anim != prior.anim:
                 return None, "guard_ended"
-            if wolf.anim not in GUARD_END:
+            if wolf.anim not in reactions.guard_end:
                 return None, "unverified_guard"
             # The first guard failed. A single new raise starts at the game
             # read, with neither the protected layer nor an automatic raise.
             branch, width = "guard_reverse", REVERSE
-            read_bounds = start + p.guard_reverse_min, start + GUARD_END[wolf.anim]
+            read_bounds = start + p.guard_reverse_min, start + reactions.guard_end[wolf.anim]
         elif prior.reaction == "deflect" and wolf.state == "deflect" and wolf.anim == prior.anim:
-            if wolf.anim not in PROTECTED_DEFLECTS:
+            if wolf.anim not in reactions.protected:
                 return None, "unverified_deflect"
             # First reaction is the clock. Only use protection if the automatically
             # renewed window covers the contact range and we can still enter in time.
@@ -112,10 +127,10 @@ def propose(event, wolf, prior, profile, last_up, first_end):
                     return None, "no_protected_coverage"
                 branch, protection_end = "protected", edge
             else:
-                if wolf.anim not in DIRECT_END:
+                if wolf.anim not in reactions.direct_end:
                     return None, "unverified_direct_repress"
                 branch, width = "direct_repress", REVERSE
-                read_bounds = edge, start + DIRECT_END[wolf.anim]
+                read_bounds = edge, start + reactions.direct_end[wolf.anim]
         elif wolf.state != "ready":
             return None, wolf.state
         elif wolf.anim not in STOPS:

@@ -5,7 +5,7 @@ import math
 
 from . import replay, shadow
 from .arbiter import Arbiter
-from .deflect import FirstHit, Profile, propose
+from .deflect import REACTIONS, FirstHit, Profile, propose
 from .wolf_state import WolfTracker
 from sekiro_analysis.gamelog import attribution
 
@@ -32,8 +32,9 @@ def record(key, kind, **data):
 
 
 class DryRun:
-    def __init__(self, profile=Profile()):
+    def __init__(self, profile=Profile(), *, reactions=REACTIONS):
         self.profile = profile
+        self.reactions = reactions
         self.tracker = replay.make_tracker(100.0)  # A1's warning is a reference only
         self.wolf = WolfTracker()
         self.arbiter = Arbiter(profile)
@@ -82,7 +83,8 @@ class DryRun:
             return e, None, "already_simulated"
         if dist is None or dist > self.profile.max_distance:
             return e, None, "unknown_distance" if dist is None else "out_of_range"
-        plan, reason = propose(e, wolf, prior, self.profile, self.arbiter.executor.last_up, WINDOWS[1][1])
+        plan, reason = propose(e, wolf, prior, self.profile, self.arbiter.executor.last_up,
+                               WINDOWS[1][1], reactions=self.reactions)
         return e, plan, reason
 
     def step(self, rows, measure_age=None):

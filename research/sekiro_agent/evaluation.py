@@ -9,9 +9,12 @@ MATCH_S = 2 / 60  # observed vs interpolated window start, on the same log clock
 INTERPRETATION = {
     "second_hit": "The second plan depends on the player's actual first-hit outcome. "
                   "Two simulated presses do not demonstrate independent control.",
-    "sim_lead_to_human_contact_s": "M8 contact (Wolf reaction start) minus virtual down. "
-                                   "Reaction began about 2 frames after settlement "
-                                   "(33–50 ms in the 14 reviewed hits).",
+    "sim_lead_to_human_contact_s": (
+        "M8 contact (earliest matched event) minus virtual down. In the 14 reviewed hits, "
+        "M8 contact minus the game settlement reading ranged from -0.4 to 34.2 ms. "
+        "10 were about 33 ms, 3 about 17 ms (12-09 plays 96/2, 126/1 and 126/2), "
+        "and the 12-20 guard 42/1 about 0 ms (HP loss). "
+        "M8 contact followed A0 window arrival by 33–67 ms. No fixed frame offset."),
     "reached_after_stop": "Observed 3004 windows strictly after the stop sample. "
                           "unsimulated_reached_after_stop excludes prior virtual downs. "
                           "Neither count predicts which presses would have been approved.",

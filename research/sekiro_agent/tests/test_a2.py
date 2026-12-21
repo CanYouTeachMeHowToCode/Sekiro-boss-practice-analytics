@@ -84,15 +84,17 @@ def test_face_layer_does_not_resurrect_a_start_or_hide_protection():
 @pytest.mark.parametrize("reaction,after", [
     (DEFLECT, (54, (DEFLECT, 299060))), (GUARD, (61, (50203002,))),
     (GUARD, (55, (GUARD, 299060))), (DEFLECT, (53, (50203002,))),
+    (50120105, (61, (50203002,))), (50130201, (53, (50130201, 299060))),
+    (50130202, (53, (50203002,))),
 ])
 def test_a_players_existing_repress_never_suggests_a_third(reaction, after):
     trace = run(sequence(reaction, after=after))
     assert len(of(trace, "sim_down")) == 1
     later = [d for d in of(trace, "decision") if d["sample"] >= after[0]]
     assert later and all(d["reason"] == "observed_repress" and d["plan"] is None for d in later)
-    if reaction == GUARD and after[1] == (50203002,):
+    if reaction in (GUARD, 50120105) and after[1] == (50203002,):
         plans = [d for d in of(trace, "decision") if d["key"][-1] == 2 and d["plan"]]
-        assert plans and all(d["wolf_anim"] == GUARD and d["plan"]["branch"] == "guard_reverse"
+        assert plans and all(d["wolf_anim"] == reaction and d["plan"]["branch"] == "guard_reverse"
                              and d["sample"] < after[0] for d in plans)
 
 
@@ -115,7 +117,7 @@ def test_standing_whitelist_and_all_sprint_names():
         assert down["key"][-1] == 1 and down["reason"] == "standing", anim
     sprints = {a for a, (name, _, _) in responses.wolf_classes().items() if "Sprint" in name}
     assert {160, 1200, 50203001} <= sprints
-    for anim in sprints | {12, 104, 204, 604, 50203015, 9999999}:
+    for anim in sprints | {12, 104, 204, 604, 201001, 50203015, 50308000, 9999999}:
         trace = run(sequence(initial=anim, frames=48))
         assert not any(d["plan"] for d in of(trace, "decision")), anim
 
@@ -130,7 +132,7 @@ def test_excluded_actions_keep_their_reason(anim, reason):
     assert decisions and all(d["reason"] == reason and d["plan"] is None for d in decisions)
 
 
-@pytest.mark.parametrize("anim", [50120100, 50120101, 50120102, 50120104, 50120201, 50120202])
+@pytest.mark.parametrize("anim", [50120100, 50120101, 50120102, 50120104, 50120105, 50120201, 50120202])
 def test_guard_reverse_covers_contact_once_from_game_read(anim):
     trace = run(sequence(anim))
     first, second = of(trace, "sim_down")
@@ -152,7 +154,7 @@ def test_guard_reverse_covers_contact_once_from_game_read(anim):
             assert early <= second["at"] + p.delay_min <= second["at"] + p.delay_max <= late
 
 
-@pytest.mark.parametrize("anim", [50120103, 50120105, 50120200, 50120301, 50129910])
+@pytest.mark.parametrize("anim", [50120103, 50120200, 50120205, 50120301, 50120000, 50129910])
 def test_unverified_guards_do_not_plan(anim):
     trace = run(sequence(anim))
     assert not any(d["plan"] for d in of(trace, "decision") if d["key"][-1] == 2)
@@ -166,9 +168,10 @@ def reaction_plan(kind, anim, elapsed, remaining, profile=Profile(), prior_anim=
 
 @pytest.mark.parametrize("kind,anim,end", [
     ("guard", 50120100, 0.9333), ("guard", 50120101, 0.9333),
-    ("guard", 50120102, 0.6), ("guard", 50120104, 0.6),
-    ("guard", 50120201, 0.6), ("guard", 50120202, 0.6),
-    ("deflect", 50130101, 0.8), ("deflect", 50130102, 0.7),
+    ("guard", 50120102, 0.9333), ("guard", 50120104, 0.9333), ("guard", 50120105, 0.9333),
+    ("guard", 50120201, 1.7667), ("guard", 50120202, 1.7667),
+    ("deflect", 50130100, 0.7), ("deflect", 50130101, 0.8), ("deflect", 50130102, 0.7),
+    ("deflect", 50130200, 1.3), ("deflect", 50130201, 1.3), ("deflect", 50130202, 1.3),
 ])
 def test_reference_227_caps_latest_read_including_worst_delay(kind, anim, end):
     # Synthetic longer gap. At the maximum delay only 33 ms of the press interval remain.
@@ -190,9 +193,34 @@ def test_guard_minimum_is_a_read_bound_and_not_a_press_delay():
         Profile(guard_reverse_min=-0.01)
 
 
+@pytest.mark.parametrize("anim", [50120102, 50120104, 50120105])
+def test_guard_limits_keep_conservative_floor_and_allow_late_reads(anim):
+    # Contact at +0.12 would require a game read earlier than +0.100.
+    assert reaction_plan("guard", anim, 0.05, 0.07) is None
+    near = reaction_plan("guard", anim, 0.05, 0.2)
+    assert near.earliest + Profile().delay_min - 1.95 == pytest.approx(0.100)
+    late = reaction_plan("guard", anim, 0.05, 0.75)
+    assert late.branch == "guard_reverse"
+    assert 0.6 < late.earliest + Profile().delay_min - 1.95
+    assert late.latest + Profile().delay_max - 1.95 <= 0.9333
+
+
 @pytest.mark.parametrize("anim", [50130100, 50130200, 50130201, 50130202])
-def test_direct_repress_needs_a_verified_end(anim):
-    assert reaction_plan("deflect", anim, 0.31, 0.2) is None
+def test_deflect_switches_to_direct_at_protection_boundary(anim):
+    protected = reaction_plan("deflect", anim, 0.05, 0.35)
+    assert protected and protected.branch == "protected"
+    assert protected.latest + Profile().delay_max < 1.95 + 0.3
+    # Too late to use protection, too early for direct re-raise.
+    assert reaction_plan("deflect", anim, 0.299, 0.10) is None
+    for elapsed in (0.3, 0.31):
+        direct = reaction_plan("deflect", anim, elapsed, 0.2)
+        assert direct and direct.branch == "direct_repress"
+        assert direct.earliest + Profile().delay_min >= 2.0 - elapsed + 0.3
+        assert direct.latest + Profile().delay_max <= 2.0 - elapsed + (0.7 if anim == 50130100 else 1.3)
+        event = Event(1, 2.0, "progress", 1, syn.TOMOE, 2, 3004, 2, 1.2, 1.0)
+        prior = FirstHit("deflect", anim, second_raise=True)
+        assert propose(event, Wolf("deflect", anim, elapsed), prior, Profile(), None, 0.9333) == (
+            None, "observed_repress")
 
 
 def test_original_parameter_defaults_are_unchanged():
@@ -202,9 +230,18 @@ def test_original_parameter_defaults_are_unchanged():
     assert responses.PRESSES[50203002] == (0.0, 0.2)
 
 
-def test_no_unverified_medium_deflect_plan():
-    trace = run(sequence(50130201))
-    assert not any(d["plan"] for d in of(trace, "decision") if d["key"][-1] == 2)
+@pytest.mark.parametrize("anim", [50130200, 50130201, 50130202])
+def test_medium_deflect_protects_once_and_needs_automatic_coverage(anim):
+    trace = run(sequence(anim))
+    assert [d["reason"] for d in of(trace, "sim_down")] == ["standing", "protected"]
+    assert reaction_plan("deflect", anim, 0.05, 0.50) is None
+    assert reaction_plan("deflect", anim, 0.05, 0.20) is None
+
+
+@pytest.mark.parametrize("anim", [50130000, 50130300, 50130301])
+def test_deflect_outside_verified_families_is_still_excluded(anim):
+    assert reaction_plan("deflect", anim, 0.05, 0.35) is None
+    assert reaction_plan("deflect", anim, 0.31, 0.2) is None
 
 
 def test_guard_prefixes_match_when_the_player_represses_or_waits():
