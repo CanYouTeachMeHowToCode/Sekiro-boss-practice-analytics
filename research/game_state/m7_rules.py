@@ -24,6 +24,9 @@ MET_STAM = {
     ("owl-father", "backflip", 1, 3005, "attack", 1): 15,
     ("owl-father", "backflip", 2, 3005, "attack", 1): 15,
     ("genichiro-ashina", "perilous-grab-phase-3", 3, 3009, "attack", 1): 6,
+    # the Way of Tomoe's catch: the same c7110 3009 judge 170 as castle phase 3, the same move by the owner's 2026-12-07
+    # decision; counted unhandled like it (owner, 2026-12-22)
+    ("genichiro-way-of-tomoe", "perilous-grab", 1, 3009, "attack", 1): 6,
 }
 
 
