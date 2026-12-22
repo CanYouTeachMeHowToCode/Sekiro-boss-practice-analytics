@@ -3,15 +3,17 @@
 Nothing here can send input or touch the game. A2.1's only output is a simulated key (simdevice.py). Every time is a
 time.perf_counter() reading, one clock that all processes on the machine share.
 """
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, fields
 import json
 import math
 import os
 from pathlib import Path
+import secrets
 import sys
 import time
 
-FORMAT = "a2.1-sim-v2"
+FORMAT = "a2.1-sim-v3"
 
 # Proposals from A2_NEXT_DESIGN.md sections 4-5, the review and the owner's decisions. None of them is calibrated.
 SLOT_S = 1 / 120                     # S, one 120 Hz read
@@ -31,13 +33,22 @@ CLEANUP_BUDGET_S = 2 * POLL_S + TERMINATE_WAIT_S   # notice, terminate, release:
 MAX_AGE_S = 0.050                    # an observation older than this when its heartbeat arrives renews nothing (A1)
 SKEW_S = 0.002                       # how far another process's time may run ahead when ordering a heartbeat
 QUERY_DOWN = 0x8000                  # the high bit of a key-state reading: the key is down
+# A held key must be up one slot after its timed release, whoever releases it (owner, 2026-12-22). The supervisor
+# takes over this long before that local deadline: one poll to notice, one for the fence and the release call.
+TAKEOVER_S = 2 * POLL_S
+STORE_WAIT_S = 2.0                   # a start, release or recovery waits this long for the store's mutex
+MARK_WAIT_S = 0.050                  # a cleaner's lockout write waits at most this long; a failure never stops it
 assert SILENT_BOUND_S <= 3 * FRAME_S + 1e-12 and ACK_S + TERMINATE_WAIT_S + 2 * POLL_S < STOP_BOUND_S
+assert TAKEOVER_S < SLOT_S
 
 WITNESS_MODES = ("query", "manual", "both")
 BRANCHES = ("standing", "protected", "direct_repress", "guard_reverse")
 APPROVAL_FIELDS = ("session", "approval", "key", "hit", "branch", "sample", "t_down", "expires", "hold_s")
+EXECUTOR_STATES = ("idle", "pending", "holding", "stopped")
 # Reasons a persistent lockout gives for a key that may still be down.
-STUCK_REASONS = ("release_unconfirmed", "cleanup_unconfirmed", "supervisor_died", "executor_not_confirmed_dead")
+STUCK_REASONS = ("release_unconfirmed", "cleanup_unconfirmed", "supervisor_died", "executor_not_confirmed_dead",
+                 "fence_failed")
+RESERVED = ("who", "seq", "t", "kind")   # a journal's own fields: no record may overwrite them
 
 
 def finite(*values):
@@ -141,7 +152,7 @@ def heartbeat_problem(hb, received, last):
             return "old_seq"
         if sample <= last["sample"]:
             return "old_sample"
-        if start <= last["t_read_start"] or decide < last["t_decide"]:
+        if start <= last["t_read_start"] or decide <= last["t_decide"]:
             return "clock"
     if not start <= read <= decide <= received + SKEW_S:
         return "clock"
@@ -166,7 +177,7 @@ def approval_problem(auth, m):
     if not approval_shape(m):
         return "malformed"
     fight, entity, play, anim, hit = m["key"]
-    if entity != auth.entity or anim != auth.anim or hit != m["hit"]:
+    if entity != auth.entity or anim != auth.anim or hit != m["hit"] or fight < 0 or play < 0:
         return "not_target"
     if m["hit"] not in auth.hits or m["branch"] not in auth.branches:
         return "not_authorized"
@@ -174,16 +185,20 @@ def approval_problem(auth, m):
         return "hold"
     if not m["t_down"] <= m["expires"]:
         return "window"
+    if m["t_down"] < auth.valid_from:
+        return "not_yet_valid"            # starting early is allowed; acting is not (A2_1_R2_Codex A5)
     if m["expires"] + m["hold_s"] + SLOT_S > auth.valid_until:
         return "authorization"
     return ""
 
 
-def witness(device, mode, role, tag, result):
-    """Evidence that the key is up after a release. The target's own receipt is required (owner, 2026-12-21): the
-    target window must report that its last edge is this release. A zero from the system's key-state query cannot
-    prove it alone (the same zero comes back when the query is refused), and two foreground readings around it
-    cannot prove the foreground stayed. In `query` and `both` mode the query must agree as well."""
+def witness(device, mode, role, tag, attempt, result):
+    """Evidence that the key is up after one release call. The target's own receipt is required (owner, 2026-12-21):
+    the target window must report that its last edge is this very call, named by its attempt id, which is used once
+    (owner, 2026-12-22: every release needs its own receipt; a receipt from an earlier call proves nothing). A zero
+    from the system's key-state query cannot prove it alone (the same zero comes back when the query is refused), and
+    two foreground readings around it cannot prove the foreground stayed. In `query` and `both` mode the query must
+    agree as well."""
     try:
         fg1 = device.foreground()
         query = device.query() if mode != "manual" and fg1 == "target" else None
@@ -191,9 +206,10 @@ def witness(device, mode, role, tag, result):
         target = device.target()
     except Exception as exc:  # no evidence either way
         return dict(ok=False, verdict="error", error=type(exc).__name__, query=None, fg=None, receiver=None,
-                    result=result)
+                    result=result, attempt=attempt)
     last = target.get("last") or {}
-    received = not target["down"] and last.get("op") == "up" and last.get("role") == role and last.get("tag") == tag
+    received = (not target["down"] and last.get("op") == "up" and last.get("role") == role
+                and last.get("tag") == tag and attempt is not None and last.get("attempt") == attempt)
     if not received:
         verdict = "not_received"
     elif mode == "manual":
@@ -206,7 +222,7 @@ def witness(device, mode, role, tag, result):
         verdict = "up"
     ok = result == 1 and verdict in ("received", "up")
     return dict(ok=ok, verdict=verdict, query=query, fg=[fg1, fg2], receiver=dict(down=target["down"], last=last),
-                result=result)
+                result=result, attempt=attempt)
 
 
 # ------------------------------------------------------------------------------------------------------------ journal
@@ -220,6 +236,8 @@ class Journal:
         self.stream = self.path.open("x", encoding="utf-8", newline="\n")
 
     def write(self, kind, **data):
+        if set(data) & set(RESERVED):
+            raise ValueError(f"journal fields {sorted(set(data) & set(RESERVED))} are the journal's own")
         record = {"who": self.who, "seq": self.seq, "t": self.clock(), "kind": kind, **data}
         self.seq += 1
         self.stream.write(json.dumps(record, allow_nan=False, sort_keys=True) + "\n")
@@ -235,6 +253,8 @@ class MemoryJournal:
         self.who, self.clock, self.records = who, clock, []
 
     def write(self, kind, **data):
+        if set(data) & set(RESERVED):
+            raise ValueError(f"journal fields {sorted(set(data) & set(RESERVED))} are the journal's own")
         record = json.loads(json.dumps({"who": self.who, "seq": len(self.records), "t": self.clock(), "kind": kind,
                                         **data}, allow_nan=False))
         self.records.append(record)
@@ -308,14 +328,15 @@ def by_time(*journals):
 
 
 def pid_alive(pid):
+    """True (running), False (proved gone) or None (the system will not say: never taken as a death)."""
     if not integer(pid) or pid <= 0:
         return False
     if sys.platform == "win32":
         import _winapi
         try:
             handle = _winapi.OpenProcess(0x00100000, False, pid)       # SYNCHRONIZE
-        except OSError:
-            return False
+        except OSError as exc:
+            return False if getattr(exc, "winerror", None) == 87 else None   # 87: no such process
         try:
             return _winapi.WaitForSingleObject(handle, 0) == 0x102     # still running
         finally:
@@ -327,37 +348,101 @@ def pid_alive(pid):
         return False
     except PermissionError:
         return True
+    except OSError:
+        return None
+
+
+def identity(pid=None):
+    """A process as the store records it: its id and, where the system gives it, its creation time, so that a later
+    process reusing the id is not taken for it."""
+    pid = os.getpid() if pid is None else pid
+    created = None
+    if sys.platform == "win32":
+        from . import winproc
+        created = winproc.created(pid)
+    return dict(pid=pid, created=created)
+
+
+def process_state(who):
+    """True, False or None for a recorded identity. A record that cannot be read is unknown, never dead."""
+    if not isinstance(who, dict):
+        return None
+    alive = pid_alive(who.get("pid"))
+    if alive is not True:
+        return alive
+    if who.get("created") is not None:
+        now = identity(who["pid"])["created"]
+        if now is not None and now != who["created"]:
+            return False                   # the id belongs to a later process
+    return True
+
+
+class StoreBusy(TimeoutError):
+    pass
 
 
 class StateStore:
-    """Per-machine execution state. One lock file makes a start (checks, token use, the active marker) and a recovery
-    exclusive. A lockout or an unfinished session blocks every later start until the owner recovers; a recovery is
-    refused while the session holding the lock is alive. Nothing here is ever sent anywhere."""
-    LOCK, LOCKOUT, ACTIVE, USED = "LOCK", "LOCKOUT.json", "ACTIVE.json", "authorizations.jsonl"
+    """Per-machine execution state. One mutex (an operating-system lock on the MUTEX file, which is never deleted and
+    which the system frees when its holder dies) makes every start, end, lockout write and recovery exclusive, so a
+    recovery cannot delete a lock a start has just taken (A2_1_R2_Codex A4). A lockout or an unfinished session blocks
+    every later start until the owner recovers; a recovery is refused while any process of the session holding the
+    lock is alive or cannot be shown dead. Nothing here is ever sent anywhere."""
+    LOCK, LOCKOUT, ACTIVE, USED, MUTEX = "LOCK", "LOCKOUT.json", "ACTIVE.json", "authorizations.jsonl", "MUTEX"
 
     def __init__(self, root):
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
 
+    @contextmanager
+    def _mutex(self, wait):
+        fd = os.open(self.root / self.MUTEX, os.O_RDWR | os.O_CREAT)
+        deadline = time.perf_counter() + wait
+        try:
+            while True:
+                try:
+                    if sys.platform == "win32":
+                        import msvcrt
+                        os.lseek(fd, 0, os.SEEK_SET)
+                        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                    else:
+                        import fcntl
+                        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except OSError:
+                    if time.perf_counter() >= deadline:
+                        raise StoreBusy("the state store is busy") from None
+                    time.sleep(0.001)
+            try:
+                yield
+            finally:
+                if sys.platform == "win32":
+                    import msvcrt
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+
     def _replace(self, name, value):
-        tmp = self.root / (name + f".{os.getpid()}.tmp")
+        tmp = self.root / (name + f".{os.getpid()}.{secrets.token_hex(4)}.tmp")
         tmp.write_text(json.dumps(value, allow_nan=False, indent=2) + "\n", encoding="utf-8")
         os.replace(tmp, self.root / name)
 
-    def _take(self, holder):
+    def _read(self, name):
+        path = self.root / name
+        if not path.exists():
+            return None
+        text = path.read_text(encoding="utf-8")
         try:
-            fd = os.open(self.root / self.LOCK, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        except FileExistsError:
-            return False
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            stream.write(json.dumps(holder))
-        return True
+            return json.loads(text) if text.strip() else {"unreadable": text}
+        except ValueError:
+            return {"unreadable": text}
 
     def _holder(self):
-        try:
-            return json.loads((self.root / self.LOCK).read_text(encoding="utf-8"))
-        except (FileNotFoundError, ValueError):
-            return None
+        value = self._read(self.LOCK)
+        return value if isinstance(value, dict) and "unreadable" not in value else None
 
     def blocked(self):
         reasons = []
@@ -374,65 +459,110 @@ class StateStore:
         return path.exists() and any(json.loads(line)["nonce_sha256"] == nonce_sha256
                                      for line in path.read_text(encoding="utf-8").splitlines() if line)
 
-    def acquire(self, auth):
-        """Start a session: "" or why not. Holds the lock until release()."""
-        if not self._take(dict(pid=os.getpid(), session=auth.session)):
-            holder = self._holder()
-            return "locked" if holder and pid_alive(holder.get("pid")) else "blocked:stale_lock"
-        reasons = [r for r in self.blocked() if r != "locked"]
-        problem = ("blocked:" + ",".join(reasons)) if reasons else (
-            "authorization_reused" if self.used(auth.nonce_sha256) else "")
-        if problem:
-            (self.root / self.LOCK).unlink()
-            return problem
-        with (self.root / self.USED).open("a", encoding="utf-8") as stream:
-            stream.write(json.dumps({"session": auth.session, "nonce_sha256": auth.nonce_sha256}) + "\n")
-        self._replace(self.ACTIVE, {"session": auth.session, "pid": os.getpid()})
-        return ""
-
-    def release(self, session, clean):
-        """End the session. Only a clean end removes the active marker; the lock always goes."""
-        if clean:
-            path = self.root / self.ACTIVE
-            if path.exists() and json.loads(path.read_text(encoding="utf-8")).get("session") == session:
-                path.unlink()
+    def _session_state(self):
+        """Whether any recorded process of the last session (the lock's holder and every process the active marker
+        names) may still act: True, False (all shown gone, or none recorded) or None (cannot tell)."""
         holder = self._holder()
-        if holder and holder.get("session") == session:
-            (self.root / self.LOCK).unlink()
+        if (self.root / self.LOCK).exists() and holder is None:
+            return None                    # written atomically: unreadable means the file was damaged
+        procs = [holder] if holder else []
+        active = self._read(self.ACTIVE)
+        if isinstance(active, dict) and "unreadable" in active:
+            return None
+        if isinstance(active, dict):
+            procs += list((active.get("procs") or {}).values())
+        states = [process_state(p) for p in procs]
+        if any(s is True for s in states):
+            return True
+        return None if any(s is None for s in states) else False
 
-    def lockout(self, session, who, reason, detail=None):
-        path = self.root / self.LOCKOUT
-        value = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"entries": []}
-        value["entries"].append(dict(session=session, who=who, reason=reason, detail=detail, t=time.perf_counter()))
-        self._replace(self.LOCKOUT, value)
+    def acquire(self, auth, wait=STORE_WAIT_S):
+        """Start a session: "" or why not. Holds the lock until release()."""
+        try:
+            with self._mutex(wait):
+                if (self.root / self.LOCK).exists():
+                    holder = self._holder()
+                    return "locked" if holder and process_state(holder) is not False else "blocked:stale_lock"
+                reasons = [r for r in self.blocked() if r != "locked"]
+                if reasons:
+                    return "blocked:" + ",".join(reasons)
+                if self.used(auth.nonce_sha256):
+                    return "authorization_reused"
+                me = dict(identity(), session=auth.session)
+                self._replace(self.LOCK, me)
+                with (self.root / self.USED).open("a", encoding="utf-8") as stream:
+                    stream.write(json.dumps({"session": auth.session, "nonce_sha256": auth.nonce_sha256}) + "\n")
+                self._replace(self.ACTIVE, {"session": auth.session, "pid": me["pid"], "procs": {"supervisor": me}})
+                return ""
+        except StoreBusy:
+            return "blocked:store_busy"
 
-    def entries(self):
-        path = self.root / self.LOCKOUT
-        return json.loads(path.read_text(encoding="utf-8"))["entries"] if path.exists() else []
+    def register(self, session, role, pid, wait=STORE_WAIT_S):
+        """Record another process of the session, so that no recovery runs while it may still act."""
+        with self._mutex(wait):
+            active = self._read(self.ACTIVE)
+            if not (isinstance(active, dict) and active.get("session") == session):
+                raise ValueError("no active session " + session)
+            active.setdefault("procs", {})[role] = identity(pid)
+            self._replace(self.ACTIVE, active)
 
-    def recover(self, note):
+    def release(self, session, clean, wait=STORE_WAIT_S):
+        """End the session. Only a clean end removes the active marker; otherwise the marker keeps the session's
+        other processes, which may still act, and drops the ending supervisor. The lock always goes."""
+        with self._mutex(wait):
+            active = self._read(self.ACTIVE)
+            if isinstance(active, dict) and active.get("session") == session:
+                if clean:
+                    (self.root / self.ACTIVE).unlink()
+                elif isinstance(active.get("procs"), dict) and "supervisor" in active["procs"]:
+                    del active["procs"]["supervisor"]
+                    self._replace(self.ACTIVE, active)
+            holder = self._holder()
+            if holder and holder.get("session") == session:
+                (self.root / self.LOCK).unlink()
+
+    def lockout(self, session, who, reason, detail=None, wait=MARK_WAIT_S):
+        with self._mutex(wait):
+            value = self._read(self.LOCKOUT)
+            if not (isinstance(value, dict) and isinstance(value.get("entries"), list)):
+                value = {"entries": [], "unreadable": value} if value else {"entries": []}
+            value["entries"].append(dict(session=session, who=who, reason=reason, detail=detail,
+                                         t=time.perf_counter()))
+            self._replace(self.LOCKOUT, value)
+
+    def entries(self, wait=STORE_WAIT_S):
+        with self._mutex(wait):
+            value = self._read(self.LOCKOUT)
+        if value is None:
+            return []
+        if not isinstance(value.get("entries"), list):
+            raise ValueError("lockout file unreadable")
+        return value["entries"]
+
+    def recover(self, note, wait=STORE_WAIT_S):
         """The owner has pressed and released the dedicated key with the target in front, and says what they did.
-        Refused while the session holding the lock is alive."""
+        Refused while any recorded process of the session holding the lock is alive or of unknown state."""
         if not isinstance(note, str) or not note.strip():
             raise ValueError("say what was done to recover")
-        holder = self._holder()
-        if holder and pid_alive(holder.get("pid")):
-            raise ValueError(f"session {holder.get('session')} is still active")
-        cleared = {}
-        for name in (self.LOCK, self.LOCKOUT, self.ACTIVE):
-            path = self.root / name
-            if path.exists():
-                text = path.read_text(encoding="utf-8")
-                cleared[name] = json.loads(text) if text else None
-        if cleared:
-            history = self.root / "recovered"
-            history.mkdir(exist_ok=True)
-            stamp = time.strftime("%Y%m%d-%H%M%S")
-            (history / f"{stamp}-{os.getpid()}.json").write_text(
-                json.dumps({"note": note.strip(), "cleared": cleared}, indent=2) + "\n", encoding="utf-8")
-            for name in cleared:
-                (self.root / name).unlink()
-        return sorted(cleared)
+        with self._mutex(wait):
+            state = self._session_state()
+            if state is not False:
+                who = (self._holder() or self._read(self.ACTIVE) or {}).get("session")
+                raise ValueError(f"session {who} is still active" if state else
+                                 f"session {who}: cannot show that its processes are gone (inspect the folder)")
+            cleared = {}
+            for name in (self.LOCK, self.LOCKOUT, self.ACTIVE):
+                if (self.root / name).exists():
+                    cleared[name] = self._read(name)
+            if cleared:
+                history = self.root / "recovered"
+                history.mkdir(exist_ok=True)
+                stamp = time.strftime("%Y%m%d-%H%M%S")
+                (history / f"{stamp}-{os.getpid()}-{secrets.token_hex(4)}.json").write_text(
+                    json.dumps({"note": note.strip(), "cleared": cleared}, indent=2) + "\n", encoding="utf-8")
+                for name in cleared:
+                    (self.root / name).unlink()
+            return sorted(cleared)
 
 
 # ------------------------------------------------------------------------------------------------------- cleaner
@@ -442,45 +572,67 @@ class Cleaner:
     """Releases the key for an executor that is gone or being terminated.
 
     It first fences the executor on the device, so that no press of the old session can land any more, even one
-    already handed to the device service; then it terminates the process. Termination is asynchronous: until the
-    death is confirmed, a release is provisional, and a final one always follows the confirmed death. After an alarm
-    it keeps waiting; only a confirmed death ends its responsibility."""
+    already handed to the device service, and takes only the device's own answer as proof. Then it terminates the
+    process and releases at once: with the fence in place nothing can press after that release. A release sent while
+    the executor might still run is provisional; a final one follows the confirmed death. If the fence was not
+    confirmed, the run is alarmed for good and the final release waits until every press the executor was given is
+    past its deadline, after which the device refuses it. After an alarm the cleaner keeps waiting; only a confirmed
+    death ends its responsibility. A failed lockout write never stops a cleanup: it is retried and the session can
+    no longer end clean."""
 
     def __init__(self, who, auth, device, journal, clock, store, read_records):
         self.who, self.auth, self.device, self.j, self.clock = who, auth, device, journal, clock
         self.store, self.read_records = store, read_records
-        self.reason, self.t0, self.provisional, self.alarm, self.done = "", None, None, None, False
+        self.reason, self.t0, self.alarm, self.done = "", None, None, False
+        self.fenced = None
+        self.dead_at = None
         self.sent_provisional = False
         self.records = []
         self.markers = []
+        self.unsaved = []
         self.final_status = None
+        self.attempts = 0
+
+    @property
+    def provisional(self):
+        return self.sent_provisional or None
 
     def start(self, reason, now, terminate):
         if self.t0 is not None:
             return
         self.reason, self.t0 = reason, now
+        answer = None
         try:
-            self.device.fence()
-            fenced = True
+            answer = self.device.fence()
+            self.fenced = isinstance(answer, dict) and answer.get("fenced") is True
+            error = None if self.fenced else f"answer:{answer!r}"[:80]
+        except Exception as exc:          # refused, broken pipe or lost answer: never proof of a fence
+            self.fenced, error = False, "error:" + type(exc).__name__
+        self.j.write("fence", reason=reason, fenced=self.fenced, error=error,
+                     device_seq=answer.get("seq") if self.fenced else None)
+        if not self.fenced:
+            self.mark("fence_failed", dict(error=error))
+        try:
+            error = terminate()
         except Exception as exc:
-            fenced = "error:" + type(exc).__name__
-        self.j.write("fence", reason=reason, fenced=fenced)
-        error = terminate()
+            error = "error:" + type(exc).__name__
         self.j.write("terminate", reason=reason, error=error)
+        self._release(final=False)
 
     def progress(self, now, dead):
         """One look at the executor's handle. Returns "done", "waiting" or "alarm" (once)."""
         if self.done:
             return "done"
+        self.retry_marks()
         if dead:
-            self.j.write("executor_dead", waited=now - self.t0, late=self.provisional is not None)
-            self._release(final=True)
-            self.done = True
-            return "done"
-        if self.provisional is None and now - self.t0 > TERMINATE_WAIT_S:
-            self.provisional = now
-            self.j.write("executor_unconfirmed", waited=now - self.t0)
-            self._release(final=False)
+            if self.dead_at is None:
+                self.dead_at = now
+                self.j.write("executor_dead", waited=now - self.t0, late=self.sent_provisional)
+            latest = None if self.fenced else self._latest_deadline()
+            if latest is None or now > latest:
+                self._release(final=True)
+                self.done = True
+                return "done"
         if self.alarm is None and now - self.t0 > DEATH_CONFIRM_S:
             self.alarm = now
             self.j.write("alarm", reason="executor_not_confirmed_dead")
@@ -488,22 +640,30 @@ class Cleaner:
             return "alarm"
         return "waiting"
 
+    def _latest_deadline(self):
+        """Without a fence, a press handed to the device may land until its deadline (the latest expiry given)."""
+        records, _ = self.read_records()
+        times = [r["expires"] for r in records if r.get("kind") == "accept" and finite(r.get("expires"))]
+        return max(times) if times else None
+
     def _release(self, final):
         records, torn = self.read_records()
         state = hold_state(by_time(records, self.records), torn)
-        need = state["needs_release"] or (final and self.sent_provisional)
+        need = state["needs_release"] or (final and (self.sent_provisional or not self.fenced))
         self.j.write("cleanup", final=final, state=state["state"], torn=torn, need=need)
         if not need:
             if final:
                 self.final_status = "nothing_held" if state["state"] == "idle" else state["state"]
             return
+        self.attempts += 1
+        attempt = f"{self.auth.session}:{self.who}:{'final' if final else 'provisional'}:{self.attempts}"
         t0 = self.clock()
         try:
-            result = self.device.up(tag="cleanup")
+            result = self.device.up(tag="cleanup", attempt=attempt)
         except Exception as exc:
             result = "error:" + type(exc).__name__
         t1 = self.clock()
-        ev = witness(self.device, self.auth.witness, self.who, "cleanup", result)
+        ev = witness(self.device, self.auth.witness, self.who, "cleanup", attempt, result)
         status = "confirmed" if ev["ok"] else "unconfirmed"
         # A cleanup never saw the hold: its continuity is unknown, and only the target's receipt confirms.
         self.records.append(self.j.write("cleanup_release", t_call=t0, t_return=t1, provisional=not final,
@@ -516,8 +676,24 @@ class Cleaner:
             self.sent_provisional = True
 
     def mark(self, reason, detail):
+        """A persistent lockout. The marker counts from here (no clean end), whether or not the write succeeds."""
         if reason in self.markers:
             return
-        self.store.lockout(self.auth.session, self.who, reason, detail)
         self.markers.append(reason)
+        self._save(reason, detail)
+
+    def _save(self, reason, detail):
+        try:
+            self.store.lockout(self.auth.session, self.who, reason, detail)
+        except Exception as exc:          # the cleanup goes on; the write is retried on every progress
+            if (reason, detail) not in self.unsaved:
+                self.unsaved.append((reason, detail))
+            self.j.write("persist_failed", reason=reason, error=type(exc).__name__)
+            return False
         self.j.write("persist", reason=reason)          # written after the store, so the record proves the file
+        return True
+
+    def retry_marks(self):
+        for reason, detail in list(self.unsaved):
+            if self._save(reason, detail):
+                self.unsaved.remove((reason, detail))

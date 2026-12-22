@@ -17,6 +17,8 @@ from research.sekiro_agent.supervisor import SupervisorCore
 HOLD = 0.050
 AT = W.T0 + 0.05
 RUNS = int(os.environ.get("A2_1_MATRIX_RUNS", "10"))
+# The owner's 2 slots by default; A2_1_HOLD_SILENT_SLOTS=3 reruns the same matrix as the 3-slot comparison.
+HOLD_SILENT = int(os.environ.get("A2_1_HOLD_SILENT_SLOTS", "2")) * P.SLOT_S
 
 
 def one_press(hold=HOLD, delay=0.003, bye=W.T0 + 0.35, **kw):
@@ -77,7 +79,10 @@ def test_p0_1_release_then_terminate_lets_a_stalled_executor_press_after_the_cle
     assert result["verdict"] == "pass", result["violations"]
     assert downs(fixed) == [] and not fixed.device.key_down             # terminated inside the stall
     kinds = [r["kind"] for r in fixed.journals["supervisor"]]
-    assert kinds.index("fence") < kinds.index("terminate") < kinds.index("executor_dead") < kinds.index("cleanup")
+    # Since round three: fence, terminate and release at once (the fence holds presses off), then the final release
+    # after the confirmed death.
+    assert kinds.index("fence") < kinds.index("terminate") < kinds.index("cleanup") < kinds.index("executor_dead")
+    assert len(kinds) - 1 - kinds[::-1].index("cleanup") > kinds.index("executor_dead")
 
 
 class ReleaseAtTerminate(P.Cleaner):
@@ -113,7 +118,7 @@ def test_codex_1_a_press_can_finish_while_termination_is_pending():
     result = a2_1.verify(fixed.run())
     assert result["verdict"] == "pass", result["violations"]
     assert [r["reason"] for r in downs(fixed)] == ["fenced"] and not fixed.device.key_down
-    assert "late_call_fenced" in [a["code"] for a in result["anomalies"]]
+    assert "refused_fenced" in [a["code"] for a in result["anomalies"]]
 
 
 def test_codex_2_the_job_ends_the_executor_and_only_the_guardian_is_left_to_release():
@@ -132,7 +137,7 @@ def test_codex_2_the_job_ends_the_executor_and_only_the_guardian_is_left_to_rele
     assert result["bounds"][0]["release_ms"] <= P.STOP_BOUND_S * 1000
 
 
-def trusting_zero(device, mode, role, tag, result):
+def trusting_zero(device, mode, role, tag, attempt, result):
     query = device.query()
     ok = result == 1 and not query & P.QUERY_DOWN
     return dict(ok=ok, verdict="up" if ok else "still_down", query=query, fg=None, receiver=None, result=result)
@@ -470,9 +475,10 @@ def passing_bundle():
 @pytest.mark.parametrize("plant, code", [
     (lambda b: b["device"].append(dict(b["device"][-1], seq=999, role="supervisor", op="down", t=b["device"][-1]["t"]
                                        + 1, key_down=True)), "down_by_supervisor"),
-    (lambda b: b["executor"].remove(next(r for r in b["executor"] if r["kind"] == "check")), "call_without_check"),
+    (lambda b: next(r for r in b["device"] if r["op"] == "down")["check"].update(failed=["foreground"]),
+     "call_without_check"),
     (lambda b: b["supervisor"].append(dict(next(r for r in b["supervisor"] if r["kind"] == "forward"), approval="z",
-                                           key=[1, 1, 1, 3004, 1], t=1e9)), "forward_after_stop"),
+                                           key=[1, 1, 1, 3004, 1], t=1e9, seq=10 ** 6)), "forward_after_stop"),
     (lambda b: [r.update(key_down=True) for r in b["device"] if r["op"] in ("up", "query", "fault")],
      "stuck_without_alarm"),
     (lambda b: b["device"][-1].update(key_down=True), "stuck_without_alarm"),
@@ -527,17 +533,9 @@ INTERNAL = [(p, a) for p in ("before_final_check", "after_final_check", "after_d
 
 
 def landed(w, kind, point):
-    """Where an injected fault actually fell: "hit" (an accepted approval not yet pressed, or a press still held) or
-    "miss"."""
-    note = "foreground" if kind.startswith("fg_") else ("executor_hang" if kind == "hang_executor" else kind)
-    fault = next((r for r in w.device.log if r["op"] == "fault" and r["kind"] == note), None)
-    if fault is None or not w.approvals_sent:
-        return "miss"
-    presses = a2_1.presses_of(w.device.log)
-    if point == "pending":
-        accepted = any(r["kind"] == "accept" for r in w.journals["executor"])
-        return "hit" if accepted and not any(p["d"]["seq"] < fault["seq"] for p in presses) else "miss"
-    return "hit" if a2_1.held_at(presses, fault["seq"]) else "miss"
+    """Where an injected fault actually fell, by the same predicate the Windows soak uses (a2_1.landed): the accepted
+    approval not yet pressed or dropped at the fault, or the press held at its cell's distance from the down."""
+    return a2_1.landed(w.bundle(), kind, point) if w.approvals_sent else "miss"
 
 
 @pytest.mark.parametrize("point", a2_1.POINTS)
@@ -547,7 +545,7 @@ def test_fault_matrix_external(kind, point):
     rng = random.Random(f"{kind}-{point}")
     where = []
     for i in range(RUNS):
-        w = one_press(seed=i, witness=rng.choice(P.WITNESS_MODES))
+        w = one_press(seed=i, witness=rng.choice(P.WITNESS_MODES), hold_silent_s=HOLD_SILENT)
         schedule(w, kind, point, rng)
         w.driver.bye_at = W.T0 + 0.35
         result = a2_1.verify(w.run(0.5))
@@ -563,7 +561,8 @@ def test_fault_matrix_executor_steps(spot, action):
     rng = random.Random(f"{spot}-{action}")
     for i in range(RUNS):
         fault = dict(point=spot, action=action, ms=rng.uniform(1, 60))
-        w = one_press(seed=i, executor_fault=fault, term_delay=rng.choice([0.0005, 0.004, 0.015]))
+        w = one_press(seed=i, executor_fault=fault, term_delay=rng.choice([0.0005, 0.004, 0.015]),
+                      hold_silent_s=HOLD_SILENT)
         w.driver.bye_at = W.T0 + 0.35
         result = a2_1.verify(w.run(0.5))
         assert result["verdict"] == "pass", (i, fault, result["violations"], result["gaps"], result["counts"])
@@ -574,7 +573,8 @@ def test_fault_matrix_slow_termination_during_a_press():
     import random
     rng = random.Random("syscall")
     for i in range(RUNS):
-        w = one_press(seed=i, syscall=dict(ms=rng.uniform(5, 60)), term_delay=rng.uniform(0.0005, 0.04))
+        w = one_press(seed=i, syscall=dict(ms=rng.uniform(5, 60)), term_delay=rng.uniform(0.0005, 0.04),
+                      hold_silent_s=HOLD_SILENT)
         w.driver.bye_at = W.T0 + 0.35
         result = a2_1.verify(w.run(0.6))
         assert result["verdict"] == "pass", (i, result["violations"], result["gaps"])

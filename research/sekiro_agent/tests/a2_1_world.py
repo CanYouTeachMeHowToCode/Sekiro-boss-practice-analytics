@@ -1,9 +1,10 @@
 """A virtual-clock world for A2.1: the Agent, supervisor, executor and guardian cores with the simulated device, in one
 process. Messages take a random latency; processes can crash, hang, stall, sit inside a slow device call, be
-terminated with a delay, or die with the supervisor's job. Nothing here touches a real device or the game."""
+terminated with a delay, or die with the supervisor's job. A paused process, the Agent included, runs no code and
+sends nothing. Every injected fault is one record with its own id, in the device's order. Nothing here touches a real
+device or the game."""
 from collections import defaultdict
 import heapq
-import math
 import random
 
 from research.sekiro_agent import protocol as P
@@ -61,10 +62,13 @@ class MemoryStore:
         if self.lock == session:
             self.lock = None
 
-    def lockout(self, session, who, reason, detail=None):
+    def lockout(self, session, who, reason, detail=None, wait=None):
         self.lockouts.append(dict(session=session, who=who, reason=reason))
 
-    def entries(self):
+    def register(self, session, role, pid, wait=None):
+        pass
+
+    def entries(self, wait=None):
         return list(self.lockouts)
 
 
@@ -102,39 +106,41 @@ class AlwaysAlive:
 class ExecPort:
     """The executor's device. A press may stay inside the call (`syscall`): the request already sits in the device
     service, which applies it when the call ends whether or not the executor is still alive; only the device's own
-    fence or deadline stops it. Hooks run around a release and a key-state query; `up_errors` makes releases raise."""
+    fence, deadline or revocation stops it. Hooks run around a release and a key-state query; `up_errors` makes
+    releases raise."""
 
     def __init__(self, world, port):
         self.world, self.port = world, port
         self.inflight, self.result, self.calls = None, None, 0
 
-    def down(self, tag=None, deadline=None):
+    def down(self, tag=None, deadline=None, gen=None, t_call=None, check=None):
         if self.result is not None:
             result, self.result = self.result, None
             return result
         self.calls += 1
         spec = self.world.syscall
+        args = dict(tag=tag, deadline=deadline, gen=gen, t_call=t_call, check=check)
         if spec and self.calls == spec.get("nth", 1):
-            self.inflight = (tag, deadline if self.world.gate else math.inf, self.world.clock.t + spec["ms"] / 1000)
+            self.inflight = (args, self.world.clock.t + spec["ms"] / 1000)
             raise Freeze("syscall", spec["ms"])
-        return self.port.down(tag, deadline if self.world.gate else math.inf)
+        return self.port.down(**args)
 
     def complete(self, t):
-        if self.inflight and t >= self.inflight[2]:
-            tag, deadline, _ = self.inflight
+        if self.inflight and t >= self.inflight[1]:
+            args, _ = self.inflight
             self.inflight = None
-            result = self.port.down(tag, deadline)       # the service thread applies it regardless of the caller
+            result = self.port.down(**args)              # the service thread applies it regardless of the caller
             if self.world.procs["executor"].state != "dead":
                 self.result = result
 
-    def up(self, tag=None):
+    def up(self, tag=None, attempt=None):
         if self.world.up_errors:
             self.world.up_errors -= 1
             raise OSError("injected release error")
         hook = self.world.before_up
         if hook:
             hook()
-        result = self.port.up(tag)
+        result = self.port.up(tag, attempt)
         if self.world.after_up:
             self.world.after_up()
         return result
@@ -223,16 +229,20 @@ class World:
         self.syscall = syscall
         self.before_up = self.after_up = self.before_query = self.after_query = None
         self.up_errors = 0
-        self.gate = gate          # False: the device takes a late press (to show orderings the design rejects)
-        self.device = SimDevice(self.clock)
+        self.gate = gate          # False: no deadline or revocation gate (to show what the executor alone prevents)
+        self.device = SimDevice(self.clock, gates=gate)
+        self.fault_ids = 0
         self.store = MemoryStore()
         self.auth = P.Authorization(session="sim01", nonce_sha256="0" * 64, valid_from=T0 - 1, valid_until=T0 + valid_s,
                                     budget=budget, hits=tuple(hits), branches=tuple(branches), witness=witness,
                                     hold_cap_s=hold_cap)
         assert self.store.acquire(self.auth) == ""
         self.journals = {n: P.MemoryJournal(n, self.clock) for n in ("supervisor", "executor", "guardian")}
+        for name, journal in self.journals.items():
+            journal.write("start", pid=0)          # as each process's main writes first
         self.procs = {n: WProc(self, n) for n in ("agent", "supervisor", "executor", "guardian")}
         self.queue, self.seq, self.channel = [], 0, {}
+        self.extra = {}           # (src, dst) -> extra latency: a blocked pipe
         self.inbox = defaultdict(list)
         self.faults, self.approvals_sent, self.agent_log = [], [], []
         self.scheduled = []
@@ -262,9 +272,13 @@ class World:
     # ------------------------------------------------------------------------------------------------ plumbing
 
     def note(self, kind, **data):
-        """A fault or lifecycle event, also in the device's log so that its order against every edge is exact."""
-        self.faults.append(dict(kind=kind, t=self.clock.t, **data))
-        self.device.call("harness", "fault", kind=kind)
+        """A fault or lifecycle event with its own id, also in the device's log so that its order against every edge
+        is exact."""
+        self.fault_ids += 1
+        fid = f"f{self.fault_ids}"
+        self.faults.append(dict(kind=kind, t=self.clock.t, id=fid, **data))
+        self.device.call("harness", "fault", kind=kind, id=fid)
+        return fid
 
     def pause(self, name, until):
         """Freeze one process until `until` (it runs no code, its handle stays alive)."""
@@ -289,16 +303,18 @@ class World:
         if src == "agent" and msg is not EOF:
             self.agent_log.append(dict(t=self.clock.t, **msg))
         self.seq += 1
-        at = max(self.clock.t + self.rng.uniform(*self.latency), self.channel.get((src, dst), -1.0))
+        at = max(self.clock.t + self.rng.uniform(*self.latency) + self.extra.get((src, dst), 0.0),
+                 self.channel.get((src, dst), -1.0))
         self.channel[(src, dst)] = at
         heapq.heappush(self.queue, (at, self.seq, dst, src, msg))
 
-    def kill(self, name, note=None):
+    def kill(self, name, note=None, quiet=False):
         proc = self.procs[name]
         if proc.state == "dead":
             return
         proc.state = "dead"
-        self.note(note or ("kill_" + name))
+        if not quiet:
+            self.note(note or ("kill_" + name))
         peers = {"agent": ["supervisor"], "executor": ["supervisor"], "guardian": ["supervisor"],
                  "supervisor": ["executor", "guardian", "agent"]}[name]
         for peer in peers:
@@ -336,7 +352,7 @@ class World:
             _, _, dst, src, msg = heapq.heappop(self.queue)
             if self.procs[dst].state != "dead":
                 self.inbox[dst].append((src, msg))
-        if self.procs["agent"].state != "dead":
+        if self.procs["agent"].runs(t):
             self.driver.inbox += self.inbox.pop("agent", [])
             self.driver.tick(t)
         sup = self.procs["supervisor"]
@@ -361,8 +377,10 @@ class World:
                 out = self.executor.tick(msgs)
             except Freeze as f:
                 self.note("executor_" + f.action, ms=f.ms)
-                if f.action == "crash":
-                    self.kill("executor", note="executor_crash")
+                if f.action == "raise":           # as the process: its main journals the crash, then it exits
+                    self.journals["executor"].write("crash", error="RuntimeError('injected fault')")
+                if f.action in ("crash", "raise"):
+                    self.kill("executor", quiet=True)
                 elif f.action == "hang":
                     ex.state = "hung"
                 else:
@@ -371,6 +389,7 @@ class World:
             for msg in out:
                 self.send("executor", "supervisor", msg)
             if self.executor.done:
+                self.journals["executor"].write("exit", stopped=self.executor.stopped)   # as the process's main
                 self.kill("executor", note="executor_exit")
         gu = self.procs["guardian"]
         if self.guardian and gu.runs(t) and self.guardian.state != "done":

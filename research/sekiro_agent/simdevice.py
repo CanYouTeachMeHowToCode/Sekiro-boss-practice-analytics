@@ -7,10 +7,17 @@ It models what the design must survive (A2_NEXT_DESIGN.md section 1, reviews P0-
 - the target window receives an edge only while it is in front and reports its own last edge (`target`), which is the
   receiving side's evidence; coming back to the front it sees the key's current state;
 - a cleanup role can fence the executor: from then on, under the same lock that applies every edge, no press of the
-  executor lands, including one already handed to a service thread;
-- a press that reaches the device after its deadline is refused. This stands for a receiver that rejects stale
-  requests; a real system input queue has no such gate, so A2.2 measures that window instead.
-Its log is the independent witness of every edge and every injected fault, in one order.
+  executor lands, including one already handed to a service thread; the fence answers with its own log entry, the
+  only proof a cleaner accepts;
+- a press that reaches the device after its deadline, or whose revocation generation the supervisor has already
+  revoked here, is refused (A2_1_R2_Codex A2). Both stand for a receiver that rejects stale requests; a real system
+  input queue has neither gate, so A2.2 must measure or replace them (A2_1_HANDOFF.md, residual risks);
+- every release names its attempt, and the target's receipt names the attempt it received, so that one receipt can
+  never confirm another call (A2_1_R2_Codex B1);
+- the executor's press carries its final checks and its own call time, so the device log keeps them even if the
+  executor dies right after the call (A2_1_R2_Codex B4).
+Its log is the independent witness of every edge, every revocation and every injected fault, in one order. A closed
+device refuses every call.
 """
 from dataclasses import dataclass
 import json
@@ -23,25 +30,30 @@ from .protocol import QUERY_DOWN, decode, encode
 FOREGROUNDS = ("target", "other", "elevated", "secure", "none")
 BLOCKED = ("elevated", "secure")
 PERMITS = {
-    "executor": {"down", "up", "query", "foreground", "target"},
-    "supervisor": {"up", "query", "foreground", "target", "fence"},   # cleanup only: these roles can never press
-    "guardian": {"up", "query", "foreground", "target", "fence"},
+    "executor": {"down", "up", "query", "foreground", "target", "fault"},   # fault: marks its own injected fault
+    "supervisor": {"up", "query", "foreground", "target", "fence", "revoke"},   # cleanup only: these never press
+    "guardian": {"up", "query", "foreground", "target", "fence", "revoke"},
     "owner": {"down", "up"},                                         # the owner's own physical press, never blocked
-    "harness": {"set_foreground", "snapshot", "fault"},
+    "harness": {"set_foreground", "snapshot", "fault", "replace_target"},
 }
+ARGS = ("tag", "state", "deadline", "kind", "gen", "t_call", "check", "attempt", "id")
 
 
 class SimDevice:
     """The model. Thread-safe; every call is logged with the shared clock."""
 
-    def __init__(self, clock=time.perf_counter, log_path=None):
+    def __init__(self, clock=time.perf_counter, log_path=None, gates=True):
         self.clock = clock
         self.lock = threading.Lock()
         self.key_down = False      # the system's view of the dedicated key
         self.game_down = False     # what the target window has received
         self.target_last = None    # the target's own record of its last edge
         self.fg = "target"
+        self.instance = 1          # the target window's instance; a replacement starts with nothing received
         self.fenced = False
+        self.min_gen = 0           # presses of an older revocation generation are refused
+        self.gates = gates         # False only in tests that show what the executor alone must prevent
+        self.closed = False
         self.log = []
         self.stream = open(log_path, "x", encoding="utf-8", newline="\n") if log_path else None
 
@@ -58,25 +70,37 @@ class SimDevice:
         if op not in PERMITS.get(role, ()):
             raise PermissionError(f"{role} may not {op}")
         with self.lock:
+            if self.closed:
+                raise PermissionError("the device is closed")
             if op in ("down", "up"):
-                tag = args.get("tag")
+                tag, attempt = args.get("tag"), args.get("attempt")
+                extra = {}
                 if role == "executor" and op == "down":
-                    deadline = args.get("deadline")
+                    deadline, gen = args.get("deadline"), args.get("gen")
+                    extra = dict(deadline=deadline, gen=gen, t_call=args.get("t_call"), check=args.get("check"),
+                                 gated=self.gates)
                     if self.fenced:
-                        self._record(role, op, tag=tag, delivered=False, result=0, reason="fenced")
+                        self._record(role, op, tag=tag, delivered=False, result=0, reason="fenced", **extra)
                         return 0
-                    if deadline is None or self.clock() > deadline:
-                        self._record(role, op, tag=tag, delivered=False, result=0, reason="late",
-                                     deadline=deadline)
+                    if self.gates and (deadline is None or self.clock() > deadline):
+                        self._record(role, op, tag=tag, delivered=False, result=0, reason="late", **extra)
                         return 0
+                    if self.gates and (not isinstance(gen, int) or gen < self.min_gen):
+                        self._record(role, op, tag=tag, delivered=False, result=0, reason="revoked",
+                                     min_gen=self.min_gen, **extra)
+                        return 0
+                if op == "up":
+                    extra = dict(attempt=attempt)
                 delivered = role == "owner" or self.fg not in BLOCKED
                 received = delivered and self.fg == "target"
                 if delivered:
                     self.key_down = op == "down"
                 if received:
                     self.game_down = self.key_down
-                    self.target_last = dict(op=op, role=role, tag=tag, seq=len(self.log))
-                self._record(role, op, tag=tag, delivered=delivered, received=received, result=1, reason=None)
+                    self.target_last = dict(op=op, role=role, tag=tag, attempt=attempt, seq=len(self.log),
+                                            instance=self.instance)
+                self._record(role, op, tag=tag, delivered=delivered, received=received, result=1, reason=None,
+                             **extra)
                 return 1
             if op == "query":
                 value = QUERY_DOWN if self.key_down and self.fg not in BLOCKED else 0
@@ -85,13 +109,19 @@ class SimDevice:
             if op == "foreground":
                 return self.fg
             if op == "target":
-                return dict(down=self.game_down, last=dict(self.target_last) if self.target_last else None)
+                return dict(down=self.game_down, last=dict(self.target_last) if self.target_last else None,
+                            instance=self.instance)
             if op == "fence":
                 self.fenced = True
-                self._record(role, op)
-                return True
+                return dict(fenced=True, seq=self._record(role, op)["seq"])
+            if op == "revoke":
+                gen = args.get("gen")
+                if not isinstance(gen, int):
+                    raise ValueError("revoke needs a generation")
+                self.min_gen = max(self.min_gen, gen)
+                return dict(revoked=self.min_gen, seq=self._record(role, op, gen=gen, min_gen=self.min_gen)["seq"])
             if op == "fault":
-                self._record(role, op, kind=args.get("kind"))
+                self._record(role, op, kind=args.get("kind"), id=args.get("id"))
                 return True
             if op == "set_foreground":
                 state = args["state"]
@@ -103,6 +133,13 @@ class SimDevice:
                     self.target_last = dict(op="sync", role="system", tag=None, seq=len(self.log))
                 self._record(role, op, state=state)
                 return state
+            if op == "replace_target":
+                # The target window is replaced by a new instance (a restart): it has received nothing. Its
+                # foreground reads the same: the simulated desktop cannot tell instances apart (A2_1_HANDOFF.md).
+                self.instance += 1
+                self.game_down, self.target_last, self.fg = False, None, "target"
+                self._record(role, op, instance=self.instance)
+                return self.instance
             if op == "snapshot":
                 return dict(key_down=self.key_down, game_down=self.game_down, fg=self.fg, n=len(self.log))
         raise ValueError(op)
@@ -111,8 +148,10 @@ class SimDevice:
         return Port(self, role)
 
     def close(self):
-        if self.stream:
-            self.stream.close()
+        with self.lock:
+            self.closed = True
+            if self.stream:
+                self.stream.close()
 
 
 @dataclass
@@ -121,11 +160,11 @@ class Port:
     device: SimDevice
     role: str
 
-    def down(self, tag=None, deadline=None):
-        return self.device.call(self.role, "down", tag=tag, deadline=deadline)
+    def down(self, tag=None, deadline=None, gen=None, t_call=None, check=None):
+        return self.device.call(self.role, "down", tag=tag, deadline=deadline, gen=gen, t_call=t_call, check=check)
 
-    def up(self, tag=None):
-        return self.device.call(self.role, "up", tag=tag)
+    def up(self, tag=None, attempt=None):
+        return self.device.call(self.role, "up", tag=tag, attempt=attempt)
 
     def query(self):
         return self.device.call(self.role, "query")
@@ -139,6 +178,12 @@ class Port:
     def fence(self):
         return self.device.call(self.role, "fence")
 
+    def revoke(self, gen):
+        return self.device.call(self.role, "revoke", gen=gen)
+
+    def fault(self, kind, id=None):
+        return self.device.call(self.role, "fault", kind=kind, id=id)
+
 
 class DeviceServer:
     """Serves one SimDevice to the other processes over an authenticated local pipe. A client declares its role in
@@ -147,19 +192,23 @@ class DeviceServer:
     def __init__(self, device, address, authkey, tokens):
         self.device, self.tokens = device, dict(tokens)
         self.listener = Listener(address, authkey=authkey)
-        self.address = self.listener.address
+        self.address, self.authkey = self.listener.address, authkey
         self.closed = False
         self.threads = []
-        threading.Thread(target=self._accept, daemon=True).start()
+        self.acceptor = threading.Thread(target=self._accept, daemon=True)
+        self.acceptor.start()
 
     def _accept(self):
-        while not self.closed:
+        while True:
             try:
                 conn = self.listener.accept()
             except (OSError, EOFError):
                 if self.closed:
                     return
                 continue
+            if self.closed:                      # the wake-up connection from close()
+                conn.close()
+                return
             thread = threading.Thread(target=self._serve, args=(conn,), daemon=True)
             thread.start()
             self.threads.append(thread)
@@ -173,7 +222,7 @@ class DeviceServer:
             while True:
                 request = decode(conn.recv_bytes())
                 try:
-                    args = {k: v for k, v in request.items() if k in ("tag", "state", "deadline", "kind")}
+                    args = {k: v for k, v in request.items() if k in ARGS}
                     reply = dict(type="reply", ok=True, result=self.device.call(role, request["op"], **args))
                 except (PermissionError, ValueError, KeyError) as exc:
                     reply = dict(type="reply", ok=False, error=f"{type(exc).__name__}: {exc}")
@@ -184,13 +233,21 @@ class DeviceServer:
             conn.close()
 
     def close(self, timeout=1.0):
+        """Stop serving. Returns how many service threads are still alive afterwards (a run with any is incomplete)."""
         self.closed = True
+        if self.acceptor.is_alive():             # a blocked accept() does not see the listener close: wake it
+            try:
+                Client(self.address, authkey=self.authkey).close()
+            except (OSError, EOFError):
+                pass
+        self.acceptor.join(timeout)
         try:
             self.listener.close()
         except OSError:
             pass
-        for thread in self.threads:
+        for thread in list(self.threads):
             thread.join(timeout)
+        return sum(t.is_alive() for t in [self.acceptor] + self.threads)
 
 
 class DeviceClient:
@@ -207,11 +264,11 @@ class DeviceClient:
             raise PermissionError(reply["error"])
         return reply["result"]
 
-    def down(self, tag=None, deadline=None):
-        return self._call("down", tag=tag, deadline=deadline)
+    def down(self, tag=None, deadline=None, gen=None, t_call=None, check=None):
+        return self._call("down", tag=tag, deadline=deadline, gen=gen, t_call=t_call, check=check)
 
-    def up(self, tag=None):
-        return self._call("up", tag=tag)
+    def up(self, tag=None, attempt=None):
+        return self._call("up", tag=tag, attempt=attempt)
 
     def query(self):
         return self._call("query")
@@ -224,6 +281,12 @@ class DeviceClient:
 
     def fence(self):
         return self._call("fence")
+
+    def revoke(self, gen):
+        return self._call("revoke", gen=gen)
+
+    def fault(self, kind, id=None):
+        return self._call("fault", kind=kind, id=id)
 
     def close(self):
         self.conn.close()

@@ -14,6 +14,7 @@ REPO = Path(__file__).resolve().parents[2]
 
 SYNCHRONIZE = 0x00100000
 PROCESS_TERMINATE = 0x0001
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 WAIT_TIMEOUT = 0x102
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
 JOB_EXTENDED_LIMIT_INFORMATION = 9
@@ -53,6 +54,8 @@ if WINDOWS:
     _kernel32.IsProcessInJob.argtypes = (wintypes.HANDLE, wintypes.HANDLE, ctypes.POINTER(wintypes.BOOL))
     _kernel32.CloseHandle.restype = wintypes.BOOL
     _kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    _kernel32.GetProcessTimes.restype = wintypes.BOOL
+    _kernel32.GetProcessTimes.argtypes = (wintypes.HANDLE,) + (ctypes.POINTER(wintypes.FILETIME),) * 4
 
 
 def new_address(tag):
@@ -62,9 +65,34 @@ def new_address(tag):
 
 
 def timer_resolution():
-    """1 ms waits. The setting ends with the process."""
+    """1 ms waits, until timer_resolution_end() or the end of the process."""
     if WINDOWS:
         _winmm.timeBeginPeriod(1)
+        return True
+    return False
+
+
+def timer_resolution_end():
+    if WINDOWS:
+        _winmm.timeEndPeriod(1)
+
+
+def created(pid):
+    """When a process was created (100 ns units), to tell it from a later process that reuses its id; None if the
+    system will not say."""
+    if not WINDOWS:
+        return None
+    try:
+        handle = _winapi.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
+    except OSError:
+        return None
+    try:
+        times = [wintypes.FILETIME() for _ in range(4)]
+        if not _kernel32.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
+            return None
+        return (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
+    finally:
+        _winapi.CloseHandle(handle)
 
 
 class Job:

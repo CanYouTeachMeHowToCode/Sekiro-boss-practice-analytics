@@ -1,15 +1,19 @@
 """A2.1 executor: the only role that may press, and only the simulated key.
 
 One approval at a time, each consumed once with its hit and budget, never retried. The press registers its cleanup
-responsibility (`intent`) first, then runs every check, the foreground first because it may block, and calls the
-device right after the last one; the device refuses a press that arrives after its deadline. The release is fixed
-when the key goes down, from the call's own start; nothing extends it. A stop, a lapsed lease, the foreground leaving
-the target, a device error or the supervisor going away releases at once and ends the session. Messages are applied
-before any due work, and a lease that has already lapsed is judged before any new message.
+responsibility (`intent`) first; then it reads the foreground, which may block, reads every message that arrived
+meanwhile (a revocation, a stop or a newer lease already received is applied before the decision, A2_1_R2_Codex A2),
+runs every check and calls the device right after the last one, handing it those checks; the device refuses a press
+that arrives after its deadline or after the supervisor revoked its generation there. The release is fixed when the
+key goes down, from the call's own start; nothing extends it. A stop, a lapsed lease, the foreground leaving the
+target, a device error or the supervisor going away releases at once and ends the session; so does a foreground
+failure seen by a final check and a first release without its own receipt (A3): a later release may still restore
+neutral, never the permission. Messages are applied before any due work, and a lease that has already lapsed is
+judged before any new message. Every invalidating message is journaled when it is received.
 
-A thread stalled between its last check and the call cannot be stopped from inside. The supervisor fences this
-executor on the device and terminates it before cleaning up (A2_1_HANDOFF.md). The press and the release are explicit
-steps so that a test can freeze this core at any boundary and resume it exactly as a stalled thread would.
+A thread stalled between its last check and the call cannot be stopped from inside. The supervisor revokes it on the
+device, fences this executor and terminates it before cleaning up (A2_1_HANDOFF.md). The press and the release are
+explicit steps so that a test can freeze this core at any boundary and resume it exactly as a stalled thread would.
 """
 from collections import deque
 import json
@@ -23,13 +27,17 @@ from .protocol import (APPROVAL_FIELDS, LEASE_S, POLL_S, SKEW_S, SLOT_S, STATUS_
                        approval_problem, decode, encode, finite, integer, message, witness)
 
 FAULT_POINTS = ("before_final_check", "after_final_check", "after_down", "before_up", "after_up")
+FAULT_ACTIONS = ("crash", "hang", "stall", "raise")
+INVALIDATING = ("revoke", "stop", "shutdown")
 
 
 class ExecutorCore:
-    def __init__(self, auth, device, journal, clock, *, stop_requested, supervisor_alive, fault=None):
+    def __init__(self, auth, device, journal, clock, *, stop_requested, supervisor_alive, fault=None,
+                 receive=lambda: ()):
         self.auth, self.device, self.j, self.clock = auth, device, journal, clock
         self.stop_requested, self.supervisor_alive = stop_requested, supervisor_alive
         self.fault = fault or (lambda point: None)
+        self.receive = receive           # messages that arrived since the last read, without waiting
         self.gen = 0
         self.lease_until = -math.inf
         self.lease_start = None      # the observation the lease came from
@@ -53,6 +61,7 @@ class ExecutorCore:
         self.msg_seq = 0
         self.last_status = -math.inf
         self.last_fg_check = -math.inf
+        self.attempts = 0
         self._t0 = self._t1 = self._result = self._check = self._deadline = None
 
     def busy(self):
@@ -76,9 +85,10 @@ class ExecutorCore:
         return min(times)
 
     def tick(self, messages=()):
-        """A stalled press or release finishes first, as the stalled thread would; then a lease that has already
-        lapsed is judged; then messages; then due work."""
-        self.inbox.extend(messages)
+        """A stalled press or release finishes first, as the stalled thread would (a press still before its final
+        check reads its messages first); then a lease that has already lapsed is judged; then messages; then due
+        work."""
+        self._take(messages)
         if self.releasing:
             self._continue_release()
         if self.step:
@@ -94,6 +104,25 @@ class ExecutorCore:
         self._stop("supervisor_lost")
 
     # ------------------------------------------------------------------------------------------------- messages
+
+    def _take(self, messages):
+        """Queue messages, journaling each one that could invalidate a press when it is received: the check later
+        compares these records with the final checks."""
+        for m in messages:
+            kind = m.get("type")
+            if kind in INVALIDATING or (kind == "lease" and (self.pending or self.step)):
+                self.j.write("recv", type=str(kind), gen=m.get("gen"), sample=m.get("sample"), scope=m.get("scope"),
+                             key=m.get("key"), session_ok=m.get("session") == self.auth.session)
+            self.inbox.append(m)
+
+    def _refresh(self):
+        """Read what arrived while a press was being prepared and apply all of it before the final checks."""
+        try:
+            self._take(self.receive())
+        except Exception:               # a broken pipe: the run loop sees it next; the checks still run
+            pass
+        while self.inbox:
+            self._apply(self.inbox.popleft())
 
     def _send(self, kind, **data):
         self.msg_seq += 1
@@ -129,13 +158,14 @@ class ExecutorCore:
         # A lease starts at its observation, so it can never run past now + LEASE_S; a later time is a clock fault.
         self.lease_until = min(until, self.clock() + LEASE_S + SKEW_S)
         self.lease_sample, self.lease_start = sample, self.lease_until - LEASE_S
-        if self.pending and self.pending["sample"] < sample:
-            self._drop("superseded")      # an approval lives until the next update at most
+        if self.pending and not self.step and self.pending["sample"] < sample:
+            self._drop("superseded")      # an approval lives until the next update at most; a press in progress
+                                          # fails its "superseded" check instead
 
     def _generation(self, gen):
         self.gen = gen
         self.revoked_sample = max(self.revoked_sample, self.lease_sample)
-        if self.pending:
+        if self.pending and not self.step:
             self._drop("revoked")
 
     def _refusal(self, m, now):
@@ -160,6 +190,8 @@ class ExecutorCore:
             return "budget"
         if now > m["expires"]:
             return "expired"
+        if now < self.auth.valid_from:
+            return "not_yet_valid"
         if self.lease_start is None or m["expires"] > self.lease_start + SLOT_S + 1e-9:
             return "expiry_too_late"      # one slot past its sample at most, with no allowance
         if m["sample"] != self.lease_sample:
@@ -191,7 +223,7 @@ class ExecutorCore:
             self.gen = gen
         self.revoked_sample = max(self.revoked_sample, self.lease_sample)
         every = m.get("scope") == "all"
-        if self.pending and (every or self.pending["key"] == m.get("key")):
+        if self.pending and not self.step and (every or self.pending["key"] == m.get("key")):
             self._drop("revoked")
         if self.hold and not self.releasing and (every or self.hold["key"] == m.get("key")):
             self._release("revoked")
@@ -220,6 +252,12 @@ class ExecutorCore:
         except Exception:
             return "error"
 
+    def _stop_file(self):
+        try:
+            return bool(self.stop_requested())
+        except Exception:                # a stop file that cannot be looked at counts as present
+            return True
+
     def _check_lapse(self, now):
         """A lease that ran out while a press was pending or held ends the session; a later renewal cannot undo it."""
         if self.step or self.releasing or self.stopped or now <= self.lease_until:
@@ -233,7 +271,7 @@ class ExecutorCore:
         now = self.clock()
         self._check_lapse(now)
         if not self.stopped:
-            if self.stop_requested():
+            if self._stop_file():
                 self._stop("stop_file")
             elif not self.supervisor_alive():
                 self._stop("supervisor_gone")
@@ -266,20 +304,21 @@ class ExecutorCore:
             self.last_status = now
             self._send("status", state=self.state(), gen=self.gen)
 
-    def _final_checks(self):
+    def _final_checks(self, fg):
         p = self.pending
-        fg = self._foreground()                    # may block: before every other check
         deadline = min(p["expires"], self.lease_until, self.auth.valid_until - p["hold_s"] - SLOT_S)
         now = self.clock()
         checks = (
             ("foreground", fg == "target"),
             ("generation", p["gen"] == self.gen),
             ("revoked", p["sample"] > self.revoked_sample),
+            ("superseded", self.lease_sample <= p["sample"]),
+            ("not_yet_valid", now >= self.auth.valid_from),
             ("expired", now <= deadline),
             ("release_gap", self.last_up is None or now >= self.last_up + self.auth.release_gap_s),
             ("stopped", not self.stopped),
             ("supervisor", self.supervisor_alive()),
-            ("stop_file", not self.stop_requested()),
+            ("stop_file", not self._stop_file()),
         )
         return [name for name, ok in checks if not ok], deadline
 
@@ -294,14 +333,18 @@ class ExecutorCore:
         p = self.pending
         if self.step == "check":
             self.fault("before_final_check")
-            failed, deadline = self._final_checks()
+            fg = self._foreground()                # may block: first, and everything that arrived meanwhile next
+            self._refresh()
+            failed, deadline = self._final_checks(fg)
             self._check = dict(t_check=self.clock(), failed=failed, gen=self.gen, lease_until=self.lease_until,
-                               expires=p["expires"], deadline=deadline)
+                               lease_sample=self.lease_sample, expires=p["expires"], deadline=deadline)
             if failed:
                 self.j.write("check", approval=p["approval"], **self._check)
                 self.j.write("abandon", approval=p["approval"], reason=failed[0])
                 self.step = None
                 self._drop("final_check:" + failed[0])
+                if "foreground" in failed:     # an observed loss of the target ends the permission (A3)
+                    self._stop("focus_lost" if fg != "error" else "device_error")
                 return
             self._deadline = deadline
             self.step = "down"
@@ -309,8 +352,9 @@ class ExecutorCore:
             self.fault("after_final_check")
             if self._t0 is None:
                 self._t0 = self.clock()          # a call that blocks keeps its own start
-            try:
-                result = self.device.down(tag=p["approval"], deadline=self._deadline)
+            try:                                  # the checks travel with the call: the device keeps them
+                result = self.device.down(tag=p["approval"], deadline=self._deadline, gen=p["gen"], t_call=self._t0,
+                                          check=self._check)
             except Exception as exc:              # unknown outcome: handled as held
                 result = "error:" + type(exc).__name__
             self._t1, self._result = self.clock(), result
@@ -338,35 +382,40 @@ class ExecutorCore:
         self._continue_release()
 
     def _up(self, approval, why):
+        self.attempts += 1
+        attempt = f"{self.auth.session}:{approval}:executor:{self.attempts}"
         t0 = self.clock()
         try:
-            result = self.device.up(tag=approval)
+            result = self.device.up(tag=approval, attempt=attempt)
         except Exception as exc:
             result = "error:" + type(exc).__name__
         t1 = self.clock()
         self.last_up = t1
-        self.j.write("up", approval=approval, t_call=t0, t_return=t1, result=result, why=why)
-        return result
+        self.j.write("up", approval=approval, t_call=t0, t_return=t1, result=result, why=why, attempt=attempt)
+        return result, attempt
 
     def _continue_release(self):
         r = self.releasing
         h = r["hold"]
         if r["step"] == "up":
             self.fault("before_up")
-            r.update(result=self._up(h["approval"], r["why"]), step="witness")
+            result, attempt = self._up(h["approval"], r["why"])
+            r.update(result=result, attempt=attempt, step="witness")
             self.hold = None
         if r["step"] == "witness":
             self.fault("after_up")
             errors = r["result"] != 1
-            ev = witness(self.device, self.auth.witness, "executor", h["approval"], r["result"])
+            ev = witness(self.device, self.auth.witness, "executor", h["approval"], r["attempt"], r["result"])
+            first = ev["verdict"]
             if not ev["ok"] and ev["verdict"] in ("not_received", "still_down") and ev["fg"] == ["target", "target"]:
                 # The target did not get it, and is in front now: one more release, never a press.
-                result = self._up(h["approval"], "retry")
+                result, attempt = self._up(h["approval"], "retry")
                 errors = errors or result != 1
-                ev = witness(self.device, self.auth.witness, "executor", h["approval"], result)
+                ev = witness(self.device, self.auth.witness, "executor", h["approval"], attempt, result)
             errors = errors or ev["verdict"] == "error"
             status = "confirmed" if ev["ok"] else "unconfirmed"
-            self.j.write("release", approval=h["approval"], status=status, why=r["why"], fg_ok=h["fg_ok"], **ev)
+            self.j.write("release", approval=h["approval"], status=status, why=r["why"], fg_ok=h["fg_ok"],
+                         first=first, **ev)
             self._send("receipt", approval=h["approval"], outcome="released", status=status, why=r["why"])
             self.releasing = None
             self.last_release = status
@@ -374,19 +423,22 @@ class ExecutorCore:
                 self._stop("device_error")
             if status != "confirmed":
                 self._stop("release_unconfirmed")
+            elif first not in ("received", "up"):
+                self._stop("receipt_missing")    # neutral again, but the permission is gone (owner, 2026-12-22)
 
 
 # --------------------------------------------------------------------------------------------------- process
 
 
 class ProcessFault:
-    """Fault injection for the simulated executor only: crash, hang forever, stall or raise at one step boundary."""
+    """Fault injection for the simulated executor only: crash, hang forever, stall or raise at one step boundary.
+    Each fault is marked first, in the executor's journal and on the device, so that its moment is known in the
+    device's own order (A2_1_R2_Codex C3); a fault that never fires leaves no mark."""
 
-    def __init__(self, spec):
-        if spec and (spec.get("point") not in FAULT_POINTS or spec.get("action") not in ("crash", "hang", "stall",
-                                                                                         "raise")):
+    def __init__(self, spec, mark=lambda kind: None):
+        if spec and (spec.get("point") not in FAULT_POINTS or spec.get("action") not in FAULT_ACTIONS):
             raise ValueError(f"fault {spec}")
-        self.spec, self.count = spec or None, 0
+        self.spec, self.count, self.mark = spec or None, 0, mark
 
     def __call__(self, point):
         spec = self.spec
@@ -395,6 +447,7 @@ class ProcessFault:
         self.count += 1
         if self.count != spec.get("nth", 1):
             return
+        self.mark("executor_" + spec["action"])
         if spec["action"] == "crash":
             os._exit(70)
         if spec["action"] == "hang":
@@ -453,8 +506,21 @@ def main():
     conn = Client(cfg["address"], authkey=bytes.fromhex(cfg["authkey"]))
     conn.send_bytes(encode(message("hello", role="executor", pid=os.getpid(), session=auth.session)))
     alive = lambda: winproc.alive(supervisor)  # noqa: E731
+
+    def mark(kind):
+        journal.write("fault", fault=kind)
+        try:
+            device.fault(kind, id="executor-" + kind)
+        except Exception as exc:
+            journal.write("fault_mark_failed", error=type(exc).__name__)
+
+    def receive():
+        out = []
+        while conn.poll():
+            out.append(decode(conn.recv_bytes()))
+        return out
     core = ExecutorCore(auth, device, journal, time.perf_counter, stop_requested=stop.exists, supervisor_alive=alive,
-                        fault=ProcessFault(cfg.get("fault")))
+                        fault=ProcessFault(cfg.get("fault"), mark), receive=receive)
     try:
         run(core, conn, alive)
     except BaseException as exc:

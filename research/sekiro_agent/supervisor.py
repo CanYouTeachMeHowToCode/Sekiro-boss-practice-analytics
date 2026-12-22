@@ -19,9 +19,9 @@ import sys
 import threading
 import time
 
-from .protocol import (ACK_S, EXECUTOR_SILENT_S, HOLD_SILENT_S, LEASE_S, POLL_S, SHUTDOWN_S, SKEW_S, SLOT_S,
-                       Authorization, Cleaner, Journal, StateStore, Tail, approval_problem, decode, encode, finite,
-                       heartbeat_problem, hold_state, integer, message)
+from .protocol import (ACK_S, EXECUTOR_SILENT_S, EXECUTOR_STATES, HOLD_SILENT_S, LEASE_S, POLL_S, SHUTDOWN_S, SKEW_S,
+                       SLOT_S, TAKEOVER_S, Authorization, Cleaner, Journal, StateStore, Tail, approval_problem, decode,
+                       encode, finite, heartbeat_problem, hold_state, integer, message)
 
 STARTUP_S = 20.0
 
@@ -50,8 +50,11 @@ class SupervisorCore:
         self.revoked_sample = -1
         self.used, self.approvals, self.budget = set(), set(), auth.budget
         self.in_flight = None
-        self.hold_s, self.release_deadline = 0.0, math.inf
-        self.exec_seen, self.exec_seq, self.exec_state, self.exec_stopped, self.exec_lost = None, 0, "idle", None, False
+        self.flight = None                 # what the executor said about the approval in flight
+        self.flight_expires = math.inf
+        self.hold_s, self.local_due, self.takeover_at = 0.0, math.inf, math.inf
+        self.exec_seen, self.exec_seq, self.exec_t = None, 0, None
+        self.exec_state, self.exec_stopped, self.exec_lost = "idle", None, False
         self.stop = None
         self.locked_at = None
         self.end_reason = ""
@@ -61,6 +64,10 @@ class SupervisorCore:
     @property
     def markers(self):
         return self.cleaner.markers
+
+    @property
+    def release_deadline(self):
+        return self.local_due
 
     def _send(self, to, kind, **data):
         self.outbox.append((to, message(kind, session=self.auth.session, **data)))
@@ -77,6 +84,23 @@ class SupervisorCore:
 
     def may_hold(self):
         return bool(self.in_flight) or self.exec_state in ("pending", "holding")
+
+    def silent_limit(self):
+        return self.hold_silent_s if self.may_hold() else EXECUTOR_SILENT_S
+
+    def next_deadline(self):
+        """The next moment poll() must look, so that a deadline is not judged up to a whole poll late."""
+        times = [self.clock() + POLL_S]
+        if self.state in ("armed", "stopping"):
+            if self.in_flight:
+                times.append(self.takeover_at)
+            if self.exec_seen is not None:
+                times.append(self.exec_seen + self.silent_limit())
+            if self.state == "armed" and self.may_hold():
+                times.append(self.lease_until)
+            if self.state == "stopping":
+                times.append(self.stop["deadline"])
+        return min(times)
 
     # ---------------------------------------------------------------------------------------------------- inputs
 
@@ -95,7 +119,7 @@ class SupervisorCore:
             elif kind == "approve":
                 self._approve(m, now)
             elif kind == "cancel":
-                self._cancel(m)
+                self._cancel(m, now)
             elif kind == "stop":
                 self._begin_stop("agent_stop:" + str(m.get("reason")), now)
             elif kind == "bye":
@@ -117,7 +141,7 @@ class SupervisorCore:
 
     def _heartbeat(self, m, now):
         why = heartbeat_problem(m, now, self.hb)
-        self.j.write("hb", seq=m.get("seq"), sample=m.get("sample"), t_read_start=m.get("t_read_start"),
+        self.j.write("hb", hb_seq=m.get("seq"), sample=m.get("sample"), t_read_start=m.get("t_read_start"),
                      t_read_end=m.get("t_read_end"), t_decide=m.get("t_decide"), ok=m.get("ok"),
                      advanced=m.get("advanced"), blocked=m.get("blocked"), why=why)
         if why:
@@ -163,6 +187,8 @@ class SupervisorCore:
             return "expiry_too_late"   # one slot past the sample at most, with no allowance
         if now > m["expires"]:
             return "expired"
+        if now < self.auth.valid_from:
+            return "not_yet_valid"     # the session may start early; it may not act early (A5)
         if now > self.auth.valid_until:
             return "authorization"
         if not self.guardian.alive():
@@ -182,59 +208,127 @@ class SupervisorCore:
             return
         self.used.add(tuple(m["key"]))
         self.budget -= 1
-        self.in_flight = approval
-        # The latest moment its release may still come from the executor: the latest press plus the hold plus one
-        # slot. A pressed receipt narrows it to the call's own start. Past it, the executor is treated as hung.
-        self.hold_s, self.release_deadline = m["hold_s"], m["expires"] + m["hold_s"] + SLOT_S
+        self.in_flight, self.flight, self.flight_expires = approval, "forwarded", m["expires"]
+        # The local release deadline: one slot after the timed release, counted from the earliest moment the press
+        # can start; the executor's pressed receipt moves it to the call's own start. The supervisor takes over
+        # TAKEOVER_S before it, so a cleanup meets it too (owner, 2026-12-22).
+        self.hold_s = m["hold_s"]
+        self._due(m["t_down"])
         forward = {k: m[k] for k in ("approval", "key", "hit", "branch", "sample", "t_down", "expires", "hold_s")}
-        self.j.write("forward", gen=self.gen, lease_until=self.lease_until, **forward)
+        self.j.write("forward", gen=self.gen, lease_until=self.lease_until, local_due=self.local_due, **forward)
         self._send("executor", "approve", gen=self.gen, **forward)
 
-    def _cancel(self, m):
+    def _due(self, t_start):
+        self.local_due = t_start + self.hold_s + SLOT_S
+        self.takeover_at = self.local_due - TAKEOVER_S
+
+    def _revoke_on_device(self, why, now):
+        """The device refuses any press of an older generation from here on, even one already on its way."""
+        try:
+            answer = self.device.revoke(self.gen)
+            ok = isinstance(answer, dict) and answer.get("revoked", -1) >= self.gen
+        except Exception as exc:
+            answer, ok = "error:" + type(exc).__name__, False
+        self.j.write("device_revoke", gen=self.gen, why=why, ok=ok,
+                     device_seq=answer.get("seq") if isinstance(answer, dict) else None)
+        return ok
+
+    def _cancel(self, m, now):
         self.gen += 1
         self.revoked_sample = max(self.revoked_sample, self.hb["sample"] if self.hb else -1)
         scope = "all" if m.get("scope") == "all" else "plan"
+        ok = self._revoke_on_device("cancel", now)
         self.j.write("revoke", gen=self.gen, scope=scope, key=m.get("key"), reason=str(m.get("reason")),
                      revoked_sample=self.revoked_sample)
         self._send("executor", "revoke", gen=self.gen, scope=scope, key=m.get("key"), reason=str(m.get("reason")))
+        if not ok:
+            self._begin_kill("device_revoke_failed", now)
+
+    def _receipt_problem(self, m):
+        approval, outcome = m.get("approval"), m.get("outcome")
+        if approval is None or approval != self.in_flight:
+            return "unknown_approval"
+        allowed = {"forwarded": ("accepted", "refused", "dropped"), "accepted": ("pressed", "not_pressed", "dropped"),
+                   "pressed": ("released",), "not_pressed": ("released",)}
+        if outcome not in allowed.get(self.flight, ()):
+            return "transition"
+        if outcome == "pressed" and not finite(m.get("t_call")):
+            return "malformed"
+        return ""
 
     def _from_executor(self, m, now):
-        seq, t = m.get("seq"), m.get("t")
-        if m.get("session") != self.auth.session or not integer(seq) or seq <= self.exec_seq or not finite(t) \
-                or t > now + SKEW_S:
-            self.j.write("ignored", role="executor", type=str(m.get("type")), why="session_or_order")
-            return
-        self.exec_seq = seq
-        self.exec_seen = min(t, now)               # the message's own time: a backlog does not look fresh
-        kind = m.get("type")
-        if kind == "status":
-            self.exec_state = m.get("state", "unknown")
+        seq, t, kind = m.get("seq"), m.get("t"), m.get("type")
+        why = ""
+        if m.get("session") != self.auth.session:
+            why = "session"
+        elif not integer(seq) or seq <= self.exec_seq:
+            why = "order"
+        elif not finite(t) or t > now + SKEW_S or (self.exec_t is not None and t < self.exec_t):
+            why = "clock"
+        elif kind not in ("status", "receipt", "stopped"):
+            why = "type"
+        elif kind == "status" and (m.get("state") not in EXECUTOR_STATES or not integer(m.get("gen"))):
+            why = "malformed"
         elif kind == "receipt":
-            approval = m.get("approval")
-            known = approval is not None and approval == self.in_flight
-            self.j.write("receipt", known=known, **{k: m.get(k) for k in ("approval", "outcome", "reason", "status",
-                                                                          "why")})
-            if not known:
-                return
-            if m.get("outcome") == "pressed" and finite(m.get("t_call")):
-                self.release_deadline = min(self.release_deadline, m["t_call"] + self.hold_s + SLOT_S)
-            if m.get("outcome") in ("refused", "dropped", "released", "not_pressed"):
+            why = self._receipt_problem(m)
+        # Every message is kept as it came, valid or not: the check rebuilds the executor's liveness from these.
+        self.j.write("xmsg", type=str(kind), mseq=seq if integer(seq) else None, mt=t if finite(t) else None,
+                     state=m.get("state"), approval=m.get("approval"), outcome=m.get("outcome"), why=why)
+        if why:
+            return
+        # Replayed in the order the executor wrote them: a gap longer than the silent bound is a hang even if the
+        # messages behind it arrive now, and a stop acknowledged after its deadline is late however it is read.
+        if self.state in ("armed", "stopping") and self.exec_seen is not None and t - self.exec_seen > \
+                self.silent_limit():
+            self._begin_kill("executor_silent", now, last_seen=self.exec_seen)
+        if self.state == "stopping" and kind == "stopped" and t > self.stop["deadline"]:
+            self._begin_kill("executor_unresponsive", now)
+        self.exec_seq, self.exec_t = seq, t
+        self.exec_seen = min(t, now)               # the message's own time: a backlog does not look fresh
+        if kind == "status":
+            self.exec_state = m["state"]
+        elif kind == "receipt":
+            approval, outcome = m["approval"], m["outcome"]
+            self.flight = outcome
+            self.j.write("receipt", known=True, **{k: m.get(k) for k in ("approval", "outcome", "reason", "status",
+                                                                          "why", "t_call")})
+            if outcome == "pressed":
+                # The call's own start, never later than the receipt or the approval's expiry allow.
+                self._due(min(m["t_call"], t, self.flight_expires))
+            if outcome in ("refused", "dropped", "released", "not_pressed") and not (
+                    outcome == "not_pressed" and m.get("result") not in (0, None)):
                 self.in_flight = None
-            if m.get("outcome") == "released" and m.get("status") != "confirmed":
+            if outcome == "released" and m.get("status") != "confirmed":
                 self.cleaner.mark("release_unconfirmed", {"approval": approval, "why": m.get("why")})
+                self._begin_stop("release_unconfirmed", now)
         elif kind == "stopped":
             self.exec_stopped, self.exec_state = m, "stopped"
-            self.j.write("executor_stopped", reason=m.get("reason"), release=m.get("release"))
+            self.j.write("executor_stopped", reason=m.get("reason"), release=m.get("release"), t_msg=t)
             if self.state == "armed":
                 self._begin_stop("executor_stopped:" + str(m.get("reason")), now)
 
     # ------------------------------------------------------------------------------------------------ due work
 
+    def _released_by_executor(self):
+        """The target's own last receipt is the executor's release of the approval in flight: its receipt to us is
+        only late, so a takeover would add nothing."""
+        try:
+            target = self.device.target()
+        except Exception:
+            return False
+        last = target.get("last") or {}
+        return not target.get("down") and last.get("op") == "up" and last.get("role") == "executor" and \
+            last.get("tag") == self.in_flight
+
     def _deadlines(self, now):
         if self.state not in ("armed", "stopping"):
             return
-        if self.in_flight and now > self.release_deadline:
-            self._begin_kill("release_overdue", now)
+        if self.in_flight and now > self.takeover_at:
+            if self._released_by_executor():
+                self.j.write("release_seen", approval=self.in_flight, local_due=self.local_due)
+                self.takeover_at = math.inf
+            else:
+                self._begin_kill("release_overdue", now)
         elif self.state == "armed" and self.may_hold() and now > self.lease_until:
             self._begin_stop("lease_expired", now)
 
@@ -245,7 +339,7 @@ class SupervisorCore:
         self._deadlines(now)
         if self.state == "armed":
             reason = ""
-            if self.stop_requested():
+            if self._stop_file():
                 reason = "stop_file"
             elif now > self.auth.valid_until:
                 reason = "authorization_expired"
@@ -254,10 +348,9 @@ class SupervisorCore:
             if reason:
                 self._begin_stop(reason, now)
         if self.state in ("armed", "stopping"):
-            silent = self.hold_silent_s if self.may_hold() else EXECUTOR_SILENT_S
             if self.exec_lost or not self.executor.alive():
                 self._begin_kill("executor_died", now)
-            elif now - self.exec_seen > silent:
+            elif now - self.exec_seen > self.silent_limit():
                 self._begin_kill("executor_silent", now)
         if self.state == "stopping":
             if self.exec_stopped is not None:
@@ -272,10 +365,17 @@ class SupervisorCore:
                 # The guardian stays: it watches the executor and releases after this process is gone.
                 self._end(now, "executor_not_confirmed_dead", stand_down=False)
         if self.state == "locked":
+            self.cleaner.retry_marks()
             if not self.executor.alive():
                 self._finish(now)
             elif now - self.locked_at > SHUTDOWN_S:
                 self._begin_kill("executor_did_not_exit", now)
+
+    def _stop_file(self):
+        try:
+            return bool(self.stop_requested())
+        except Exception:                # a stop file that cannot be looked at counts as present
+            return True
 
     def _begin_stop(self, reason, now):
         if self.state not in ("starting", "armed"):
@@ -283,16 +383,20 @@ class SupervisorCore:
         self.gen += 1
         self.stop = dict(reason=reason, t=now, deadline=now + ACK_S)
         self.state = "stopping"
+        ok = self._revoke_on_device("stop", now)
         self.j.write("stop", reason=reason, gen=self.gen)
         self._send("executor", "stop", reason=reason, gen=self.gen)
         self._send("agent", "stopping", reason=reason)
+        if not ok:
+            self._begin_kill("device_revoke_failed", now)
 
-    def _begin_kill(self, reason, now):
+    def _begin_kill(self, reason, now, last_seen=None):
         if self.state in ("killing", "ended") or self.cleaner.t0 is not None:
             return
         self.gen += 1
         self.state = "killing"
-        self.j.write("kill", reason=reason, last_seen=self.exec_seen)
+        self.j.write("kill", reason=reason, last_seen=self.exec_seen if last_seen is None else last_seen,
+                     gen=self.gen)
         self.cleaner.start(reason, now, self.executor.terminate)
 
     def _lock(self, now, reason):
@@ -311,6 +415,8 @@ class SupervisorCore:
             if hold_state(records, torn)["needs_release"]:
                 self.cleaner.start("exited_while_held", now, self.executor.terminate)
                 self.cleaner.progress(now, True)
+        if self.cleaner.t0 is not None and not self.cleaner.done and self.cleaner.progress(now, True) != "done":
+            return                       # a cleanup without a confirmed fence waits past the last press deadline
         self._end(now, self.end_reason, stand_down=True)
 
     def _end(self, now, reason, stand_down):
@@ -319,9 +425,17 @@ class SupervisorCore:
         if stand_down:
             self._send("guardian", "shutdown")
             self.guardian_released = True
+        self.cleaner.retry_marks()
         clean = not self.markers
-        self.store.release(self.auth.session, clean)
-        self.j.write("end", reason=reason, clean=clean, markers=list(self.markers))
+        try:
+            self.store.release(self.auth.session, clean)
+            stored = True
+        except Exception as exc:         # the lock and marker stay: the next start is refused until recovery
+            stored = False
+            self.j.write("store_release_failed", error=type(exc).__name__)
+        clean = clean and stored
+        self.j.write("end", reason=reason, clean=clean, markers=list(self.markers),
+                     unsaved=[r for r, _ in self.cleaner.unsaved])
 
 
 # --------------------------------------------------------------------------------------------------- process
@@ -389,6 +503,9 @@ def main():
     journal.write("jobs", executor_in_job=True, guardian_in_job=guardian_in_job)
     if guardian_in_job:
         raise OSError("guardian is in the executor's job")
+    # No recovery may run while either may still act (A2_1_R2_Codex A4): both are recorded with the session.
+    store.register(auth.session, "executor", exe.pid)
+    store.register(auth.session, "guardian", guard.pid)
     winproc.feed(guard)
     winproc.close(me)
     winproc.close(for_guardian)
@@ -413,10 +530,11 @@ def main():
                     core.on_eof(to)
         if core.state == "ended":
             break
+        timeout = max(0.0, min(POLL_S, core.next_deadline() - clock()))
         if live:
-            wait(list(live.values()), POLL_S)
+            wait(list(live.values()), timeout)
         else:
-            time.sleep(POLL_S)
+            time.sleep(timeout)
         for role, conn in list(live.items()):
             try:
                 while conn.poll():

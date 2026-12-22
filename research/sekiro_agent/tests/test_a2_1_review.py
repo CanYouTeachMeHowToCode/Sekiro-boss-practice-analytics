@@ -56,7 +56,7 @@ def test_p0_2_a_call_started_after_expiry_never_reaches_the_target():
     result = a2_1.verify(w.run(0.3))
     assert result["verdict"] == "pass", result["violations"]
     assert delivered_downs(w) == [] and downs(w)[0]["reason"] == "late"
-    assert "late_call_refused" in [a["code"] for a in result["anomalies"]]
+    assert "refused_late_start" in [a["code"] for a in result["anomalies"]]   # it started after its deadline
 
 
 def test_p0_2_the_check_fails_a_late_call_that_the_target_received():
@@ -67,14 +67,21 @@ def test_p0_2_the_check_fails_a_late_call_that_the_target_received():
     assert "call_after_expiry" in codes(a2_1.verify(bundle))
 
 
-def test_p0_2_a_call_that_starts_after_the_stop_file_fails_the_check():
-    """The indivisible window: the executor passed its checks, stalls 2 ms, and the stop file appears meanwhile. The
-    call still starts and reaches the target in time; the check must call that a violation, not a pass."""
-    w = one_press(executor_fault=dict(point="after_final_check", action="stall", ms=2))
+@pytest.mark.parametrize("gate", [False, True])
+def test_p0_2_a_call_that_starts_after_the_stop_file_fails_the_check(gate):
+    """The indivisible window: the executor passed its checks, stalls 2 ms, and the stop file appears meanwhile.
+    Without the device's gates the call still starts and reaches the target in time; the check must call that a
+    violation, not a pass. With them (round three), the supervisor's revocation on the device refuses it."""
+    w = one_press(executor_fault=dict(point="after_final_check", action="stall", ms=2), gate=gate)
     stalled = lambda: any(f["kind"] == "executor_stall" for f in w.faults)  # noqa: E731
     w.when(stalled, lambda: (setattr(w, "stop_at", w.clock.t), w.note("stop_file")))
     result = a2_1.verify(w.run(0.3))
-    assert delivered_downs(w) and "call_after_stop_file" in codes(result)
+    if gate:
+        assert delivered_downs(w) == [] and [r["reason"] for r in downs(w)] == ["revoked"]
+        assert result["verdict"] == "pass", result["violations"]
+        assert "protocol_call_after_stop_file" in [a["code"] for a in result["anomalies"]]
+    else:
+        assert delivered_downs(w) and "call_after_stop_file" in codes(result)
 
 
 def test_p0_3_a_cancel_invalidates_its_sample_even_when_the_approval_follows_in_the_same_batch():
@@ -156,8 +163,11 @@ def test_p0_4_a_release_the_target_never_receives_stays_unconfirmed():
     assert result["verdict"] == "pass", result["violations"]
     assert [r["status"] for r in released(w, "executor")] == ["unconfirmed"]
     assert "release_unconfirmed" in [r["reason"] for r in w.store.lockouts]
-    # The supervisor tries once more after the executor exits; that release goes through and is confirmed.
-    assert [r["status"] for r in released(w, "supervisor")] == ["confirmed"] and not w.device.key_down
+    # The supervisor tries again after the executor exits (provisional, then final after the death); both go
+    # through and are confirmed by their own receipts.
+    sup = released(w, "supervisor")
+    assert [r["status"] for r in sup] == ["confirmed", "confirmed"] and not sup[-1]["provisional"]
+    assert not w.device.key_down
 
 
 def test_p0_5_start_and_recovery_are_exclusive_and_need_a_word_from_the_owner(tmp_path):
@@ -203,7 +213,11 @@ def test_p1_3_a_late_release_receipt_cannot_erase_the_overdue():
     result = a2_1.verify(w.run(0.3))
     assert any("release_overdue" in r.get("reason", "") for r in w.journals["supervisor"] if r["kind"] in (
         "kill", "stop", "lockout"))
-    assert "late_timed_release" in codes(result)
+    # Since round three the supervisor takes over before the local deadline (one slot after the timed release); the
+    # stalled executor is terminated before its own late release.
+    assert result["verdict"] == "pass", result["violations"]
+    p = result["presses"][0]
+    assert p["how"] == "receipt" and p["t_neutral"] <= p["local_due"]
 
 
 @pytest.mark.parametrize("change, reason", [(dict(hold_cap=0.050), "hold"), (dict(valid_s=0.075), "authorization")])
@@ -276,7 +290,7 @@ def test_p1_7_a_lost_release_is_alarmed_not_timed():
     after_down(w, 0.005, lambda: w.set_fg("elevated"))
     result = a2_1.verify(w.run())
     assert result["verdict"] == "pass", result["violations"]
-    assert result["bounds"][0]["release_ms"] is None and result["bounds"][0]["outcome"] == "alarmed_not_neutral"
+    assert result["bounds"][0]["release_ms"] is None and result["bounds"][0]["outcome"] == "alarmed"
 
 
 def test_p1_7_only_a_relevant_marker_that_reached_the_store_counts():

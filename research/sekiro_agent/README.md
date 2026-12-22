@@ -1,6 +1,6 @@
 # Sekiro Agent
 
-**Research prototype · A0 offline replay (complete) · A1 shadow mode (live run passed 2026-12-20) · A2 perfect deflects (dry runs only, full live combo pending) · A2.1 no-device executor (simulation only, round two under review) · Genichiro, Way of Tomoe**
+**Research prototype · A0 offline replay (complete) · A1 shadow mode (live run passed 2026-12-20) · A2 perfect deflects (dry runs only, full live combo pending) · A2.1 no-device executor (simulation only, round three awaiting the owner and Codex) · Genichiro, Way of Tomoe**
 
 Can we warn about an upcoming attack using only the frames seen so far, then cancel the pending response if the boss changes course?
 
@@ -221,7 +221,18 @@ The round 2 review covered ten development logs. Of 21 presses during 46 guard r
 
 ## A2.1: the no-device executor (simulation only)
 
-**2026-12-21, round two, under review.** The executor, its supervisor and a release-only guardian run as separate Windows processes against a *simulated* dedicated key. There is no real input backend and no option for one, and the scan of this package still finds no input, hook or memory-writing call. Nothing here is connected to the game or to `a2 live` yet; A0, A1 and the A2 dry run are unchanged. Round two answers [Codex's review](reviews/A2_1_Codex.md): the device fences a terminated executor and refuses a late press, a release counts only with the target window's own receipt, a cancel invalidates its sample, the store makes a start and a recovery exclusive, and the check rebuilds every permit from the Agent's messages.
+**2026-12-22, round three, awaiting the owner and Codex's third review.** The executor, its supervisor and a release-only guardian run as separate Windows processes against a *simulated* dedicated key. There is no real input backend and no option for one, and the scan of this package still finds no input, hook or memory-writing call. Nothing here is connected to the game or to `a2 live` yet; A0, A1 and the A2 dry run are unchanged.
+
+Round two answered [Codex's first review](reviews/A2_1_Codex.md). Round three answers [the second](reviews/A2_1_R2_Codex.md), test first:
+- a fence counts only with the device's own answer, and a failed one is alarmed for good;
+- a revocation, a stop or a newer lease that has already arrived is applied before the final check, and the device itself refuses a revoked generation;
+- an observed loss of the target, or a first release without its own receipt, ends the session;
+- every release names its attempt and needs that attempt's receipt;
+- one operating-system mutex covers every start, end, lockout write and recovery, and unknown process state is never taken for a death;
+- a cleanup also meets the local deadline (call start + hold + 1 slot);
+- the check rebuilds permits causally, demands minimum evidence and tells a release from an alarm.
+
+The simulated device's three gates (fence, late refusal, revoked generation) do not exist in a real input queue: see the residual risks in the handoff.
 
 ```powershell
 $root = Join-Path $env:LOCALAPPDATA ("SekiroA2_1-" + [guid]::NewGuid().ToString("N"))
@@ -231,17 +242,17 @@ python -m research.sekiro_agent.a2_1 soak --out "$root\soak" --runs 20
 python -m pytest -q research/sekiro_agent/tests
 ```
 
-`check` says `pass`, `fail` (a violation) or `incomplete` (cut, missing or unfinished evidence), and exits with 0 only for `pass`. `soak --hold-silent-slots 3` repeats the soak with round one's executor silence limit, for comparison.
+`check` says `pass`, `fail` (a violation) or `incomplete` (cut, missing or unfinished evidence, or a fault that missed its window), and exits with 0 only for `pass`. Each press is reported apart as released with its own receipt, alarmed, or stuck. `soak --hold-silent-slots 3` repeats the soak with round one's executor silence limit, for comparison; `A2_1_HOLD_SILENT_SLOTS=3` does the same for the virtual matrix. A soak with no runs or no matching cell is refused.
 
 | File | Role |
 | --- | --- |
-| [protocol.py](protocol.py) | Time limits, the one-session authorization bound to its target, messages, the hold journal, the release evidence (the target's receipt), the per-machine store with its lock, and the cleaner that fences, terminates and gives a final release only after the executor's death |
-| [executor.py](executor.py) | The only role that may press: one approval per hit, the cleanup responsibility written first, every check right before the call, the release fixed when the key goes down |
-| [supervisor.py](supervisor.py) | Renews the lease on every read and arbitration, checks approvals, judges passed deadlines before new messages, stops, fences and terminates before it cleans up, locks out. Holds the executor's kill-on-close job |
-| [guardian.py](guardian.py) | Outside the job. Releases the key when the supervisor dies, waiting through any alarm for the executor's death; cannot press |
-| [simdevice.py](simdevice.py) | The simulated key, desktop and target window. Its log is the independent witness for the check |
-| [winproc.py](winproc.py) | Job object, inherited process handles, termination, timer resolution |
-| [a2_1.py](a2_1.py) | The process harness, the fault soak and the offline check |
+| [protocol.py](protocol.py) | Time limits, the one-session authorization bound to its target, messages, the hold journal, the release evidence (the target's receipt of one named attempt), the per-machine store under one mutex, and the cleaner that fences (with the device's answer), terminates, releases at once and once more after the executor's death |
+| [executor.py](executor.py) | The only role that may press: one approval per hit, the cleanup responsibility written first, every message that arrived applied before the final checks, the checks handed to the device with the call, the release fixed when the key goes down |
+| [supervisor.py](supervisor.py) | Renews the lease on every read and arbitration, checks approvals, accepts an executor message as liveness only after validating it, revokes on the device before telling the executor, takes over before the local deadline, stops, fences and terminates before it cleans up, locks out. Holds the executor's kill-on-close job |
+| [guardian.py](guardian.py) | Outside the job. Releases the key when the supervisor dies, even if its lockout write fails, waiting through any alarm for the executor's death; cannot press |
+| [simdevice.py](simdevice.py) | The simulated key, desktop and target window, with its fence, late-refusal and revoked-generation gates. Its log is the independent witness for the check |
+| [winproc.py](winproc.py) | Job object, inherited process handles, termination, process creation time, timer resolution |
+| [a2_1.py](a2_1.py) | The process harness, the fault soak, where a fault landed, and the offline check |
 
 The design, the fault coverage, the results and what A2.2 needs first are in [A2_1_HANDOFF.md](A2_1_HANDOFF.md).
 

@@ -78,7 +78,9 @@ def test_an_executor_stuck_after_its_final_check_is_terminated_before_any_cleanu
     assert result["verdict"] == "pass", result["violations"]
     assert result["counts"]["presses"] == 0                     # never resumed: no late press after the cleanup
     sup = [r["kind"] for r in journal(rig, "supervisor")]
-    assert sup.index("terminate") < sup.index("executor_dead") < sup.index("cleanup_release")
+    # Fence, terminate and release at once (round three), then once more after the confirmed death.
+    assert sup.index("fence") < sup.index("terminate") < sup.index("cleanup_release") < sup.index("executor_dead")
+    assert len(sup) - 1 - sup[::-1].index("cleanup_release") > sup.index("executor_dead")
     assert kinds(rig, "supervisor", "kill")[0]["reason"] in ("executor_silent", "release_overdue")
 
 
@@ -122,9 +124,8 @@ def test_an_elevated_window_blocks_the_release_locks_out_and_needs_the_owner(tmp
     assert release["status"] == "unconfirmed" and release["query"] is None    # no zero taken for proof
     with pytest.raises(RuntimeError):
         session(tmp_path, name="refused")
-    rig.device.call("harness", "set_foreground", state="target")
-    rig.owner_tap()
-    assert not rig.device.key_down
+    with pytest.raises(PermissionError):           # the run is sealed: its device takes no more calls
+        rig.owner_tap()
     assert P.StateStore(tmp_path / "state").recover("pressed and released the key with the game in front")
     again = session(tmp_path, name="after_recovery")
     assert again.finish()["verdict"] == "pass"

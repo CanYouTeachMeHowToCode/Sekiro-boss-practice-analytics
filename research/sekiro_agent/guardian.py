@@ -2,11 +2,11 @@
 
 When the supervisor dies, however it dies, its kill-on-close job ends the executor, possibly in the middle of a hold,
 and nobody else is left to release. The guardian is outside that job and does nothing while the supervisor lives. Once
-the supervisor's handle signals, or its pipe closes without a shutdown, it first writes the lockout that blocks later
-sessions (the supervisor's death is never a normal end), fences the executor on the device and terminates it too, in
-case the job did not. Then it waits for the executor's death, through any alarm, and releases if the journals leave
-any doubt. Its device role has no press (simdevice.PERMITS, checked by the role's own token), and this module never
-asks for one.
+the supervisor's handle signals, or its pipe closes without a shutdown, it first tries to write the lockout that blocks
+later sessions (the supervisor's death is never a normal end; a failed write is retried and never stops what follows,
+A2_1_R2_Codex A6), fences the executor on the device, terminates it too, in case the job did not, and releases. Then
+it waits for the executor's death, through any alarm, and releases once more. Its device role has no press
+(simdevice.PERMITS, checked by the role's own token), and this module never asks for one.
 """
 import json
 import os
@@ -93,7 +93,10 @@ def main():
             except (EOFError, OSError):
                 connected = False
                 core.lost_supervisor()       # a shutdown read before the end of the pipe still wins in tick()
-        core.tick(messages)
+        try:
+            core.tick(messages)
+        except Exception as exc:             # keep watching: the cleanup is resumed on the next tick
+            journal.write("error", error=repr(exc)[:200])
     journal.write("exit", markers=list(core.cleaner.markers))
     return 0
 
