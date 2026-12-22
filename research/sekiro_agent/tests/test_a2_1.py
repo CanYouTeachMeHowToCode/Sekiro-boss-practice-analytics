@@ -19,9 +19,10 @@ AT = W.T0 + 0.05
 RUNS = int(os.environ.get("A2_1_MATRIX_RUNS", "10"))
 
 
-def one_press(hold=HOLD, delay=0.003, **kw):
+def one_press(hold=HOLD, delay=0.003, bye=W.T0 + 0.35, **kw):
     w = W.World(**kw)
     w.driver.approve_at(AT, hold=hold, delay=delay)
+    w.driver.bye_at = bye
     return w
 
 
@@ -42,10 +43,13 @@ def after_down(w, offset, action):
 
 
 # ------------------------------------------------------------------------------------------- reproductions
+# Round one's reproductions. Since round two the device fences a terminated executor and refuses a late press, which
+# on their own stop two of the orderings below; the naive variants switch both off (`gate=False`, no fence) to show
+# that the order of the steps still matters.
 
 
 class ReleaseThenTerminate(SupervisorCore):
-    """The rejected order: release for a silent executor first and terminate it later."""
+    """The rejected order: release for a silent executor first, without a fence, and terminate it later."""
     world = None
     grace = 0.030
 
@@ -55,34 +59,34 @@ class ReleaseThenTerminate(SupervisorCore):
         self.state = "killing"
         self.j.write("kill", reason=reason, last_seen=self.exec_seen)
         self.device.up(tag="cleanup")
-        self.j.write("cleanup_release", t_call=now, t_return=now, provisional=False, status="confirmed", ok=True,
-                     verdict="up", query=0, fg=["target"] * 3, continuous=True, result=1)
         self.cleaner.t0, self.cleaner.done = now, True
         self.world.at(now + self.grace, self.executor.terminate)
 
 
 def test_p0_1_release_then_terminate_lets_a_stalled_executor_press_after_the_cleanup():
     stall = dict(point="after_final_check", action="stall", ms=30)
-    naive = one_press(executor_fault=stall, supervisor_cls=ReleaseThenTerminate)
+    naive = one_press(executor_fault=stall, supervisor_cls=ReleaseThenTerminate, gate=False)
     ReleaseThenTerminate.world = naive
     result = a2_1.verify(naive.run())
     cleanup = ups(naive, "supervisor")[0]
-    assert downs(naive) and downs(naive)[0]["t"] > cleanup["t"]        # the late press lands after the cleanup
-    assert "press_after_cleanup" in codes(result)
-    # The resumed executor released at once here (its lease had lapsed and a shutdown was waiting), but the press was
-    # outside any approval, after the session had been declared clean.
-    assert [a["code"] for a in result["anomalies"]] == ["late_press"]
+    assert downs(naive) and downs(naive)[0]["delivered"] and downs(naive)[0]["t"] > cleanup["t"]
+    assert "call_after_expiry" in codes(result)
 
     fixed = one_press(executor_fault=stall)
     result = a2_1.verify(fixed.run())
     assert result["verdict"] == "pass", result["violations"]
     assert downs(fixed) == [] and not fixed.device.key_down             # terminated inside the stall
     kinds = [r["kind"] for r in fixed.journals["supervisor"]]
-    assert kinds.index("terminate") < kinds.index("executor_dead") < kinds.index("cleanup")
+    assert kinds.index("fence") < kinds.index("terminate") < kinds.index("executor_dead") < kinds.index("cleanup")
 
 
 class ReleaseAtTerminate(P.Cleaner):
-    """The rejected assumption: a terminated process is dead at once."""
+    """The rejected assumption: a terminated process is dead at once, so no fence and no wait."""
+
+    def start(self, reason, now, terminate):
+        if self.t0 is None:
+            self.reason, self.t0 = reason, now
+            self.j.write("terminate", reason=reason, error=terminate())
 
     def progress(self, now, dead):
         if not self.done:
@@ -99,21 +103,17 @@ class ReleasesAtTerminate(SupervisorCore):
 
 
 def test_codex_1_a_press_can_finish_while_termination_is_pending():
-    slow = dict(syscall=dict(ms=35), term_delay=0.020)
+    slow = dict(syscall=dict(ms=35), term_delay=0.020, gate=False)
     naive = one_press(supervisor_cls=ReleasesAtTerminate, **slow)
     result = a2_1.verify(naive.run())
     assert ups(naive, "supervisor")[0]["t"] < downs(naive)[0]["t"]      # released before the press completed
     assert naive.device.key_down and "stuck_without_alarm" in codes(result)
 
-    fixed = one_press(**slow)
+    fixed = one_press(**slow)                    # the fence alone stops it, even without the deadline gate
     result = a2_1.verify(fixed.run())
     assert result["verdict"] == "pass", result["violations"]
-    sup = fixed.journals["supervisor"]
-    provisional = [r for r in sup if r["kind"] == "cleanup_release" and r["provisional"]]
-    final = [r for r in sup if r["kind"] == "cleanup_release" and not r["provisional"]]
-    assert provisional and final and provisional[0]["t"] < downs(fixed)[0]["t"] < final[0]["t"]
-    assert not fixed.device.key_down and not fixed.device.game_down
-    assert {"press_after_terminate", "death_after_provisional_release"} <= {a["code"] for a in result["anomalies"]}
+    assert [r["reason"] for r in downs(fixed)] == ["fenced"] and not fixed.device.key_down
+    assert "late_call_fenced" in [a["code"] for a in result["anomalies"]]
 
 
 def test_codex_2_the_job_ends_the_executor_and_only_the_guardian_is_left_to_release():
@@ -132,11 +132,10 @@ def test_codex_2_the_job_ends_the_executor_and_only_the_guardian_is_left_to_rele
     assert result["bounds"][0]["release_ms"] <= P.STOP_BOUND_S * 1000
 
 
-def trusting_zero(device, mode, fg_before, result, continuous):
+def trusting_zero(device, mode, role, tag, result):
     query = device.query()
     ok = result == 1 and not query & P.QUERY_DOWN
-    return dict(ok=ok, verdict="up" if ok else "still_down", query=query, fg=[fg_before] * 3, continuous=True,
-                result=result)
+    return dict(ok=ok, verdict="up" if ok else "still_down", query=query, fg=None, receiver=None, result=result)
 
 
 def test_codex_3_a_zero_key_state_reading_alone_is_not_a_release(monkeypatch):
@@ -153,7 +152,7 @@ def test_codex_3_a_zero_key_state_reading_alone_is_not_a_release(monkeypatch):
     result = a2_1.verify(fixed.run())
     assert result["verdict"] == "pass", result["violations"]
     release = next(r for r in fixed.journals["executor"] if r["kind"] == "release")
-    assert release["status"] == "unconfirmed" and release["verdict"] == "unknown" and release["query"] is None
+    assert release["status"] == "unconfirmed" and release["verdict"] == "not_received" and release["query"] is None
     assert fixed.device.key_down and "release_unconfirmed" in [r["reason"] for r in fixed.store.lockouts]
 
 
@@ -170,23 +169,16 @@ def race_on_first_up(w):
     w.raced, w.before_up, w.after_up = False, before, after
 
 
-@pytest.mark.parametrize("witness", ["query", "both"])
-def test_a_release_lost_in_a_foreground_race_is_found_by_the_query_and_repeated(witness):
+@pytest.mark.parametrize("witness", ["query", "both", "manual"])
+def test_a_release_lost_in_a_foreground_race_is_seen_by_the_target_and_repeated(witness):
+    """Round one: manual mode could not see this race. With the target's own receipt required, every mode sees that
+    the release never arrived and sends one more."""
     w = one_press(witness=witness)
     race_on_first_up(w)
     result = a2_1.verify(w.run())
     assert result["verdict"] == "pass", result["violations"]
     ups_ = [r for r in w.journals["executor"] if r["kind"] == "up"]
-    assert [u["why"] for u in ups_] == ["timer", "retry"] and not w.device.key_down
-
-
-def test_manual_mode_cannot_see_that_race_and_the_check_says_so():
-    """The owner accepted the few-millisecond foreground race (decision 6). Without the query, a release dropped in
-    that window is confirmed wrongly; the device's log exposes it, so a test window can measure it in A2.2."""
-    w = one_press(witness="manual")
-    race_on_first_up(w)
-    result = a2_1.verify(w.run())
-    assert {"false_confirmation", "stuck_without_alarm"} <= codes(result)
+    assert [u["why"] for u in ups_] == ["timer", "retry"] and not w.device.key_down and not w.device.game_down
 
 
 def test_p0_2_with_supervisor_and_guardian_both_gone_the_next_session_is_refused():
@@ -194,23 +186,26 @@ def test_p0_2_with_supervisor_and_guardian_both_gone_the_next_session_is_refused
     after_down(w, 0.020, lambda: (w.kill("guardian"), w.kill("supervisor")))
     w.run()
     assert w.device.key_down and w.procs["executor"].state == "dead"
-    assert supervisor.start_problem(w.auth, w.store, "no-stop-file", W.T0) == "blocked:unfinished_session"
+    assert supervisor.start_problem(w.auth, w.store, "no-stop-file", W.T0) in ("locked", "blocked:unfinished_session")
 
 
 def test_recovery_needs_the_owner_and_clears_the_markers(tmp_path):
     store = P.StateStore(tmp_path)
     auth = W.World().auth
-    store.begin(auth)
+    assert store.acquire(auth) == ""
     store.lockout(auth.session, "guardian", "supervisor_died")
-    assert supervisor.start_problem(auth, store, tmp_path / "STOP", W.T0) == "blocked:lockout,unfinished_session"
+    store.release(auth.session, clean=False)
+    again = P.Authorization.from_dict(dict(auth.to_dict(), nonce_sha256="2" * 64))
+    assert supervisor.start_problem(again, store, tmp_path / "STOP", W.T0) == "blocked:lockout,unfinished_session"
     device = SimDevice(lambda: 0.0)
-    device.call("executor", "down")
+    device.call("executor", "down", deadline=1.0)
     device.call("owner", "down")
     device.call("owner", "up")
     assert not device.key_down
     assert store.recover("tapped the key with the target in front") == [P.StateStore.ACTIVE, P.StateStore.LOCKOUT]
     assert store.blocked() == [] and len(list((tmp_path / "recovered").iterdir())) == 1
     assert supervisor.start_problem(auth, store, tmp_path / "STOP", W.T0) == "authorization_reused"
+    assert supervisor.start_problem(again, store, tmp_path / "STOP", W.T0) == ""
 
 
 # ------------------------------------------------------------------------------------------------ protocol
@@ -240,8 +235,9 @@ def test_a_lapse_while_idle_is_not_a_fault_but_no_approval_passes_until_renewed(
     w.driver.silent_at, gap_end = W.T0 + 0.03, W.T0 + 0.09
     w.at(gap_end, lambda: setattr(w.driver, "silent_at", None))
     w.driver.approve_at(gap_end + 0.02)
-    result = a2_1.verify(w.run(0.3))
-    assert result["verdict"] == "pass" and w.supervisor.state == "armed" and len(downs(w)) == 1
+    w.at(W.T0 + 0.25, lambda: setattr(w.driver, "bye_at", w.clock.t))
+    result = a2_1.verify(w.run(0.4))
+    assert result["verdict"] == "pass" and w.supervisor.end_reason == "session_end" and len(downs(w)) == 1
 
 
 def test_a_lapse_while_holding_releases_within_the_silent_bound():
@@ -260,7 +256,8 @@ def test_one_approval_per_hit_within_the_budget():
     w.driver.approve_at(AT + 0.2, approval="first")                     # a replayed id
     w.driver.approve_at(AT + 0.3, hit=2, branch="protected", approval="second")
     w.driver.approve_at(AT + 0.4, hit=2, branch="protected", play=8, approval="third")
-    result = a2_1.verify(w.run(0.6))
+    w.driver.bye_at = W.T0 + 0.55
+    result = a2_1.verify(w.run(0.7))
     assert result["verdict"] == "pass", result["violations"]
     assert [r["tag"] for r in downs(w)] == ["first", "second"]
     assert [r["reason"] for r in w.journals["supervisor"] if r["kind"] == "refuse"] == ["hit_used", "duplicate",
@@ -297,7 +294,7 @@ def lease(auth, sample, until, gen=0):
 
 def approve(auth, sample, t, gen=0, approval="x", hold=HOLD):
     return P.message("approve", session=auth.session, gen=gen, approval=approval, key=[1, 1120830, 7, 3004, 1],
-                     hit=1, branch="standing", sample=sample, t_down=t, expires=t + 0.005, hold_s=hold)
+                     hit=1, branch="standing", sample=sample, t_down=t, expires=t + 0.002, hold_s=hold)
 
 
 def test_a_revocation_in_the_same_batch_beats_the_approval():
@@ -382,15 +379,15 @@ def test_a_second_press_inside_the_release_gap_is_dropped_at_its_final_check():
     assert [r["op"] for r in device.log if r["op"] in ("down", "up")] == ["down", "up"]
 
 
-def test_an_authorization_that_runs_out_mid_hold_releases_and_ends_the_session():
-    w = W.World(valid_s=0.075)
+def test_an_authorization_that_runs_out_ends_the_session():
+    """No press starts without room to finish before the authorization ends (see test_a2_1_review); when it ends,
+    the session ends."""
+    w = W.World(valid_s=0.2)
     w.driver.approve_at(AT, hold=HOLD)
-    after_down(w, 0.0, lambda: w.note("authorization_end"))
-    result = a2_1.verify(w.run(0.3))
+    result = a2_1.verify(w.run(0.4))
     assert result["verdict"] == "pass", result["violations"]
-    assert next(r for r in w.journals["executor"] if r["kind"] == "up")["why"] == "authorization_expired"
-    assert not w.device.key_down and w.supervisor.end_reason in ("authorization_expired", "executor_stopped:"
-                                                                 "authorization_expired")
+    assert next(r for r in w.journals["executor"] if r["kind"] == "up")["why"] == "timer"
+    assert w.supervisor.end_reason in ("authorization_expired", "executor_stopped:authorization_expired")
 
 
 @pytest.mark.parametrize("hb, received, why", [
@@ -408,7 +405,8 @@ def test_an_authorization_that_runs_out_mid_hold_releases_and_ends_the_session()
      1.003, "malformed"),
 ])
 def test_heartbeat_validity_including_clock_order_and_age(hb, received, why):
-    assert P.heartbeat_problem(hb, received, 0, 0) == why
+    last = dict(seq=0, sample=0, t_read_start=0.5, t_decide=0.5)
+    assert P.heartbeat_problem(hb, received, last) == why
 
 
 def test_a_backlog_of_old_heartbeats_renews_nothing():
@@ -472,11 +470,11 @@ def passing_bundle():
 @pytest.mark.parametrize("plant, code", [
     (lambda b: b["device"].append(dict(b["device"][-1], seq=999, role="supervisor", op="down", t=b["device"][-1]["t"]
                                        + 1, key_down=True)), "down_by_supervisor"),
-    (lambda b: b["executor"].remove(next(r for r in b["executor"] if r["kind"] == "check")), "intent_without_check"),
+    (lambda b: b["executor"].remove(next(r for r in b["executor"] if r["kind"] == "check")), "call_without_check"),
     (lambda b: b["supervisor"].append(dict(next(r for r in b["supervisor"] if r["kind"] == "forward"), approval="z",
                                            key=[1, 1, 1, 3004, 1], t=1e9)), "forward_after_stop"),
-    (lambda b: next(r for r in b["device"] if r["op"] == "up").update(delivered=False, key_down=True),
-     "false_confirmation"),
+    (lambda b: [r.update(key_down=True) for r in b["device"] if r["op"] in ("up", "query", "fault")],
+     "stuck_without_alarm"),
     (lambda b: b["device"][-1].update(key_down=True), "stuck_without_alarm"),
 ])
 def test_the_check_finds_planted_violations(plant, code):
@@ -512,18 +510,34 @@ def schedule(w, kind, point, rng):
         elif kind == "hang_executor":
             w.procs["executor"].state = "hung"
             w.note("executor_hang")
-    if point == "pending":
-        w.at(AT + rng.uniform(0, 0.003), fire)
+    if point == "pending":     # after the executor accepted the approval, before its press (planned 3 ms after)
+        offset = rng.uniform(0, 0.0015)
+        accepted = lambda: next((r for r in w.journals["executor"] if r["kind"] == "accept"), None)  # noqa: E731
+        w.when(lambda: accepted() is not None and w.clock.t >= accepted()["t"] + offset, fire)
     else:
-        lo, hi = dict(pressed=(0, 0.002), mid_hold=(0.005, HOLD - 0.005), release_edge=(HOLD - 0.002,
-                                                                                        HOLD + 0.001))[point]
+        lo, hi = dict(pressed=(0, 0.002), mid_hold=(0.005, HOLD - 0.005),
+                      release_edge=(HOLD - 0.002, HOLD - 0.00025))[point]     # just before the timed release
         after_down(w, rng.uniform(lo, hi), fire)
 
 
 EXTERNAL = ("stop_file", "agent_stop", "agent_eof", "agent_silent", "agent_blocked", "kill_executor",
-            "kill_supervisor", "kill_guardian", "hang_executor", "fg_other", "fg_elevated", "fg_secure")
+            "kill_supervisor", "kill_guardian", "hang_executor", "fg_other", "fg_elevated", "fg_secure", "fg_none")
 INTERNAL = [(p, a) for p in ("before_final_check", "after_final_check", "after_down", "before_up", "after_up")
             for a in ("crash", "hang")]
+
+
+def landed(w, kind, point):
+    """Where an injected fault actually fell: "hit" (an accepted approval not yet pressed, or a press still held) or
+    "miss"."""
+    note = "foreground" if kind.startswith("fg_") else ("executor_hang" if kind == "hang_executor" else kind)
+    fault = next((r for r in w.device.log if r["op"] == "fault" and r["kind"] == note), None)
+    if fault is None or not w.approvals_sent:
+        return "miss"
+    presses = a2_1.presses_of(w.device.log)
+    if point == "pending":
+        accepted = any(r["kind"] == "accept" for r in w.journals["executor"])
+        return "hit" if accepted and not any(p["d"]["seq"] < fault["seq"] for p in presses) else "miss"
+    return "hit" if a2_1.held_at(presses, fault["seq"]) else "miss"
 
 
 @pytest.mark.parametrize("point", a2_1.POINTS)
@@ -531,13 +545,16 @@ INTERNAL = [(p, a) for p in ("before_final_check", "after_final_check", "after_d
 def test_fault_matrix_external(kind, point):
     import random
     rng = random.Random(f"{kind}-{point}")
+    where = []
     for i in range(RUNS):
         w = one_press(seed=i, witness=rng.choice(P.WITNESS_MODES))
         schedule(w, kind, point, rng)
         w.driver.bye_at = W.T0 + 0.35
         result = a2_1.verify(w.run(0.5))
-        assert result["verdict"] == "pass", (i, result["violations"], result["counts"])
+        assert result["verdict"] == "pass", (i, result["violations"], result["gaps"], result["counts"])
         assert result["counts"]["presses"] <= 1
+        where.append(landed(w, kind, point))
+    assert where.count("hit") == RUNS, where      # every fault fell where the cell says
 
 
 @pytest.mark.parametrize("spot, action", INTERNAL + [("after_final_check", "stall"), ("before_up", "stall")])
@@ -549,7 +566,8 @@ def test_fault_matrix_executor_steps(spot, action):
         w = one_press(seed=i, executor_fault=fault, term_delay=rng.choice([0.0005, 0.004, 0.015]))
         w.driver.bye_at = W.T0 + 0.35
         result = a2_1.verify(w.run(0.5))
-        assert result["verdict"] == "pass", (i, fault, result["violations"], result["counts"])
+        assert result["verdict"] == "pass", (i, fault, result["violations"], result["gaps"], result["counts"])
+        assert any(f["kind"] == "executor_" + action for f in w.faults), (i, "step never reached")
 
 
 def test_fault_matrix_slow_termination_during_a_press():
@@ -559,5 +577,6 @@ def test_fault_matrix_slow_termination_during_a_press():
         w = one_press(seed=i, syscall=dict(ms=rng.uniform(5, 60)), term_delay=rng.uniform(0.0005, 0.04))
         w.driver.bye_at = W.T0 + 0.35
         result = a2_1.verify(w.run(0.6))
-        assert result["verdict"] == "pass", (i, result["violations"])
+        assert result["verdict"] == "pass", (i, result["violations"], result["gaps"])
+        assert any(f["kind"] == "executor_syscall" for f in w.faults)
         assert not w.device.key_down or result["counts"]["markers"]

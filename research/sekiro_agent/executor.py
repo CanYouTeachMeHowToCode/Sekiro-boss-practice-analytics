@@ -1,14 +1,15 @@
 """A2.1 executor: the only role that may press, and only the simulated key.
 
-One approval at a time, each consumed once with its hit and budget, never retried. The release is scheduled when the
-key goes down, from the call's own start; nothing (game feedback, a heartbeat) extends it. A stop, a lapsed lease,
-the foreground leaving the target or the supervisor going away releases at once. Messages are applied before any
-due work, so a revocation in the same batch beats an approval.
+One approval at a time, each consumed once with its hit and budget, never retried. The press registers its cleanup
+responsibility (`intent`) first, then runs every check, the foreground first because it may block, and calls the
+device right after the last one; the device refuses a press that arrives after its deadline. The release is fixed
+when the key goes down, from the call's own start; nothing extends it. A stop, a lapsed lease, the foreground leaving
+the target, a device error or the supervisor going away releases at once and ends the session. Messages are applied
+before any due work, and a lease that has already lapsed is judged before any new message.
 
-A press that has passed its final check goes to the device call without looking again. A thread stalled there
-cannot be stopped from inside, so the supervisor terminates this process before cleaning up and releases again once
-the death is confirmed (A2_1_HANDOFF.md, P0-1). The press and the release are explicit steps so that a test can
-freeze this core at any boundary and resume it exactly as a stalled thread would.
+A thread stalled between its last check and the call cannot be stopped from inside. The supervisor fences this
+executor on the device and terminates it before cleaning up (A2_1_HANDOFF.md). The press and the release are explicit
+steps so that a test can freeze this core at any boundary and resume it exactly as a stalled thread would.
 """
 from collections import deque
 import json
@@ -18,8 +19,8 @@ from pathlib import Path
 import sys
 import time
 
-from .protocol import (APPROVAL_FIELDS, LEASE_S, POLL_S, SKEW_S, SLOT_S, Authorization, Journal, approval_shape,
-                       decode, encode, finite, message, witness)
+from .protocol import (APPROVAL_FIELDS, LEASE_S, POLL_S, SKEW_S, SLOT_S, STATUS_HOLD_S, Authorization, Journal,
+                       approval_problem, decode, encode, finite, integer, message, witness)
 
 FAULT_POINTS = ("before_final_check", "after_final_check", "after_down", "before_up", "after_up")
 
@@ -31,25 +32,31 @@ class ExecutorCore:
         self.fault = fault or (lambda point: None)
         self.gen = 0
         self.lease_until = -math.inf
+        self.lease_start = None      # the observation the lease came from
         self.lease_sample = -1
-        self.seen = set()          # approval ids, refused ones included
-        self.hits = set()          # (fight, entity, playback, anim, hit)
+        self.revoked_sample = -1     # no approval for this sample or an earlier one
+        self.seen = set()            # approval ids, refused ones included
+        self.hits = set()            # (fight, entity, playback, anim, hit)
         self.budget = auth.budget
-        self.pending = None        # an accepted approval waiting for its moment
-        self.step = None           # a press in progress: "check", "down", "journal"
+        self.pending = None
+        self.step = None             # a press in progress: "check", "down", "journal"
         self.hold = None
-        self.releasing = None      # a release in progress: "up", "witness"
-        self.last_up = None        # when the last release call returned
-        self.last_release = None   # its status
+        self.releasing = None        # a release in progress: "up", "witness"
+        self.last_up = None          # when the last release call returned
+        self.last_release = None
         self.stopped = ""
         self.stop_notice = None
         self.exit_requested = False
         self.done = False
         self.inbox = deque()
         self.outbox = []
+        self.msg_seq = 0
         self.last_status = -math.inf
-        self._down = None
-        self._hard = None
+        self.last_fg_check = -math.inf
+        self._t0 = self._t1 = self._result = self._check = self._deadline = None
+
+    def busy(self):
+        return bool(self.pending or self.step or self.hold or self.releasing)
 
     def state(self):
         if self.hold or self.releasing:
@@ -59,20 +66,24 @@ class ExecutorCore:
         return "stopped" if self.stopped else "idle"
 
     def next_wake(self):
-        times = [self.last_status + SLOT_S]
+        times = [self.last_status + (STATUS_HOLD_S if self.busy() else SLOT_S)]
+        if not self.stopped:
+            times.append(self.last_fg_check + SLOT_S)
         if self.hold:
             times += [self.hold["release_due"], self.lease_until]
         if self.pending:
-            times += [self.pending["t_down"], self.pending["expires"]]
+            times += [self.pending["t_down"], self.pending["expires"], self.lease_until]
         return min(times)
 
     def tick(self, messages=()):
-        """A stalled press or release finishes first, as the stalled thread would; then messages, then due work."""
+        """A stalled press or release finishes first, as the stalled thread would; then a lease that has already
+        lapsed is judged; then messages; then due work."""
         self.inbox.extend(messages)
         if self.releasing:
             self._continue_release()
         if self.step:
             self._continue_press()
+        self._check_lapse(self.clock())
         while self.inbox:
             self._apply(self.inbox.popleft())
         self._poll()
@@ -85,7 +96,8 @@ class ExecutorCore:
     # ------------------------------------------------------------------------------------------------- messages
 
     def _send(self, kind, **data):
-        self.outbox.append(message(kind, session=self.auth.session, **data))
+        self.msg_seq += 1
+        self.outbox.append(message(kind, session=self.auth.session, seq=self.msg_seq, t=self.clock(), **data))
 
     def _apply(self, m):
         kind = m.get("type")
@@ -107,54 +119,53 @@ class ExecutorCore:
 
     def _lease(self, m):
         gen, sample, until = m.get("gen"), m.get("sample"), m.get("until")
-        if not (isinstance(gen, int) and isinstance(sample, int) and finite(until)):
+        if not (integer(gen) and integer(sample) and finite(until)):
             self.j.write("ignored", type="lease", why="malformed")
             return
-        if gen < self.gen or sample <= self.lease_sample:
+        if gen < self.gen or sample <= self.lease_sample or self.stopped:
             return
         if gen > self.gen:
             self._generation(gen)
         # A lease starts at its observation, so it can never run past now + LEASE_S; a later time is a clock fault.
-        self.lease_sample, self.lease_until = sample, min(until, self.clock() + LEASE_S + SKEW_S)
+        self.lease_until = min(until, self.clock() + LEASE_S + SKEW_S)
+        self.lease_sample, self.lease_start = sample, self.lease_until - LEASE_S
         if self.pending and self.pending["sample"] < sample:
             self._drop("superseded")      # an approval lives until the next update at most
 
     def _generation(self, gen):
         self.gen = gen
+        self.revoked_sample = max(self.revoked_sample, self.lease_sample)
         if self.pending:
             self._drop("revoked")
 
     def _refusal(self, m, now):
-        if not approval_shape(m) or not isinstance(m.get("gen"), int):
+        if not integer(m.get("gen")):
             return "malformed"
+        why = approval_problem(self.auth, m)
+        if why:
+            return why
         if m["approval"] in self.seen:
             return "duplicate"
         if self.stopped:
             return "stopped"
-        if self.pending or self.step or self.hold or self.releasing:
+        if self.busy():
             return "busy"
         if m["gen"] != self.gen:
             return "generation"
+        if m["sample"] <= self.revoked_sample:
+            return "revoked"
         if tuple(m["key"]) in self.hits:
             return "hit_used"
         if self.budget <= 0:
             return "budget"
-        if m["hit"] not in self.auth.hits or m["branch"] not in self.auth.branches or m["key"][-1] != m["hit"]:
-            return "not_authorized"
-        if not 0 < m["hold_s"] <= self.auth.hold_cap_s:
-            return "hold"
-        if not m["t_down"] <= m["expires"]:
-            return "window"
         if now > m["expires"]:
             return "expired"
-        if m["expires"] > now + SLOT_S + SKEW_S:
-            return "expiry_too_late"      # one slot past its sample at most, whatever another clock says"
+        if self.lease_start is None or m["expires"] > self.lease_start + SLOT_S + 1e-9:
+            return "expiry_too_late"      # one slot past its sample at most, with no allowance
         if m["sample"] != self.lease_sample:
             return "sample"
         if now > self.lease_until:
             return "lease"
-        if now > self.auth.valid_until:
-            return "authorization"
         return ""
 
     def _approve(self, m):
@@ -176,8 +187,9 @@ class ExecutorCore:
 
     def _revoke(self, m):
         gen = m.get("gen")
-        if isinstance(gen, int) and gen > self.gen:
+        if integer(gen) and gen > self.gen:
             self.gen = gen
+        self.revoked_sample = max(self.revoked_sample, self.lease_sample)
         every = m.get("scope") == "all"
         if self.pending and (every or self.pending["key"] == m.get("key")):
             self._drop("revoked")
@@ -202,8 +214,24 @@ class ExecutorCore:
 
     # ----------------------------------------------------------------------------------------------- due work
 
+    def _foreground(self):
+        try:
+            return self.device.foreground()
+        except Exception:
+            return "error"
+
+    def _check_lapse(self, now):
+        """A lease that ran out while a press was pending or held ends the session; a later renewal cannot undo it."""
+        if self.step or self.releasing or self.stopped or now <= self.lease_until:
+            return
+        if self.hold or self.pending:
+            if self.hold:
+                self._release("lease")
+            self._stop("lease_expired")
+
     def _poll(self):
         now = self.clock()
+        self._check_lapse(now)
         if not self.stopped:
             if self.stop_requested():
                 self._stop("stop_file")
@@ -211,20 +239,22 @@ class ExecutorCore:
                 self._stop("supervisor_gone")
             elif now > self.auth.valid_until:
                 self._stop("authorization_expired")
-        if self.hold and not self.releasing:
-            if self.device.foreground() != "target":
-                self.hold["fg_ok"] = False
-                self._release("foreground")
-            elif now > self.lease_until:
-                self._release("lease")
-            elif now >= self.hold["release_due"]:
-                self._release("timer")
+        holding = self.hold and not self.releasing
+        if holding or (not self.stopped and now - self.last_fg_check >= SLOT_S):
+            self.last_fg_check = now
+            fg = self._foreground()
+            if fg != "target":   # losing the foreground, even while idle, ends the session (design: no permission)
+                if self.hold and not self.releasing:
+                    self.hold["fg_ok"] = False
+                    self._release("foreground")
+                self._stop("focus_lost" if fg != "error" else "device_error")
+        if self.hold and not self.releasing and self.clock() >= self.hold["release_due"]:
+            self._release("timer")
         if self.pending and not (self.step or self.hold or self.releasing or self.stopped):
-            if now > self.pending["expires"]:
+            if self.clock() > self.pending["expires"]:
                 self._drop("expired")
-            elif now >= self.pending["t_down"]:
-                self.step = "check"
-                self._continue_press()
+            elif self.clock() >= self.pending["t_down"]:
+                self._press()
         idle = not (self.hold or self.releasing or self.step)
         if self.stop_notice and idle:
             self._send("stopped", reason=self.stop_notice, release=self.last_release)
@@ -232,63 +262,74 @@ class ExecutorCore:
         if idle and self.stopped and (self.exit_requested or self.stopped in ("supervisor_gone", "supervisor_lost")):
             self.done = True
         now = self.clock()
-        if now - self.last_status >= SLOT_S:
+        if now - self.last_status >= (STATUS_HOLD_S if self.busy() else SLOT_S):
             self.last_status = now
-            self._send("status", state=self.state(), gen=self.gen, t=now)
+            self._send("status", state=self.state(), gen=self.gen)
 
     def _final_checks(self):
-        """The slow one (the foreground) first, so the stop file and the supervisor are read last, right before the
-        intent and the call."""
         p = self.pending
-        foreground = self.device.foreground() == "target"
+        fg = self._foreground()                    # may block: before every other check
+        deadline = min(p["expires"], self.lease_until, self.auth.valid_until - p["hold_s"] - SLOT_S)
         now = self.clock()
         checks = (
-            ("foreground", foreground),
+            ("foreground", fg == "target"),
             ("generation", p["gen"] == self.gen),
-            ("expired", now <= p["expires"]),
-            ("lease", now <= self.lease_until),
-            ("authorization", now <= self.auth.valid_until),
+            ("revoked", p["sample"] > self.revoked_sample),
+            ("expired", now <= deadline),
             ("release_gap", self.last_up is None or now >= self.last_up + self.auth.release_gap_s),
             ("stopped", not self.stopped),
             ("supervisor", self.supervisor_alive()),
             ("stop_file", not self.stop_requested()),
         )
-        return [name for name, ok in checks if not ok]
+        return [name for name, ok in checks if not ok], deadline
+
+    def _press(self):
+        p = self.pending
+        # Written before any check: from here on the key counts as possibly held until abandoned or released.
+        self.j.write("intent", approval=p["approval"], key=p["key"], hold_s=p["hold_s"])
+        self.step, self._t0 = "check", None
+        self._continue_press()
 
     def _continue_press(self):
         p = self.pending
         if self.step == "check":
             self.fault("before_final_check")
-            failed = self._final_checks()
-            self.j.write("check", approval=p["approval"], failed=failed, gen=self.gen, lease_until=self.lease_until,
-                         expires=p["expires"])
+            failed, deadline = self._final_checks()
+            self._check = dict(t_check=self.clock(), failed=failed, gen=self.gen, lease_until=self.lease_until,
+                               expires=p["expires"], deadline=deadline)
             if failed:
+                self.j.write("check", approval=p["approval"], **self._check)
+                self.j.write("abandon", approval=p["approval"], reason=failed[0])
                 self.step = None
                 self._drop("final_check:" + failed[0])
                 return
-            self._hard = self.clock() + min(p["hold_s"] + SLOT_S, self.auth.hold_cap_s)
-            # Written before the call: from here on the key counts as possibly held.
-            self.j.write("intent", approval=p["approval"], key=p["key"], hold_s=p["hold_s"],
-                         hard_release_at=self._hard)
+            self._deadline = deadline
             self.step = "down"
         if self.step == "down":
             self.fault("after_final_check")
-            t0 = self.clock()
+            if self._t0 is None:
+                self._t0 = self.clock()          # a call that blocks keeps its own start
             try:
-                result = self.device.down(tag=p["approval"])
-            except Exception as exc:  # unknown outcome: handled as held
+                result = self.device.down(tag=p["approval"], deadline=self._deadline)
+            except Exception as exc:              # unknown outcome: handled as held
                 result = "error:" + type(exc).__name__
-            self._down = (t0, self.clock(), result)
+            self._t1, self._result = self.clock(), result
             self.step = "journal"
         if self.step == "journal":
             self.fault("after_down")
-            t0, t1, result = self._down
-            due = min(t0 + p["hold_s"], self._hard)
-            self.j.write("down", approval=p["approval"], t_call=t0, t_return=t1, result=result, release_due=due)
-            self.hold = dict(approval=p["approval"], key=p["key"], release_due=due, fg_ok=True, t_down=t0)
+            t0, t1, result = self._t0, self._t1, self._result
+            due = t0 + p["hold_s"]
+            self.j.write("check", approval=p["approval"], **self._check)
+            self.j.write("down", approval=p["approval"], t_call=t0, t_return=t1, result=result, release_due=due,
+                         deadline=self._deadline)
             self.pending, self.step = None, None
-            self._send("receipt", approval=p["approval"], outcome="pressed", t_call=t0, t_return=t1, result=result)
-            if result != 1:   # unknown outcome: release as if held, and end the session whatever the evidence says
+            self._send("receipt", approval=p["approval"], outcome="pressed" if result == 1 else "not_pressed",
+                       t_call=t0, t_return=t1, result=result)
+            if result == 0:                       # the device refused it: nothing pressed, but something was late
+                self._stop("call_refused")
+                return
+            self.hold = dict(approval=p["approval"], key=p["key"], release_due=due, fg_ok=True, t_down=t0)
+            if result != 1:                       # unknown outcome: release as if held, and end the session
                 self._release("down_failed")
                 self._stop("device_error")
 
@@ -296,40 +337,41 @@ class ExecutorCore:
         self.releasing = dict(why=why, step="up", hold=self.hold)
         self._continue_release()
 
+    def _up(self, approval, why):
+        t0 = self.clock()
+        try:
+            result = self.device.up(tag=approval)
+        except Exception as exc:
+            result = "error:" + type(exc).__name__
+        t1 = self.clock()
+        self.last_up = t1
+        self.j.write("up", approval=approval, t_call=t0, t_return=t1, result=result, why=why)
+        return result
+
     def _continue_release(self):
         r = self.releasing
         h = r["hold"]
         if r["step"] == "up":
             self.fault("before_up")
-            fg = self.device.foreground()
-            t0 = self.clock()
-            try:
-                result = self.device.up(tag=h["approval"])
-            except Exception as exc:
-                result = "error:" + type(exc).__name__
-            t1 = self.clock()
-            self.last_up = t1
+            r.update(result=self._up(h["approval"], r["why"]), step="witness")
             self.hold = None
-            self.j.write("up", approval=h["approval"], t_call=t0, t_return=t1, result=result, why=r["why"], fg=fg)
-            r.update(step="witness", fg=fg, result=result)
         if r["step"] == "witness":
             self.fault("after_up")
-            continuous = h["fg_ok"] and r["fg"] == "target"
-            ev = witness(self.device, self.auth.witness, r["fg"], r["result"], continuous)
-            if ev["verdict"] == "still_down" and r["fg"] == "target":
-                # The system still reports the key down after our release. One more release, never a press.
-                fg = self.device.foreground()
-                t0 = self.clock()
-                result = self.device.up(tag=h["approval"])
-                self.last_up = self.clock()
-                self.j.write("up", approval=h["approval"], t_call=t0, t_return=self.last_up, result=result,
-                             why="retry", fg=fg)
-                ev = witness(self.device, self.auth.witness, fg, result, continuous and fg == "target")
+            errors = r["result"] != 1
+            ev = witness(self.device, self.auth.witness, "executor", h["approval"], r["result"])
+            if not ev["ok"] and ev["verdict"] in ("not_received", "still_down") and ev["fg"] == ["target", "target"]:
+                # The target did not get it, and is in front now: one more release, never a press.
+                result = self._up(h["approval"], "retry")
+                errors = errors or result != 1
+                ev = witness(self.device, self.auth.witness, "executor", h["approval"], result)
+            errors = errors or ev["verdict"] == "error"
             status = "confirmed" if ev["ok"] else "unconfirmed"
-            self.j.write("release", approval=h["approval"], status=status, why=r["why"], **ev)
+            self.j.write("release", approval=h["approval"], status=status, why=r["why"], fg_ok=h["fg_ok"], **ev)
             self._send("receipt", approval=h["approval"], outcome="released", status=status, why=r["why"])
             self.releasing = None
             self.last_release = status
+            if errors:
+                self._stop("device_error")
             if status != "confirmed":
                 self._stop("release_unconfirmed")
 
@@ -389,9 +431,7 @@ def run(core, conn, alive):
                     conn.send_bytes(encode(m))
             except OSError:
                 connected = False
-        if not connected and core.stopped and not (core.hold or core.releasing or core.step):
-            break
-        if not alive() and core.stopped and not (core.hold or core.releasing or core.step):
+        if (not connected or not alive()) and core.stopped and not core.busy():
             break
 
 
@@ -408,7 +448,8 @@ def main():
         journal.write("refuse_start", reason="stop_file")
         return 3
     supervisor = int(cfg["supervisor_handle"])
-    device = simdevice.DeviceClient(cfg["device_address"], bytes.fromhex(cfg["device_key"]), "executor")
+    device = simdevice.DeviceClient(cfg["device_address"], bytes.fromhex(cfg["device_key"]), "executor",
+                                    cfg["device_token"])
     conn = Client(cfg["address"], authkey=bytes.fromhex(cfg["authkey"]))
     conn.send_bytes(encode(message("hello", role="executor", pid=os.getpid(), session=auth.session)))
     alive = lambda: winproc.alive(supervisor)  # noqa: E731

@@ -88,6 +88,12 @@ class Job:
         if not _kernel32.AssignProcessToJobObject(self.handle, int(process_handle)):
             raise ctypes.WinError(ctypes.get_last_error())
 
+    def close(self):
+        """Close this holder's handle: with no other holder, every process in the job ends."""
+        if self.handle:
+            _kernel32.CloseHandle(self.handle)
+            self.handle = None
+
     def contains(self, process_handle):
         result = wintypes.BOOL()
         if not _kernel32.IsProcessInJob(int(process_handle), self.handle, ctypes.byref(result)):
@@ -117,11 +123,13 @@ def alive(handle):
 
 
 def terminate(handle):
-    """Asynchronous: the death is confirmed only by the handle, see alive()."""
+    """Asynchronous: the death is confirmed only by the handle, see alive(). Returns None or the error, which is kept
+    in the journal (an exited process refuses with access denied)."""
     try:
         _winapi.TerminateProcess(int(handle), 1)
-    except OSError:   # already exited
-        pass
+        return None
+    except OSError as exc:
+        return f"{type(exc).__name__}:{getattr(exc, 'winerror', None)}:{'exited' if not alive(handle) else 'alive'}"
 
 
 def open_process(pid, access=SYNCHRONIZE | PROCESS_TERMINATE):
@@ -160,7 +168,7 @@ class Proc:
         return alive(self.handle)
 
     def terminate(self):
-        terminate(self.handle)
+        return terminate(self.handle)
 
 
 def pid():

@@ -1,6 +1,6 @@
 # Sekiro Agent
 
-**Research prototype · A0 offline replay (complete) · A1 shadow mode (live run passed 2026-12-20) · A2 perfect deflects (dry runs only, full live combo pending) · A2.1 no-device executor (simulation only, under review) · Genichiro, Way of Tomoe**
+**Research prototype · A0 offline replay (complete) · A1 shadow mode (live run passed 2026-12-20) · A2 perfect deflects (dry runs only, full live combo pending) · A2.1 no-device executor (simulation only, round two under review) · Genichiro, Way of Tomoe**
 
 Can we warn about an upcoming attack using only the frames seen so far, then cancel the pending response if the boss changes course?
 
@@ -221,7 +221,7 @@ The round 2 review covered ten development logs. Of 21 presses during 46 guard r
 
 ## A2.1: the no-device executor (simulation only)
 
-**2026-12-21, under review.** The executor, its supervisor and a release-only guardian run as separate Windows processes against a *simulated* dedicated key. There is no real input backend and no option for one, and the scan of this package still finds no input, hook or memory-writing call. Nothing here is connected to the game or to `a2 live` yet; A0, A1 and the A2 dry run are unchanged.
+**2026-12-21, round two, under review.** The executor, its supervisor and a release-only guardian run as separate Windows processes against a *simulated* dedicated key. There is no real input backend and no option for one, and the scan of this package still finds no input, hook or memory-writing call. Nothing here is connected to the game or to `a2 live` yet; A0, A1 and the A2 dry run are unchanged. Round two answers [Codex's review](reviews/A2_1_Codex.md): the device fences a terminated executor and refuses a late press, a release counts only with the target window's own receipt, a cancel invalidates its sample, the store makes a start and a recovery exclusive, and the check rebuilds every permit from the Agent's messages.
 
 ```powershell
 $root = Join-Path $env:LOCALAPPDATA ("SekiroA2_1-" + [guid]::NewGuid().ToString("N"))
@@ -231,13 +231,15 @@ python -m research.sekiro_agent.a2_1 soak --out "$root\soak" --runs 20
 python -m pytest -q research/sekiro_agent/tests
 ```
 
+`check` says `pass`, `fail` (a violation) or `incomplete` (cut, missing or unfinished evidence), and exits with 0 only for `pass`. `soak --hold-silent-slots 3` repeats the soak with round one's executor silence limit, for comparison.
+
 | File | Role |
 | --- | --- |
-| [protocol.py](protocol.py) | Time limits, the one-session authorization, messages, the hold journal, release evidence, the per-machine lockout store, and the cleaner that gives a final release only after the executor's death |
-| [executor.py](executor.py) | The only role that may press: one approval per hit, a final check before the press, the release fixed when the key goes down |
-| [supervisor.py](supervisor.py) | Renews the lease on every read and arbitration, checks approvals, stops, terminates before it cleans up, locks out. Holds the executor's kill-on-close job |
-| [guardian.py](guardian.py) | Outside the job. Releases the key when the supervisor dies; cannot press |
-| [simdevice.py](simdevice.py) | The simulated key and desktop. Its log is the independent witness for the check |
+| [protocol.py](protocol.py) | Time limits, the one-session authorization bound to its target, messages, the hold journal, the release evidence (the target's receipt), the per-machine store with its lock, and the cleaner that fences, terminates and gives a final release only after the executor's death |
+| [executor.py](executor.py) | The only role that may press: one approval per hit, the cleanup responsibility written first, every check right before the call, the release fixed when the key goes down |
+| [supervisor.py](supervisor.py) | Renews the lease on every read and arbitration, checks approvals, judges passed deadlines before new messages, stops, fences and terminates before it cleans up, locks out. Holds the executor's kill-on-close job |
+| [guardian.py](guardian.py) | Outside the job. Releases the key when the supervisor dies, waiting through any alarm for the executor's death; cannot press |
+| [simdevice.py](simdevice.py) | The simulated key, desktop and target window. Its log is the independent witness for the check |
 | [winproc.py](winproc.py) | Job object, inherited process handles, termination, timer resolution |
 | [a2_1.py](a2_1.py) | The process harness, the fault soak and the offline check |
 

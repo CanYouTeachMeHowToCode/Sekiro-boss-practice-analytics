@@ -1,10 +1,12 @@
 """A2.1 guardian: releases the key when the supervisor dies. It cannot press.
 
 When the supervisor dies, however it dies, its kill-on-close job ends the executor, possibly in the middle of a hold,
-and nobody else is left to release. The guardian is outside that job. It does nothing while the supervisor lives. Once
-the supervisor's handle signals, it waits for the executor's death (terminating it too, in case the job did not), then
-releases if the journals leave any doubt, and always blocks later sessions until the owner recovers: the supervisor's
-death is never a normal end. Its device role has no press (simdevice.PERMITS), and this module never asks for one.
+and nobody else is left to release. The guardian is outside that job and does nothing while the supervisor lives. Once
+the supervisor's handle signals, or its pipe closes without a shutdown, it first writes the lockout that blocks later
+sessions (the supervisor's death is never a normal end), fences the executor on the device and terminates it too, in
+case the job did not. Then it waits for the executor's death, through any alarm, and releases if the journals leave
+any doubt. Its device role has no press (simdevice.PERMITS, checked by the role's own token), and this module never
+asks for one.
 """
 import json
 import os
@@ -36,15 +38,18 @@ class GuardianCore:
         now = self.clock()
         if self.state == "watching":
             if self.lost or not self.supervisor.alive():
-                self.j.write("supervisor_dead", by="pipe" if self.supervisor.alive() else "handle")
+                # A pipe that closed without a shutdown is taken as a death even if the handle has not signalled yet:
+                # at worst a living supervisor sees one more cleanup and a lockout.
+                self.j.write("supervisor_dead", by="handle" if not self.supervisor.alive() else "pipe")
                 self.state = "acting"
+                self.cleaner.mark("supervisor_died", None)
                 self.cleaner.start("supervisor_died", now, self.executor.terminate)
             else:
                 self.read_records()      # keep the journals read up to now, so acting needs only their tails
         if self.state == "acting":
-            status = self.cleaner.progress(now, not self.executor.alive())
-            if status in ("done", "alarm"):
-                self.cleaner.mark("supervisor_died", {"final": self.cleaner.final_status})
+            # An alarm does not end it: only the executor's confirmed death and the final release do.
+            if self.cleaner.progress(now, not self.executor.alive()) == "done":
+                self.j.write("acted", final=self.cleaner.final_status)
                 self.state = "done"
 
 
@@ -67,7 +72,8 @@ def main():
     out = Path(cfg["out"])
     journal = Journal(out / "guardian.jsonl", "guardian", time.perf_counter)
     journal.write("start", pid=os.getpid())
-    device = simdevice.DeviceClient(cfg["device_address"], bytes.fromhex(cfg["device_key"]), "guardian")
+    device = simdevice.DeviceClient(cfg["device_address"], bytes.fromhex(cfg["device_key"]), "guardian",
+                                    cfg["device_token"])
     core = GuardianCore(auth, device, journal, time.perf_counter, StateStore(cfg["state_dir"]),
                         supervisor=winproc.Proc(cfg["supervisor_handle"]),
                         executor=winproc.Proc(cfg["executor_handle"]), read_records=records_of(out))

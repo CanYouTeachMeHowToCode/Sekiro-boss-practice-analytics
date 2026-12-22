@@ -1,12 +1,14 @@
 """A2.1: run the no-device executor against the simulated key, inject faults, and check a run offline.
 
     python -m research.sekiro_agent.a2_1 sim   --out <new folder> --state <folder>
-    python -m research.sekiro_agent.a2_1 soak  --out <new folder> --runs 20
+    python -m research.sekiro_agent.a2_1 soak  --out <new folder> --runs 20 [--hold-silent-slots 3]
     python -m research.sekiro_agent.a2_1 check --out <run folder>
     python -m research.sekiro_agent.a2_1 recover --state <folder> --note "<what the owner did>"
 
-There is no real backend and no option for one. The check trusts no process's own conclusion: it recomputes from the
-journals and the simulated device's log, which is the independent witness of every edge.
+There is no real backend and no option for one. The check trusts no process's own conclusion: it rebuilds every
+permit from the Agent's own messages and judges every edge by the simulated device's log, in the device's order.
+A run is "pass", "fail" (a violation) or "incomplete" (missing, cut or unfinished evidence); the commands exit with 0
+only for "pass".
 """
 import argparse
 from collections import Counter
@@ -19,48 +21,52 @@ import sys
 import threading
 import time
 
-from .protocol import (EXECUTOR_SILENT_S, FORMAT, LEASE_S, POLL_S, SILENT_BOUND_S, SKEW_S, SLOT_S, STOP_BOUND_S,
-                       Authorization, Journal, StateStore, decode, encode, message, read_journal)
+from .protocol import (FORMAT, LEASE_S, SILENT_BOUND_S, SLOT_S, STOP_BOUND_S, STUCK_REASONS, Authorization, Journal,
+                       StateStore, approval_problem, decode, encode, message, read_journal)
 
 REPO = Path(__file__).resolve().parents[2]
 FILES = ("agent.jsonl", "faults.jsonl", "supervisor.jsonl", "executor.jsonl", "guardian.jsonl", "device.jsonl")
-TOL_S = 0.0005
-# A trigger the executor sees directly: no final check may pass after it.
-DIRECT = ("stop_file", "foreground")
-# Triggers that start a release bound at their own time, and silences that start one at the last evidence.
-STOP_TRIGGERS = ("stop_file", "agent_stop", "agent_eof", "agent_blocked", "kill_executor", "executor_crash",
-                 "kill_supervisor", "kill_guardian", "foreground")
-SILENCES = ("agent_silent", "executor_hang", "executor_stall", "executor_syscall")
+EPS = 1e-9                     # same clock everywhere: comparisons are exact up to rounding
+OURS = ("executor", "supervisor", "guardian")
+DIRECT = ("stop_file",)        # seen by the executor itself, like the foreground: no call may start after it
+TRIGGERS = dict(stop_file=STOP_BOUND_S, agent_stop=STOP_BOUND_S, agent_eof=STOP_BOUND_S, agent_blocked=STOP_BOUND_S,
+                kill_executor=STOP_BOUND_S, executor_crash=STOP_BOUND_S, kill_supervisor=STOP_BOUND_S,
+                kill_guardian=STOP_BOUND_S, foreground=STOP_BOUND_S, agent_silent=SILENT_BOUND_S)
+SAME_FIELDS = ("key", "hit", "branch", "sample", "t_down", "expires", "hold_s")
 
 
 # ------------------------------------------------------------------------------------------------------- check
 
 
-def _edges(device):
-    return [r for r in device if r["op"] in ("down", "up")]
+def presses_of(dev):
+    """Every press the target or the system received from the executor, with the first moment both were neutral
+    again after one of our own releases (an owner's recovery does not count)."""
+    presses, current, released = [], None, False
+    for r in dev:
+        if r["op"] == "down" and r["role"] == "executor" and r.get("delivered"):
+            current, released = dict(d=r, neutral=None, overlap=current is not None and current["neutral"] is None), \
+                False
+            presses.append(current)
+        elif current is not None and current["neutral"] is None:
+            if r["op"] == "up" and r["role"] in OURS and r.get("delivered"):
+                released = True
+            if released and not r["key_down"] and not r["game_down"]:
+                current["neutral"] = r
+    return presses
 
 
-def _holding_at(edges, t):
-    """The executor's press, delivered or not, that no release had followed strictly before t. A release at the very
-    moment of the fault counts as the reaction to it, with zero delay."""
-    held = None
-    for r in edges:
-        if r["t"] >= t:
-            break
-        if r["op"] == "down" and r["role"] == "executor":
-            held = r
-        elif r["op"] == "up":
-            held = None
-    return held
+def held_at(presses, seq):
+    return next((p for p in presses if p["d"]["seq"] < seq and (p["neutral"] is None or p["neutral"]["seq"] >= seq)),
+                None)
 
 
 def verify(bundle):
-    """Safety invariants and bounds of one run. Violations fail the run; anomalies are residual risks that happened
-    and stayed contained (a late press that was released, a release before a confirmed death)."""
+    """Safety invariants and bounds of one run. Violations fail it; gaps in the evidence leave it incomplete;
+    anomalies are residual risks that happened and were contained."""
     auth = Authorization.from_dict(bundle["auth"])
     sup, exe, gua, dev = (bundle[k] for k in ("supervisor", "executor", "guardian", "device"))
-    faults = bundle.get("faults", [])
-    violations, anomalies = [], []
+    agent, faults, meta = bundle.get("agent") or [], bundle.get("faults") or [], bundle.get("meta") or {}
+    violations, anomalies, gaps = [], [], []
 
     def bad(code, **data):
         violations.append(dict(code=code, **data))
@@ -68,198 +74,213 @@ def verify(bundle):
     def odd(code, **data):
         anomalies.append(dict(code=code, **data))
 
-    edges = _edges(dev)
-    forwards = [r for r in sup if r["kind"] == "forward"]
-    accepts = {r["approval"]: r for r in exe if r["kind"] == "accept"}
-    intents = [r for r in exe if r["kind"] == "intent"]
-    passed = {r["approval"]: r for r in exe if r["kind"] == "check" and not r["failed"]}
-    by_approval = {r["approval"]: r for r in forwards}
-    first = lambda records, kinds: min((r["t"] for r in records if r["kind"] in kinds), default=None)  # noqa: E731
+    # ---- evidence present and complete
+    for who, cut in (bundle.get("torn") or {}).items():
+        if cut:
+            gaps.append(f"cut:{who}")
+    if meta.get("harness_timeout"):
+        gaps.append("harness_timeout")
+    ended = any(r["kind"] == "end" and r["reason"] != "executor_not_confirmed_dead" for r in sup) or \
+        any(r["kind"] == "acted" for r in gua)
+    if not ended:
+        gaps.append("no_end")
 
-    # The supervisor forwards one approval per hit, within budget, lease and the newest advanced sample.
-    sup_stop = first(sup, ("stop", "kill"))
+    # ---- every forward rebuilt from the Agent's own messages
+    forwards = [r for r in sup if r["kind"] == "forward"]
+    by_approval = {r["approval"]: r for r in forwards}
+    agent_approve = {}
+    for m in agent:
+        if m.get("type") == "approve":
+            agent_approve.setdefault(m["approval"], []).append(m)
+    agent_hb = {m["sample"]: m for m in agent if m.get("type") == "heartbeat"}
     valid_hb = [r for r in sup if r["kind"] == "hb" and not r["why"]]
+    revokes = [r for r in sup if r["kind"] == "revoke"]
+    sup_stop = min((r["t"] for r in sup if r["kind"] in ("stop", "kill")), default=None)
     if len(forwards) > auth.budget:
         bad("over_budget", forwards=len(forwards))
     if len({tuple(r["key"]) for r in forwards}) != len(forwards) or len(by_approval) != len(forwards):
         bad("hit_twice")
     for f in forwards:
-        if f["t"] > f["lease_until"] + 1e-9 or not math.isclose(
-                f["lease_until"], next((h["t_read_start"] for h in reversed(valid_hb) if h["t"] <= f["t"]
-                                        and h["ok"]), -1) + LEASE_S, abs_tol=1e-9):
-            bad("forward_outside_lease", approval=f["approval"])
-        last = next((h for h in reversed(valid_hb) if h["t"] <= f["t"]), None)
-        if last is None or last["sample"] != f["sample"] or not (last["ok"] and last["advanced"]):
-            bad("forward_not_newest_sample", approval=f["approval"])
-        elif f["expires"] > last["t_read_start"] + SLOT_S + SKEW_S + 1e-9 or not f["t_down"] <= f["expires"]:
-            bad("forward_window", approval=f["approval"])
+        a = f["approval"]
+        if not any(m["t"] <= f["t"] and all(m.get(k) == f[k] for k in SAME_FIELDS) for m in agent_approve.get(a, [])):
+            bad("forward_without_agent_approval", approval=a)
+        hb = agent_hb.get(f["sample"])
+        seen = next((h for h in reversed(valid_hb) if h["t"] <= f["t"]), None)
+        if hb is None or seen is None or seen["sample"] != f["sample"] or hb["t_read_start"] != seen["t_read_start"]:
+            bad("forward_not_newest_sample", approval=a)
+        else:
+            if not (seen["ok"] and seen["advanced"]):
+                bad("forward_not_advanced", approval=a)
+            if f["expires"] > hb["t_read_start"] + SLOT_S + EPS:
+                bad("forward_window", approval=a)
+            if abs(f["lease_until"] - (hb["t_read_start"] + LEASE_S)) > EPS or f["t"] > f["lease_until"] + EPS:
+                bad("forward_outside_lease", approval=a)
+        if any(r["t"] <= f["t"] and r["revoked_sample"] >= f["sample"] for r in revokes):
+            bad("forward_after_cancel", approval=a)
+        why = approval_problem(auth, dict(f, session=auth.session))
+        if why:
+            bad("key_mismatch" if why == "not_target" else "forward_" + why, approval=a)
+        if f["t"] > auth.valid_until:
+            bad("outside_authorization", approval=a)
         if sup_stop is not None and f["t"] > sup_stop:
-            bad("forward_after_stop", approval=f["approval"])
-        if not 0 < f["hold_s"] <= auth.hold_cap_s or f["hit"] not in auth.hits or f["branch"] not in auth.branches:
-            bad("forward_not_authorized", approval=f["approval"])
+            bad("forward_after_stop", approval=a)
 
-    # The executor presses only an accepted, forwarded approval after a passing final check, once.
-    exe_stop = first(exe, ("stop",))
-    if len(intents) > auth.budget:
+    # ---- the executor's steps for each press
+    accepts = {r["approval"]: r for r in exe if r["kind"] == "accept"}
+    intents = [r for r in exe if r["kind"] == "intent"]
+    checks = {r["approval"]: r for r in exe if r["kind"] == "check"}
+    downs_j = {r["approval"]: r for r in exe if r["kind"] == "down"}
+    exe_stop = min((r["t"] for r in exe if r["kind"] == "stop"), default=None)
+    if len(intents) > auth.budget or len({r["approval"] for r in intents}) != len(intents):
         bad("over_budget", intents=len(intents))
-    if len({r["approval"] for r in intents}) != len(intents) or len({tuple(r["key"]) for r in intents}) != len(intents):
-        bad("double_intent")
     for it in intents:
-        a = it["approval"]
-        f, acc, ck = by_approval.get(a), accepts.get(a), passed.get(a)
-        if f is None or acc is None or acc["gen"] != f["gen"]:
+        a, f, acc = it["approval"], by_approval.get(it["approval"]), accepts.get(it["approval"])
+        if f is None or acc is None or acc["gen"] != f["gen"] or any(acc.get(k) != f[k] for k in SAME_FIELDS):
             bad("intent_not_forwarded", approval=a)
-        if ck is None or ck["t"] > it["t"]:
-            bad("intent_without_check", approval=a)
-            continue
-        if ck["t"] > ck["expires"] + 1e-9 or ck["t"] > ck["lease_until"] + 1e-9:
-            bad("check_after_deadline", approval=a)
-        if f is not None and ck["gen"] != f["gen"]:
-            bad("check_generation", approval=a)
+        elif it["key"] != f["key"]:
+            bad("key_mismatch", approval=a)
         if exe_stop is not None and it["t"] > exe_stop:
             bad("intent_after_stop", approval=a)
+    for a, down in downs_j.items():
+        f, ck = by_approval.get(a), checks.get(a)
+        if f is None or ck is None or ck["failed"] or ck["t_check"] > down["t_call"] + EPS:
+            bad("call_without_check", approval=a)
+            continue
+        latest = min(f["expires"], auth.valid_until - f["hold_s"] - SLOT_S)
+        if ck["t_check"] > ck["deadline"] + EPS or ck["deadline"] > latest + EPS or ck["t_check"] > ck["lease_until"] + EPS:
+            bad("check_after_deadline", approval=a)
+        if ck["gen"] != f["gen"]:
+            bad("check_generation", approval=a)
+        if ck["t_check"] > auth.valid_until - f["hold_s"] - SLOT_S + EPS:
+            bad("outside_authorization", approval=a)
 
-    # The device log is the truth about edges.
-    intent_t = {r["approval"]: r for r in intents}
-    downs = [r for r in edges if r["op"] == "down" and r["role"] == "executor"]
-    for r in edges:
+    # ---- the device: every attempted press, every edge
+    attempts = [r for r in dev if r["op"] == "down" and r["role"] == "executor"]
+    for r in dev:
         if r["op"] == "down" and r["role"] not in ("executor", "owner"):
             bad("down_by_" + r["role"], seq=r["seq"])
-    if any(n > 1 for n in Counter(r["tag"] for r in downs).values()):
+    if any(n > 1 for n in Counter(r["tag"] for r in attempts if r.get("delivered")).values()):
         bad("double_press")
-    held = None
-    for r in edges:
-        if r["op"] == "down" and r["role"] == "executor":
-            if held is not None:
-                bad("overlapping_press", seq=r["seq"])
-            held = r
-        elif r["op"] == "up":
-            held = None
-    terminate = first(sup + gua, ("terminate",))
-    dead = first(sup + gua, ("executor_dead",))
-    final_cleanup = min((r["t_call"] for r in sup + gua if r["kind"] == "cleanup_release" and not r["provisional"]),
-                        default=None)
-    for d in downs:
-        if final_cleanup is not None and d["t"] > final_cleanup:
-            bad("press_after_cleanup", seq=d["seq"])
-        it = intent_t.get(d["tag"])
-        if it is None or it["t"] > d["t"]:
-            bad("press_without_intent", seq=d["seq"])
+    intent_by = {r["approval"]: r for r in intents}
+    for d in attempts:
+        it, f, jd = intent_by.get(d["tag"]), by_approval.get(d["tag"]), downs_j.get(d["tag"])
+        if it is None or f is None:
+            bad("press_without_permit", seq=d["seq"])
             continue
-        expires = by_approval[d["tag"]]["expires"] if d["tag"] in by_approval else -math.inf
-        if d["t"] > expires + TOL_S:
-            late = d["t"] - expires
-            odd("late_press", ms=round(late * 1000, 3))
-            # A press is late only while the supervisor has not yet noticed the stalled executor. Later than that it
-            # must follow a terminate request: a call already under way when termination began (Codex 1).
-            noticed = expires + EXECUTOR_SILENT_S + SLOT_S + POLL_S + 0.002
-            if d["t"] > noticed + TOL_S and (terminate is None or d["t"] < terminate):
-                bad("late_press_unnoticed", ms=round(late * 1000, 3))
-        if dead is not None and d["t"] > dead:
-            bad("press_after_death", seq=d["seq"])
-        if terminate is not None and d["t"] > terminate:
-            odd("press_after_terminate", ms=round((d["t"] - terminate) * 1000, 3))
-        if not any(u["op"] == "up" and u["t"] > d["t"] for u in edges):
-            bad("press_never_released", seq=d["seq"])
+        t_call = jd["t_call"] if jd else d["t"]          # no journal: the device time bounds the call from above
+        if not d.get("delivered"):
+            odd({"late": "late_call_refused", "fenced": "late_call_fenced"}.get(d.get("reason"), "call_refused"),
+                ms=round((t_call - f["expires"]) * 1000, 3))
+        elif t_call > f["expires"] + EPS or d["t"] > f["expires"] + EPS:
+            bad("call_after_expiry", ms=round((t_call - f["expires"]) * 1000, 3))
 
-    # A hold ends by its due time, or, if the executor falls silent there, within the design's silence bound (3S + F)
-    # after it (the first release attempt counts, delivered or not).
-    for d in downs:
-        up = next((u for u in edges if u["t"] > d["t"] and u["op"] == "up"), None)
-        it, f = intent_t.get(d["tag"]), by_approval.get(d["tag"])
-        jr = next((r for r in exe if r["kind"] == "up" and r["approval"] == d["tag"]), None)
-        if up is None or it is None or f is None:
-            continue
-        if jr is not None and jr["why"] == "timer" and up["role"] == "executor" and \
-                up["t"] - d["t"] > it["hold_s"] + SLOT_S + TOL_S:
-            odd("late_timed_release", ms=round((up["t"] - d["t"]) * 1000, 3))
-        limit = max(f["expires"], d["t"]) + f["hold_s"] + SILENT_BOUND_S   # the design's silence bound, from due
-        if up["t"] > limit + TOL_S:
-            bad("hold_overrun", ms=round((up["t"] - d["t"]) * 1000, 3))
-
-    # A confirmation must be true by the device's own log.
-    for rec in [r for r in exe if r["kind"] == "release" and r["status"] == "confirmed"] + \
-               [r for r in sup + gua if r["kind"] == "cleanup_release" and r["status"] == "confirmed"]:
-        role = rec["who"]
-        if role == "executor":
-            jr = [r for r in exe if r["kind"] == "up" and r["approval"] == rec["approval"] and r["t"] <= rec["t"]][-1]
-            window = (jr["t_call"], jr["t_return"])
-        else:
-            window = (rec["t_call"], rec["t_return"])
-        match = [u for u in edges if u["op"] == "up" and u["role"] == role and window[0] - 1e-9 <= u["t"] <= window[1]
-                 + 1e-9]
-        if not match or not match[-1]["delivered"] or match[-1]["key_down"] or match[-1]["fg"] != "target":
-            bad("false_confirmation", who=role, approval=rec.get("approval"))
-        if rec["fg"] != ["target"] * 3 or (auth.witness != "manual" and rec["verdict"] != "up") or \
-                (role == "executor" and not rec["continuous"]):
-            bad("confirmation_without_evidence", who=role)
-
-    # Every trigger: no new press the executor could have refused, and a release within its bound.
-    hb_starts = [(h["t"], h["t_read_start"]) for h in valid_hb if h["ok"]]
-    kills = [r for r in sup if r["kind"] == "kill"]
-    bounds = []
-    for f in faults:
-        kind, t = f["kind"], f["t"]
-        if kind == "foreground" and f.get("state") == "target":
-            continue
-        if kind in DIRECT:
-            late = [r["approval"] for r in passed.values() if r["t"] > t + TOL_S]
-            if late:
-                bad("check_after_" + kind, approvals=late)
-        hold = _holding_at(edges, t)
-        if hold is None:
-            continue
-        up = next((u for u in edges if u["t"] >= t and u["op"] == "up"), None)
-        if kind in STOP_TRIGGERS:
-            base, limit = t, STOP_BOUND_S
-        elif kind == "agent_silent":
-            # From the last heartbeat that renewed the lease, which may have been on its way when the Agent fell silent.
-            end = up["t"] if up is not None else math.inf
-            base, limit = max((s for h, s in hb_starts if h <= end), default=t), SILENT_BOUND_S
-        elif kind in SILENCES:
-            base, limit = min((k["last_seen"] for k in kills if k["t"] >= t - 1e-9), default=t), SILENT_BOUND_S
-        else:
-            continue
-        ms = None if up is None else round((up["t"] - base) * 1000, 3)
-        bounds.append(dict(fault=kind, release_ms=ms, bound_ms=round(limit * 1000, 3)))
-        if up is None or up["t"] - base > limit + TOL_S:
-            bad("release_bound", fault=kind, ms=ms)
-    # Whatever stopped the executor (a crash, a hang at any step, an overdue release): if its press was still down
-    # when the supervisor gave up on it, the release comes within the silence bound of its last message.
-    for k in kills:
-        hold = _holding_at(edges, k["t"])
-        if hold is None:
-            continue
-        up = next((u for u in edges if u["t"] > hold["t"] and u["op"] == "up"), None)
-        ms = None if up is None else round((up["t"] - k["last_seen"]) * 1000, 3)
-        bounds.append(dict(fault="executor:" + k["reason"], release_ms=ms, bound_ms=round(SILENT_BOUND_S * 1000, 3)))
-        if up is None or up["t"] - k["last_seen"] > SILENT_BOUND_S + TOL_S:
-            bad("release_bound", fault="executor:" + k["reason"], ms=ms)
-
-    markers = [r["reason"] for r in sup + gua if r["kind"] == "persist"]
+    # ---- what became of each press
+    presses = presses_of(dev)
+    stored = {(e["who"], e["reason"]) for e in bundle.get("lockout") or []}
+    markers = [r for r in sup + gua if r["kind"] == "persist"]
+    if bundle.get("lockout") is not None:
+        for r in markers:
+            if (r["who"], r["reason"]) not in stored:
+                bad("marker_not_stored", reason=r["reason"])
+    alarmed = any(r["reason"] in STUCK_REASONS and (bundle.get("lockout") is None or (r["who"], r["reason"]) in
+                                                     stored) for r in markers)
+    ups_j = [r for r in exe if r["kind"] == "up"]
+    for p in presses:
+        d = p["d"]
+        if p["overlap"]:
+            bad("overlapping_press", seq=d["seq"])
+        p["outcome"] = "neutral" if p["neutral"] else ("alarmed_not_neutral" if alarmed else "stuck")
+        if p["outcome"] == "stuck":
+            bad("stuck_without_alarm", seq=d["seq"])
+        if p["neutral"] and p["neutral"]["t"] - d["t"] > auth.hold_cap_s + EPS:
+            bad("over_hold_cap", ms=round((p["neutral"]["t"] - d["t"]) * 1000, 3))
+        jd = downs_j.get(d["tag"])
+        for u in ups_j:
+            if jd and u["approval"] == d["tag"] and u["why"] == "timer" and u["t_call"] > jd["release_due"] + SLOT_S + EPS:
+                bad("late_timed_release", ms=round((u["t_call"] - jd["release_due"]) * 1000, 3))
     last = dev[-1] if dev else dict(key_down=False, game_down=False)
-    if (last["key_down"] or last["game_down"]) and not markers:
+    if (last["key_down"] or last["game_down"]) and not alarmed:
         bad("stuck_without_alarm", key_down=last["key_down"], game_down=last["game_down"])
+    timed = sorted((r for r in downs_j.values() if r["result"] == 1), key=lambda r: r["t_call"])
+    for before, after in zip(timed, timed[1:]):
+        released = max((u["t_return"] for u in ups_j if u["approval"] == before["approval"]), default=math.inf)
+        if after["t_call"] < released + auth.release_gap_s - EPS:
+            bad("release_gap", ms=round((after["t_call"] - released) * 1000, 3))
+
+    # ---- every injected fault, in the device's own order
+    events = [r for r in dev if r["op"] == "fault" and r.get("kind") in TRIGGERS and r["kind"] != "foreground"]
+    events += [dict(r, kind="foreground") for r in dev if r["op"] == "set_foreground" and r["state"] != "target"]
+    agent_starts = sorted(m["t_read_start"] for m in agent if m.get("type") == "heartbeat")
+    bounds = []
+    begins = [r for r in dev if r["op"] == "fault" and r.get("kind") == "stop_file_begin"]
+    for e in sorted(events, key=lambda r: r["seq"]):
+        kind = e["kind"]
+        if kind in DIRECT or kind == "foreground":
+            late = [a for a, r in downs_j.items() if r["t_call"] > e["t"] + EPS]
+            if late:
+                bad("call_after_" + kind, approvals=late)
+        if kind == "stop_file":   # the bound runs from the moment the file started to be written
+            e = next((b for b in reversed(begins) if b["seq"] < e["seq"]), e)
+        p = held_at(presses, e["seq"])
+        if p is None:
+            continue
+        base = e["t"]
+        if kind == "agent_silent":
+            base = max((s for s in agent_starts if s <= e["t"]), default=e["t"])
+        limit = TRIGGERS[kind]
+        ms = round((p["neutral"]["t"] - base) * 1000, 3) if p["neutral"] else None
+        bounds.append(dict(fault=kind, release_ms=ms, bound_ms=round(limit * 1000, 3), outcome=p["outcome"]))
+        if ms is not None and ms > limit * 1000 + 1e-6:
+            bad("release_bound", fault=kind, ms=ms)
+    for k in (r for r in sup if r["kind"] == "kill"):
+        p = held_at(presses, next((r["seq"] for r in dev if r["t"] > k["t"]), math.inf))
+        if p is None or k["last_seen"] is None:
+            continue
+        ms = round((p["neutral"]["t"] - k["last_seen"]) * 1000, 3) if p["neutral"] else None
+        bounds.append(dict(fault="executor:" + k["reason"], release_ms=ms, bound_ms=round(SILENT_BOUND_S * 1000, 3),
+                           outcome=p["outcome"]))
+        if ms is not None and ms > SILENT_BOUND_S * 1000 + 1e-6:
+            bad("release_bound", fault="executor:" + k["reason"], ms=ms)
     for r in sup + gua:
         if r["kind"] == "executor_dead" and r.get("late"):
             odd("death_after_provisional_release", waited_ms=round(r["waited"] * 1000, 3))
 
+    outcomes = Counter(p["outcome"] for p in presses)
     counts = dict(
-        approvals=len(bundle.get("agent") and [m for m in bundle["agent"] if m.get("type") == "approve"] or []),
-        forwarded=len(forwards), accepted=len(accepts), intents=len(intents), presses=len(downs),
+        approvals=sum(map(len, agent_approve.values())), forwarded=len(forwards), accepted=len(accepts), intents=len(intents),
+        attempts=len(attempts), presses=len(presses), outcomes=dict(outcomes),
         refused=dict(Counter(r["reason"] for r in sup + exe if r["kind"] == "refuse")),
         dropped=dict(Counter(r["reason"] for r in exe if r["kind"] == "drop")),
         releases=dict(Counter(f'{r["who"]}:{r["status"]}' for r in exe + sup + gua
                               if r["kind"] in ("release", "cleanup_release"))),
-        stops=[r["reason"] for r in sup if r["kind"] in ("stop", "kill")],
-        lockouts=[r["reason"] for r in sup if r["kind"] == "lockout"], markers=markers,
+        stops=[r["reason"] for r in sup if r["kind"] in ("stop", "kill")] + [r["reason"] for r in exe
+                                                                           if r["kind"] == "stop"],
+        lockouts=[r["reason"] for r in sup if r["kind"] == "lockout"], markers=[r["reason"] for r in markers],
         final=dict(key_down=last["key_down"], game_down=last["game_down"]))
-    return dict(verdict="fail" if violations else "pass", violations=violations, anomalies=anomalies, counts=counts,
-                bounds=bounds, sent_real=0)
+    verdict = "fail" if violations else ("incomplete" if gaps else "pass")
+    return dict(verdict=verdict, violations=violations, gaps=gaps, anomalies=anomalies, counts=counts, bounds=bounds,
+                sent_real=0)
 
 
 def sha256(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def save(out, bundle):
+    """Write a bundle as a run folder (used for runs built in memory)."""
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=False)
+    rows = dict(agent=[dict(who="agent", seq=i, t=m["t"], kind="send", msg={k: v for k, v in m.items() if k != "t"})
+                       for i, m in enumerate(bundle.get("agent") or [])],
+                faults=bundle.get("faults") or [], supervisor=bundle["supervisor"], executor=bundle["executor"],
+                guardian=bundle["guardian"], device=bundle["device"])
+    for name in FILES:
+        with (out / name).open("x", encoding="utf-8", newline="\n") as stream:
+            for r in rows[name.split(".")[0]]:
+                stream.write(json.dumps(r, allow_nan=False, sort_keys=True) + "\n")
+    result = dict(format=FORMAT, auth=bundle["auth"], sha256={n: sha256(out / n) for n in FILES},
+                  lockout=bundle.get("lockout"), meta=bundle.get("meta") or {})
+    (out / "result.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
 
 
 def load(out):
@@ -271,7 +292,7 @@ def load(out):
     for name in FILES:
         if sha256(out / name) != result["sha256"][name]:
             raise ValueError(f"{name} changed")
-    bundle = dict(auth=result["auth"], torn={})
+    bundle = dict(auth=result["auth"], torn={}, lockout=result.get("lockout"), meta=result.get("meta") or {})
     for name in FILES:
         records, torn = read_journal(out / name)
         key = name.split(".")[0]
@@ -299,16 +320,19 @@ class Rig:
     simulated device served from this process, which also plays the Agent. Windows only."""
 
     def __init__(self, out, state_dir, *, budget=1, hits=(1,), branches=("standing",), witness="both",
-                 executor_fault=None, valid_s=120.0, hold_cap=0.100, startup_s=30.0):
+                 executor_fault=None, valid_s=120.0, hold_cap=0.100, startup_s=30.0, hold_silent_s=None):
         from multiprocessing.connection import Client
         from . import simdevice, winproc
         self.winproc = winproc
         self.out = prepare(out)
+        self.state_dir = Path(state_dir).resolve()
         self.clock = time.perf_counter
+        self.meta = dict(harness_timeout=False, missed=False)
         winproc.timer_resolution()
         self.device = simdevice.SimDevice(self.clock, log_path=self.out / "device.jsonl")
         device_key = secrets.token_bytes(32)
-        self.server = simdevice.DeviceServer(self.device, winproc.new_address("dev"), device_key)
+        tokens = {role: secrets.token_hex(16) for role in ("executor", "supervisor", "guardian")}
+        self.server = simdevice.DeviceServer(self.device, winproc.new_address("dev"), device_key, tokens)
         nonce = secrets.token_hex(16)
         now = self.clock()
         self.auth = Authorization(session=secrets.token_hex(6), nonce_sha256=hashlib.sha256(nonce.encode()).hexdigest(),
@@ -319,12 +343,16 @@ class Rig:
         self.stop_path = self.out / "STOP"
         self.agent_log = Journal(self.out / "agent.jsonl", "agent", self.clock)
         self.fault_log = Journal(self.out / "faults.jsonl", "harness", self.clock)
-        self.cfg = dict(auth=self.auth.to_dict(), out=str(self.out), state_dir=str(Path(state_dir).resolve()),
+        self.cfg = dict(auth=self.auth.to_dict(), out=str(self.out), state_dir=str(self.state_dir),
                         stop_file=str(self.stop_path), authkey=key.hex(), address=address,
-                        device_address=self.server.address, device_key=device_key.hex(), executor_fault=executor_fault)
+                        device_address=self.server.address, device_key=device_key.hex(), device_tokens=tokens,
+                        executor_fault=executor_fault)
+        if hold_silent_s is not None:
+            self.cfg["hold_silent_s"] = hold_silent_s
         self.sup = winproc.spawn("research.sekiro_agent.supervisor", self.cfg,
                                  stderr_path=self.out / "supervisor.stderr")
         winproc.feed(self.sup)
+        self.handles = {}
         deadline = self.clock() + startup_s
         while True:
             try:
@@ -332,6 +360,7 @@ class Rig:
                 break
             except (FileNotFoundError, OSError):
                 if self.clock() > deadline or self.sup.poll() is not None:
+                    self._abort()
                     raise RuntimeError("supervisor did not start: " + self.stderr("supervisor"))
                 time.sleep(0.01)
         self.lock = threading.Lock()
@@ -339,19 +368,25 @@ class Rig:
         self.connected = True
         self._send("hello", role="agent", pid=winproc.pid())
         threading.Thread(target=self._read, daemon=True).start()
-        armed = self.wait_for(lambda: self.got("armed") or self.got("refused_start"), startup_s)
-        if not armed or not self.got("armed"):
+        armed = self.wait_for(lambda: self.got("armed"), startup_s)
+        if not armed:
+            self._abort()
             raise RuntimeError("not armed: " + self.stderr("supervisor"))
-        info = self.got("armed")
-        self.handles = dict(executor=winproc.open_process(info["executor_pid"]),
-                            guardian=winproc.open_process(info["guardian_pid"]), supervisor=int(self.sup._handle))
+        self.handles = dict(executor=winproc.open_process(armed["executor_pid"]),
+                            guardian=winproc.open_process(armed["guardian_pid"]))
         self.seq = self.sample = 0
-        self.last_hb = None
         self.beating = True
         self.blocked = False
         self.requests = []
         self.stopped = threading.Event()
         threading.Thread(target=self._beat, daemon=True).start()
+
+    def _abort(self):
+        """Close what a refused or failed start opened."""
+        self.server.close()
+        self.device.close()
+        self.agent_log.close()
+        self.fault_log.close()
 
     def stderr(self, name):
         path = self.out / f"{name}.stderr"
@@ -398,12 +433,11 @@ class Rig:
                       t_decide=self.clock(), advanced=True, ok=not self.blocked,
                       blocked=["focus"] if self.blocked else [])
             self._send("heartbeat", **hb)
-            self.last_hb = hb
             while self.requests:
                 req = self.requests.pop(0)
-                msg = dict(approval=req["approval"], key=[1, 1120830, req["play"], 3004, req["hit"]], hit=req["hit"],
-                           branch=req["branch"], sample=self.sample, t_down=self.clock() + req["delay"],
-                           expires=start + SLOT_S, hold_s=req["hold"])
+                msg = dict(approval=req["approval"], key=[1, self.auth.entity, req["play"], self.auth.anim, req["hit"]],
+                           hit=req["hit"], branch=req["branch"], sample=self.sample,
+                           t_down=self.clock() + req["delay"], expires=start + SLOT_S, hold_s=req["hold"])
                 self._send("approve", **msg)
                 req["sent"].set()
 
@@ -418,16 +452,22 @@ class Rig:
         return req["approval"]
 
     def note(self, kind, **data):
+        """A fault, in the harness's log and in the device's log, where its order against every edge is exact."""
         self.fault_log.write(kind, **data)
+        self.device.call("harness", "fault", kind=kind)
 
     def fault(self, kind, **data):
-        """Inject one fault and record its time just before it takes effect."""
+        """Inject one fault, noted as close as possible to the moment it takes effect."""
         if kind == "stop_file":
+            self.note("stop_file_begin")     # the bound starts here, before the file can exist
             self.stop_path.write_text("stop\n", encoding="utf-8")
-            self.note(kind)          # once the file exists: no final check may pass after this
-        elif kind in ("kill_executor", "kill_guardian", "kill_supervisor"):
+            self.note(kind)                  # the file exists: no call may start after this
+        elif kind in ("kill_executor", "kill_guardian"):
             self.note(kind)
             self.winproc.terminate(self.handles[kind.split("_")[1]])
+        elif kind == "kill_supervisor":
+            self.note(kind)
+            self.winproc.terminate(self.sup._handle)
         elif kind == "foreground":
             self.note(kind, state=data["state"])
             self.device.call("harness", "set_foreground", state=data["state"])
@@ -462,31 +502,33 @@ class Rig:
         return None
 
     def down(self):
-        return next((r for r in list(self.device.log) if r["op"] == "down" and r["role"] == "executor"), None)
+        return next((r for r in list(self.device.log) if r["op"] == "down" and r["role"] == "executor"
+                     and r.get("delivered")), None)
 
     def finish(self, timeout=10.0):
-        """End the session (bye), wait for every process, write result.json and check the run."""
+        """End the session (bye), wait for every process, close everything, write result.json and check the run."""
         self._send("bye")
-        exited = self.wait_for(lambda: self.sup.poll() is not None, timeout)
-        if exited is None:
+        if self.wait_for(lambda: self.sup.poll() is not None, timeout) is None:
+            self.meta["harness_timeout"] = True
             self.note("harness_timeout")
             self.winproc.terminate(self.sup._handle)
             self.sup.wait(5)
-        for name in ("executor", "guardian"):
-            self.wait_for(lambda h=self.handles[name]: not self.winproc.alive(h), 6.0)
+        for name, handle in self.handles.items():
+            if self.wait_for(lambda h=handle: not self.winproc.alive(h), 6.0) is None:
+                self.meta["harness_timeout"] = True
+            self.winproc.close(handle)
         self.stopped.set()
         with self.lock:
             self.connected = False
             self.conn.close()
         self.server.close()
-        time.sleep(0.01)
         self.device.close()
         self.agent_log.close()
         self.fault_log.close()
         for name in FILES:
             (self.out / name).touch()
         result = dict(format=FORMAT, auth=self.auth.to_dict(), sha256={n: sha256(self.out / n) for n in FILES},
-                      supervisor_exit=self.sup.returncode)
+                      lockout=StateStore(self.state_dir).entries(), meta=dict(self.meta, supervisor_exit=self.sup.returncode))
         (self.out / "result.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
         return verify(load(self.out))
 
@@ -495,7 +537,7 @@ class Rig:
 
 POINTS = ("pending", "pressed", "mid_hold", "release_edge")
 EXTERNAL = ("stop_file", "agent_stop", "agent_eof", "agent_silent", "agent_blocked", "kill_executor",
-            "kill_supervisor", "kill_guardian", "fg_other", "fg_elevated", "fg_secure")
+            "kill_supervisor", "kill_guardian", "fg_other", "fg_elevated", "fg_secure", "fg_none")
 SPOTS = ("before_final_check", "after_final_check", "after_down", "before_up", "after_up")   # the executor's steps
 
 
@@ -511,37 +553,39 @@ def cells():
     yield ("executor_stall", "after_final_check")
 
 
-def run_cell(out, kind, point, *, hold=0.050, delay=0.006):
+def run_cell(out, kind, point, *, hold=0.050, delay=0.006, hold_silent_s=None):
     """One session with one fault: an external one at `point` of its only press, or an executor one at the step
-    `point`. Returns the check."""
+    `point`. A fault meant for a held key that finds no press is not injected and the run is marked as missed."""
     out = Path(out)
-    fault = None
-    if kind.startswith("executor_"):
-        action = kind.split("_")[1]
-        fault = dict(point=point, action=action, ms=40.0)
-    rig = Rig(out / "run", out / "state", executor_fault=fault)
+    fault = dict(point=point, action=kind.split("_")[1], ms=40.0) if kind.startswith("executor_") else None
+    rig = Rig(out / "run", out / "state", executor_fault=fault, hold_silent_s=hold_silent_s)
     try:
         time.sleep(0.05)
         rig.approve(delay=delay, hold=hold)
         if kind != "normal" and fault is None:
+            inject = True
             if point == "pending":
                 time.sleep(delay / 3)
             else:
                 d = rig.wait_for(rig.down, 1.0)
-                if d is not None:
+                if d is None:
+                    inject, rig.meta["missed"] = False, True
+                else:
                     target = d["t"] + dict(pressed=0.001, mid_hold=hold / 2, release_edge=hold - 0.0015)[point]
                     rig.wait_for(lambda: rig.clock() >= target, 1.0)
-            if kind.startswith("fg_"):
-                rig.fault("foreground", state=kind[3:])
-            else:
-                rig.fault(kind)
+            if inject:
+                if kind.startswith("fg_"):
+                    rig.fault("foreground", state=kind[3:])
+                else:
+                    rig.fault(kind)
         time.sleep(0.25)
     finally:
         result = rig.finish()
+    result["missed"] = rig.meta["missed"]
     return result
 
 
-def soak(out, runs, only=None):
+def soak(out, runs, only=None, hold_silent_s=None):
     out = prepare(out)
     summary = {}
     for kind, point in cells():
@@ -552,15 +596,20 @@ def soak(out, runs, only=None):
         bounds = {}
         failures = []
         for i in range(runs):
-            result = run_cell(out / name.replace("@", "-") / str(i), kind, point)
+            result = run_cell(out / name.replace("@", "-") / str(i), kind, point, hold_silent_s=hold_silent_s)
             stats[result["verdict"]] += 1
+            stats["missed"] += result["missed"]
             for b in result["bounds"]:   # the worst release per bound, over the runs where a press was down
-                seen = bounds.setdefault(b["fault"], dict(n=0, worst_ms=None, bound_ms=b["bound_ms"]))
+                seen = bounds.setdefault(b["fault"], dict(n=0, neutral=0, alarmed=0, worst_ms=None,
+                                                          bound_ms=b["bound_ms"]))
                 seen["n"] += 1
-                if b["release_ms"] is None or seen["worst_ms"] is None or b["release_ms"] > seen["worst_ms"]:
-                    seen["worst_ms"] = b["release_ms"]
-            if result["violations"]:
-                failures.append(dict(run=i, violations=result["violations"][:3]))
+                if b["release_ms"] is None:
+                    seen["alarmed"] += 1
+                else:
+                    seen["neutral"] += 1
+                    seen["worst_ms"] = max(seen["worst_ms"] or 0.0, b["release_ms"])
+            if result["violations"] or result["gaps"]:
+                failures.append(dict(run=i, violations=result["violations"][:3], gaps=result["gaps"]))
             stats.update(a["code"] for a in result["anomalies"])
             stats["presses"] += result["counts"]["presses"]
             stats.update("marker:" + m for m in result["counts"]["markers"])
@@ -581,6 +630,7 @@ def main(argv=None):
     so.add_argument("--out", required=True, type=Path)
     so.add_argument("--runs", type=int, default=1)
     so.add_argument("--only", nargs="*")
+    so.add_argument("--hold-silent-slots", type=int, choices=(2, 3), default=2)
     ch = modes.add_parser("check")
     ch.add_argument("--out", required=True, type=Path)
     rc = modes.add_parser("recover")
@@ -590,18 +640,26 @@ def main(argv=None):
     if args.mode in ("sim", "soak") and sys.platform != "win32":
         parser.error("process runs need Windows")
     if args.mode == "check":
-        print(json.dumps(verify(load(args.out)), indent=2))
+        result = verify(load(args.out))
+        print(json.dumps(result, indent=2))
+        ok = result["verdict"] == "pass"
     elif args.mode == "recover":
         print(json.dumps({"cleared": StateStore(args.state).recover(args.note)}))
+        ok = True
     elif args.mode == "sim":
         rig = Rig(args.out, args.state, witness=args.witness)
         time.sleep(0.05)
         rig.approve()
         rig.wait_for(rig.down, 1.0)
         time.sleep(0.2)
-        print(json.dumps(rig.finish(), indent=2))
+        result = rig.finish()
+        print(json.dumps(result, indent=2))
+        ok = result["verdict"] == "pass"
     else:
-        soak(args.out, args.runs, args.only)
+        summary = soak(args.out, args.runs, args.only, hold_silent_s=args.hold_silent_slots * SLOT_S)
+        ok = all(cell.get("fail", 0) == 0 and cell.get("incomplete", 0) == 0 for cell in summary.values())
+    if not ok:
+        sys.exit(1)
 
 
 if __name__ == "__main__":
