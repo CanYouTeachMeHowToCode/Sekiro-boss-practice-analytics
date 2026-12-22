@@ -167,6 +167,24 @@ describe("FightReportPage", () => {
     expect(await screen.findByText("No strike reached you in this fight.")).toBeInTheDocument();
   });
 
+  it("keeps a failure's clip next to the strikes it came from", async () => {
+    const strikes = makeHitsReport();
+    vi.mocked(companionApi.getFightReport).mockResolvedValue({
+      ...strikes,
+      fight: makeFightReport({ video_status: "attached" }).fight,
+      failures: strikes.failures.map((f) => ({ ...f, has_clip: true, clip_start_s: f.time_s - 3 })),
+    });
+
+    renderReport();
+
+    expect(await screen.findByText("From: Floating Passage, Strike 2 (0:31.4)")).toBeInTheDocument();
+    const failure = document.getElementById("failure-1")!;
+    expect(within(failure).getByText("From: Floating Passage, Strike 2 (0:31.4)")).toBeInTheDocument();
+    expect(within(failure).getByRole("button", { name: "Play clip" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Play clip" })).toHaveLength(2);
+    expect(screen.getByRole("link", { name: "→ failure 2 (1:35.2)" })).toHaveAttribute("href", "#failure-2");
+  });
+
   it("shows the strikes in Chinese", async () => {
     vi.mocked(companionApi.getFightReport).mockResolvedValue(makeHitsReport());
 
