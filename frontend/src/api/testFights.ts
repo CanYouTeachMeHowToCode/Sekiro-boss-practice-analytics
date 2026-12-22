@@ -1,4 +1,4 @@
-import type { Fight, FightReport } from "../types";
+import type { Fight, FightHit, FightReport } from "../types";
 
 /** Fights the companion app sent, for the fight pages' tests (moves of testRecordings' small Genichiro moveset). */
 export function makeFight(overrides: Partial<Fight> = {}): Fight {
@@ -56,5 +56,44 @@ export function makeFightReport(fight: Partial<Fight> = {}): FightReport {
     hits_analyzed: false,
     hits: [],
     by_move_hits: [],
+  };
+}
+
+function hit(overrides: Partial<FightHit> & Pick<FightHit, "id" | "occurrence_id">): FightHit {
+  return {
+    failure_id: null, number: 1, animation: 3068, kind: "attack", phase: 1, start_s: 0, end_s: 0, contact_s: null,
+    source: "verdict", response: "deflect", tool: null, outcomes: ["contact"], press_anim: 50203000, press_s: 0.1,
+    press_window: true, repress: null, flags: [], ...overrides,
+  };
+}
+
+/** The same fight with its strikes (M8), as a player who is not an administrator gets it: Floating Passage's second
+ * occurrence deflected, then guarded at a cost (failure 1); the shot of Hawk Shot that killed, whose response the
+ * program inferred and does not send (failure 2). With `admin`, as an administrator gets it: that response too. */
+export function makeHitsReport(admin = false): FightReport {
+  const report = makeFightReport();
+  const shot = admin
+    ? { source: "inferred" as const, response: "jump", press_anim: null, press_s: null, press_window: null }
+    : { source: "inferred" as const, response: null, press_anim: null, press_s: null, press_window: null };
+  return {
+    ...report,
+    failures: [
+      { ...report.failures[0], hit_ids: ["21"] },
+      { ...report.failures[1], hit_ids: ["22"] },
+    ],
+    hits_analyzed: true,
+    hits: [
+      hit({ id: "20", occurrence_id: "11", number: 1, start_s: 30.8, end_s: 31.0, contact_s: 30.95 }),
+      hit({ id: "21", occurrence_id: "11", number: 2, start_s: 31.3, end_s: 31.5, contact_s: 31.4, failure_id: "1",
+            response: "guard", outcomes: ["damage"] }),
+      hit({ id: "22", occurrence_id: "13", animation: 3044, kind: "bullet", phase: 2, start_s: 94.9, end_s: 94.95,
+            contact_s: 95.2, failure_id: "2", outcomes: ["damage", "death"], ...shot }),
+    ],
+    by_move_hits: [
+      { move_id: "hawk-shot", hits: 1, responses: admin ? { jump: 1 } : { other: 1 }, outcomes: { damage: 1, death: 1 },
+        sources: admin ? { inferred: 1 } : { other: 1 }, failures: 1 },
+      { move_id: "floating-passage", hits: 2, responses: { deflect: 1, guard: 1 }, outcomes: { contact: 1, damage: 1 },
+        sources: { verdict: 2 }, failures: 1 },
+    ],
   };
 }
