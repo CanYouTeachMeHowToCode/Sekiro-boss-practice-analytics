@@ -31,7 +31,22 @@ import regress_hits as rh  # noqa: E402  (log_paths, content, SLUGS, REPO)
 VERDICTS = {"deflect", "guard", "mikiri", "lightning"}
 AVOIDS = {"dodge", "jump"}
 OUTCOMES = ("failed", "punished", "unverified", "handled_perfect", "handled_guarded", "met", "avoided", "not_reached")
-FIRST_PRESS = 50203000                       # the guard raised by a first press; 50203005-7 pressed again soon after
+# The guard raise behind a deflect or a guard (Hit.press: an animation of responses.PRESSES, wolf_presses.csv, as
+# press_before() picks it), by its animation alone: no intent is read into it (owner, 2026-12-22). The classes do not
+# overlap. first and reraise both open the full 0.2 s window and are taken together for timing, counted apart;
+# repeated (pressed again soon after: windows 0.1, 0.067 s, then none) is the only penalized class; followup (299060,
+# pressed within 0.3 s of a deflect or guard) is a protected follow-up press, never counted as repeated.
+PRESS_CLASSES = {
+    "first": {50203000},                                    # StandToDeflectGuard
+    "reraise": {50203002},                                  # StandToDeflectGuard1Reverse
+    "repeated": {50203005, 50203006, 50203007},             # StandToDeflectGuard2-4
+    "followup": {299060},                                   # AddHardDeflectGuard
+    "after_hit": {50206200, 50206201, 50206202, 50206203},  # StandHitToDeflectGuard, StandDeflectGuardFromDamage_B/L/R
+    "moving": {50203001, 50203100, 50203300, 50203400},     # from a sprint, crouching, falling, from the grapple
+    "umbrella": {76405010, 76405011, 76405012, 76405060, 76421000, 76421040},   # the Loaded Umbrella's guard starts
+}
+PRESS_KINDS = (*PRESS_CLASSES, "none", "unknown")
+FULL_WINDOW = ("first", "reraise")
 
 
 def unverified(h):
@@ -77,6 +92,36 @@ def label(hits, k):
     kind = hits[k][1].kind
     n = sum(1 for _, h in hits[:k + 1] if h.kind == kind)
     return ("发" if kind == "bullet" else "下", n)
+
+
+def press_kind(press):
+    """The class of a guard raise (PRESS_KINDS): none without one, unknown for an animation PRESS_CLASSES lacks."""
+    if press is None:
+        return "none"
+    return next((k for k, anims in PRESS_CLASSES.items() if press in anims), "unknown")
+
+
+def presses(hits):
+    """The press records of the deflects and guards the game settled (unverified ones left out)."""
+    return [{"response": h.response, "press": h.press, "press_s": h.press_s, "window": h.press_window,
+             "repress": h.repress} for h in hits if h.response in ("deflect", "guard") and not unverified(h)]
+
+
+def press_counts(records):
+    """Press records counted by PRESS_KINDS (they add up to total), with the animations of each class; for the full
+    0.2 s window (FULL_WINDOW), the raises whose window had closed by class and the seconds from the press; and the
+    presses in the hit's frame (repress: a cross-count over every class)."""
+    kinds = Counter(press_kind(r["press"]) for r in records)
+    ids = defaultdict(Counter)
+    for r in records:
+        if r["press"] is not None:
+            ids[press_kind(r["press"])][r["press"]] += 1
+    full = [r for r in records if press_kind(r["press"]) in FULL_WINDOW]
+    return {"total": len(records), "kinds": {k: kinds[k] for k in PRESS_KINDS},
+            "ids": {k: dict(v) for k, v in ids.items()}, "unknown_ids": dict(ids.get("unknown", {})),
+            "closed": {k: sum(1 for r in full if press_kind(r["press"]) == k and r["window"] is False) for k in FULL_WINDOW},
+            "full_window_s": [r["press_s"] for r in full if r["press_s"] is not None],
+            "repress": sum(1 for r in records if r["repress"])}
 
 
 def collect(paths):
@@ -132,10 +177,7 @@ def study(rows, break_with, names):
                                 "outcomes": list(h.outcomes), "before": before,
                                 "before_handled": bool(before) and all(
                                     (x.response in VERDICTS) or not met(x) for _, x in hits[:first])})
-        for h in f.hits:
-            if h.response in ("deflect", "guard") and not unverified(h):
-                guards.append({"response": h.response, "press": h.press, "press_s": h.press_s,
-                               "window": h.press_window, "repress": h.repress})
+        guards += presses(f.hits)
     return occ, strikes, guards, dangling
 
 
@@ -204,16 +246,25 @@ def report(version, logs, rows, occ, strikes, guards, dangling, top=12):
           f"{'、'.join(f'{k} ×{v}' for k, v in resp)} |")
     w("")
     w("## 弹开和格挡背后的按键")
+    names = {"first": "首次举刀", "reraise": "再举刀", "repeated": "连按（有惩罚）", "followup": "追按（受保护）",
+             "after_hit": "受击后举刀", "moving": "移动中举刀", "umbrella": "伞", "none": "无记录", "unknown": "表里没有"}
+    w("按举刀动画分类，不推断意图；各类互斥，合计等于总下数。只有 50203005–50203007 算连按；299060 是受保护的追按。"
+      "首次举刀和再举刀都有完整的 0.2 秒窗口，时机合在一起看，次数分开数。同帧补按是跨各类的交叉统计。")
     for resp in ("deflect", "guard"):
-        g = [x for x in guards if x["response"] == resp]
-        first = [x for x in g if x["press"] == FIRST_PRESS]
-        again = [x for x in g if x["press"] not in (None, FIRST_PRESS)]
-        closed = [x for x in first if x["window"] is False]
-        secs = [x["press_s"] for x in first if x["press_s"] is not None]
-        q = statistics.quantiles(secs, n=4) if len(secs) >= 4 else None
-        w(f"- {resp} {len(g)} 下：第一次按 {len(first)}（窗口已过 {len(closed)}）、连按 {len(again)}、没有按键记录 "
-          f"{sum(1 for x in g if x['press'] is None)}、同帧补按 {sum(1 for x in g if x['repress'])}；第一次按到碰到的秒数 "
-          f"四分位 {[round(v, 3) for v in q] if q else '—'}")
+        c = press_counts([x for x in guards if x["response"] == resp])
+        parts = []
+        for k in PRESS_KINDS:
+            n = c["kinds"][k]
+            if not n and k not in ("first", "repeated", "none"):
+                continue
+            ids = c["ids"].get(k, {})
+            detail = f"（{'、'.join(f'{a} ×{m}' for a, m in sorted(ids.items(), key=lambda kv: (-kv[1], kv[0])))}）" \
+                if len(ids) > 1 or k == "unknown" else ""
+            parts.append(f"{names[k]} {n}{detail}")
+        q = statistics.quantiles(c["full_window_s"], n=4) if len(c["full_window_s"]) >= 4 else None
+        w(f"- {resp} {c['total']} 下：{'、'.join(parts)}；同帧补按 {c['repress']}；完整窗口（首次 + 再举刀）"
+          f"{c['kinds']['first'] + c['kinds']['reraise']} 下，窗口已过 首次 {c['closed']['first']}、再举刀 "
+          f"{c['closed']['reraise']}，按下到碰到的秒数四分位 {[round(v, 3) for v in q] if q else '—'}")
     return "\n".join(out)
 
 
