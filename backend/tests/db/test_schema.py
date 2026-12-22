@@ -15,7 +15,8 @@ from scripts.claim_attempts import claim_attempts
 from scripts.reset_test_database import alembic_config
 
 APP_TABLES = {"games", "bosses", "boss_phases", "moves", "phase_moves", "attempts", "users", "user_sessions",
-              "recordings", "recording_failures", "companion_tokens", "fights", "fight_occurrences", "fight_failures"}
+              "recordings", "recording_failures", "companion_tokens", "fights", "fight_occurrences", "fight_failures",
+              "fight_hits"}
 BEFORE_NOT_NULL = "5bc59c89a1b6"  # the revision before attempts.user_id becomes NOT NULL
 
 
@@ -539,5 +540,58 @@ def test_existing_users_are_not_admins_after_the_admin_migration(engine, databas
             is_admin = conn.scalar(text("SELECT is_admin FROM users WHERE username = 'mig-before-admin'"))
         assert is_admin is False
     finally:
+        remove_mig_rows(engine)
+        command.upgrade(config, "head")
+
+
+BEFORE_HITS = "a6d0c4e81f93"  # the revision before fight_hits (M8 item 2)
+
+
+def test_fights_analysed_before_the_hits_keep_their_rows_and_get_none(engine, database_url):
+    """The per-hit migration adds nothing to existing fights: their failures and occurrences stay, the markers are NULL
+    and they have no hits, so their reports read as before. A downgrade takes the hits away and keeps the rest."""
+    config = alembic_config(database_url)
+    command.downgrade(config, BEFORE_HITS)
+    counts = text("SELECT (SELECT count(*) FROM fight_failures WHERE fight_id = :f), "
+                  "(SELECT count(*) FROM fight_occurrences WHERE fight_id = :f)")
+    try:
+        with engine.begin() as conn:
+            game_id = conn.scalar(text("INSERT INTO games (slug, name) VALUES ('mig', 'Mig') RETURNING id"))
+            boss_id = conn.scalar(text("INSERT INTO bosses (game_id, slug, name, location) "
+                                       "VALUES (:g, 'mig-boss', 'B', 'L') RETURNING id"), {"g": game_id})
+            user_id = conn.scalar(text("INSERT INTO users (username, password_hash) VALUES ('mig-wolf', 'x') RETURNING id"))
+            fight_id = conn.scalar(text(
+                "INSERT INTO fights (user_id, boss_id, client_fight_id, app_version, game_sha256, game_version, "
+                "storage_path, size_bytes, sha256, status, analysis_version, phase_reached) VALUES (:u, :b, 'fight-mig', "
+                "'0.4.0', :h, '1.06', 'fights/x.csv.gz', 1, :h, 'done', 'log-v2', 1) RETURNING id"),
+                {"u": user_id, "b": boss_id, "h": "0" * 64})
+            failure_id = conn.scalar(text(
+                "INSERT INTO fight_failures (fight_id, time_s, type, phase, sure, candidates, events) "
+                "VALUES (:f, 5.0, 'damage', 1, false, '[]'::json, '[]'::json) RETURNING id"), {"f": fight_id})
+            occurrence_id = conn.scalar(text(
+                "INSERT INTO fight_occurrences (fight_id, start_s, end_s, first_damage_s, phase, candidates, animations, hit) "
+                "VALUES (:f, 4.0, 6.0, 4.5, 1, '[]'::json, '[3000]'::json, true) RETURNING id"), {"f": fight_id})
+
+        command.upgrade(config, "head")
+
+        with engine.connect() as conn:
+            assert conn.execute(text("SELECT hits_version, unmatched_responses FROM fights WHERE id = :f"),
+                                {"f": fight_id}).one() == (None, None)
+            assert conn.scalar(text("SELECT unmatched FROM fight_failures WHERE id = :i"), {"i": failure_id}) is None
+            assert conn.scalar(text("SELECT count(*) FROM fight_hits WHERE fight_id = :f"), {"f": fight_id}) == 0
+            assert tuple(conn.execute(counts, {"f": fight_id}).one()) == (1, 1)
+
+        with engine.begin() as conn:
+            conn.execute(text(
+                "INSERT INTO fight_hits (fight_id, occurrence_id, failure_id, number, animation, kind, phase, start_s, end_s, "
+                "contact_s, response, outcomes, flags) VALUES (:f, :o, :i, 1, 3000, 'attack', 1, 4.5, 4.6, 5.0, 'none', "
+                "'[\"damage\"]'::json, '[]'::json)"), {"f": fight_id, "o": occurrence_id, "i": failure_id})
+        command.downgrade(config, BEFORE_HITS)
+        assert "fight_hits" not in set(inspect(engine).get_table_names())
+        with engine.connect() as conn:
+            assert tuple(conn.execute(counts, {"f": fight_id}).one()) == (1, 1)
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM fights WHERE user_id IN (SELECT id FROM users WHERE username LIKE 'mig-%')"))
         remove_mig_rows(engine)
         command.upgrade(config, "head")

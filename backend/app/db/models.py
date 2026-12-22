@@ -257,6 +257,8 @@ FIGHT_STATUSES = ("queued", "processing", "rejected", "done", "failed")
 # a recording attached to a fight for clips (owner decision, 2026-11-30): uploaded -> aligning -> attached (clips cut,
 # the video deleted) or rejected (video_reject_code: its format, or not this fight) or failed
 FIGHT_VIDEO_STATUSES = ("uploaded", "aligning", "attached", "rejected", "failed")
+# a hit's kind (the log analysis, gamelog.fights.Hit): a melee window, or a shot of the boss's
+HIT_KINDS = ("attack", "bullet")
 
 
 class CompanionToken(Base):
@@ -346,6 +348,13 @@ class Fight(Base):
     video_offset_s: Mapped[float | None] = mapped_column(Float)
     video_matched: Mapped[int | None] = mapped_column(Integer)
     video_error: Mapped[str | None] = mapped_column(Text)
+    # the per-hit analysis (M8, research/failure_attribution/plan_m8_product.md): the analysis version that wrote the
+    # fight's hits, set in the same transaction as them. None: no per-hit analysis (analysed before it, or not yet);
+    # set with no hits: none reached Wolf. The analysis version alone cannot tell (plan item 1, review 2)
+    hits_version: Mapped[str | None] = mapped_column(String(40))
+    # Wolf's verdicts (deflect, guard, Mikiri, lightning) that fell to no hit, a sign of a hit the occurrences missed:
+    # [{"time_s", "animation", "kind"}, ...]; None without the per-hit analysis
+    unmatched_responses: Mapped[list | None] = mapped_column(JSON)
 
     user: Mapped["User"] = relationship()
     boss: Mapped[Boss] = relationship()
@@ -354,6 +363,9 @@ class Fight(Base):
     )
     occurrences: Mapped[list["FightOccurrence"]] = relationship(
         back_populates="fight", cascade="all, delete-orphan", order_by="FightOccurrence.start_s"
+    )
+    hits: Mapped[list["FightHit"]] = relationship(
+        back_populates="fight", cascade="all, delete-orphan", order_by=lambda: [FightHit.start_s, FightHit.id]
     )
 
 
@@ -407,9 +419,63 @@ class FightFailure(Base):
     # the clip cut from the attached recording (relative to RECORDINGS_DIR) and where it starts, in fight time
     clip_path: Mapped[str | None] = mapped_column(Text)
     clip_start_s: Mapped[float | None] = mapped_column(Float)
+    # its events that fall to no hit: [{"type", "time_s", "why"}, ...]; None without the per-hit analysis (M8)
+    unmatched: Mapped[list | None] = mapped_column(JSON)
 
     fight: Mapped[Fight] = relationship(back_populates="failures")
     move: Mapped[Move | None] = relationship()
+
+
+class FightHit(Base):
+    """One hit of a fight (M8, research/failure_attribution/plan_m8_product.md section 3.3): a damage window a move
+    occurrence reached, with Wolf's response and its outcomes, as the log analysis gives it (gamelog.fights.Hit).
+
+    The worker links a hit to the occurrence and the failure rows it made from them, never by their place in the stored
+    lists, which are sorted by time (plan item 1, review 1). Written in the same transaction as Fight.hits_version and
+    removed with the fight's other results when it is analysed again."""
+
+    __tablename__ = "fight_hits"
+    __table_args__ = (
+        CheckConstraint("kind IN (" + ", ".join(f"'{k}'" for k in HIT_KINDS) + ")", name="ck_fight_hits_kind"),
+        # the analysis counts a hit number of one play once: a retried write cannot store it twice
+        UniqueConstraint("fight_id", "occurrence_id", "animation", "number", "start_s", name="uq_fight_hits_hit"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    fight_id: Mapped[int] = mapped_column(ForeignKey("fights.id", ondelete="CASCADE"), index=True)
+    occurrence_id: Mapped[int] = mapped_column(ForeignKey("fight_occurrences.id", ondelete="CASCADE"), index=True)
+    # the failure its events fall to; None when it caused none
+    failure_id: Mapped[int | None] = mapped_column(ForeignKey("fight_failures.id", ondelete="SET NULL"), index=True)
+    # its place among the hits of its animation, from 1
+    number: Mapped[int] = mapped_column(Integer)
+    animation: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(10))
+    phase: Mapped[int] = mapped_column(Integer)
+    # its window, in fight time; a shot's start_s is when it was fired
+    start_s: Mapped[float] = mapped_column(Float)
+    end_s: Mapped[float] = mapped_column(Float)
+    # when it met Wolf; None: it did not
+    contact_s: Mapped[float | None] = mapped_column(Float)
+    # deflect, guard, mikiri, lightning (the game's verdicts); dodge, jump, prosthetic, combat_art, attack, guard_up,
+    # none (inferred from what Wolf was doing); unclear
+    response: Mapped[str] = mapped_column(String(20))
+    # the prosthetic tool or the combat art, for those two responses
+    tool: Mapped[int | None] = mapped_column(Integer)
+    # damage, posture_break, death, both_recoil; or contact; or no_contact
+    outcomes: Mapped[list] = mapped_column(JSON, default=list)
+    # Wolf's guard behind it (for M7's timing): the guard-raise animation of his latest press, seconds from that press
+    # to the contact (or the window's opening), whether a perfect-deflect window it opened was still open; None: he was
+    # not guarding
+    press_anim: Mapped[int | None] = mapped_column(Integer)
+    press_s: Mapped[float | None] = mapped_column(Float)
+    press_window: Mapped[bool | None] = mapped_column(Boolean)
+    # a deflect pressed again in the frame of the hit: how it was settled (posture, hp, unsettled, other); None otherwise
+    repress: Mapped[str | None] = mapped_column(String(20))
+    flags: Mapped[list] = mapped_column(JSON, default=list)
+
+    fight: Mapped[Fight] = relationship(back_populates="hits")
+    occurrence: Mapped[FightOccurrence] = relationship()
+    failure: Mapped[FightFailure | None] = relationship()
 
 
 class CompanionLog(Base):

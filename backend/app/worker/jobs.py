@@ -76,8 +76,7 @@ def recover_interrupted(session: Session) -> int:
             row.status = "uploaded"
     fights = list(session.scalars(select(db.Fight).where(db.Fight.status == "processing")))
     for row in fights:
-        row.failures.clear()
-        row.occurrences.clear()
+        clear_fight_analysis(row)
         row.status = "queued"
     videos = list(session.scalars(select(db.Fight).where(db.Fight.video_status == "aligning")))
     for row in videos:
@@ -168,14 +167,49 @@ def process_next(session: Session, analyzer: Analyzer) -> db.Recording | None:
     return row
 
 
+def clear_fight_analysis(row: db.Fight) -> None:
+    """Removes what an analysis wrote for a fight: its failures, move occurrences and hits, the per-hit marker and the
+    fight's results. The log and any attached recording stay. Done before each analysis (a fight analysed twice is
+    stored once), when an analysis fails, and when a fight is sent back to be analysed again (scripts/reanalyze.py)."""
+    row.hits.clear()
+    row.failures.clear()
+    row.occurrences.clear()
+    row.hits_version = row.unmatched_responses = None
+    row.duration_s = row.won = row.phase_reached = None
+    row.from_log_start = row.cut_plays = row.reversals = row.chain_mismatches = None
+    row.analysis_version = row.processed_at = None
+
+
+def _hit_rows(fight, failure_rows: list[db.FightFailure], occurrence_rows: list[db.FightOccurrence]) -> list[db.FightHit]:
+    """The fight's hits (M8), each linked to the occurrence and failure rows made from the analysis's lists in their
+    order: an index of the analysis means its place in those lists, not in the stored ones, which are sorted by time
+    (research/failure_attribution/plan_m8_product.md, item 1, review 1)."""
+    rows = []
+    for h in fight.hits:
+        if not 0 <= h.occurrence < len(occurrence_rows):
+            raise ValueError(f"a hit at {h.time_s} s names occurrence {h.occurrence} of {len(occurrence_rows)}")
+        if h.failure is not None and not 0 <= h.failure < len(failure_rows):
+            raise ValueError(f"a hit at {h.time_s} s names failure {h.failure} of {len(failure_rows)}")
+        rows.append(db.FightHit(
+            occurrence=occurrence_rows[h.occurrence],
+            failure=failure_rows[h.failure] if h.failure is not None else None,
+            number=h.number, animation=h.animation, kind=h.kind, phase=h.phase, start_s=h.time_s, end_s=h.end_s,
+            contact_s=h.contact_s, response=h.response, tool=h.tool, outcomes=list(h.outcomes),
+            press_anim=h.press, press_s=h.press_s, press_window=h.press_window, repress=h.repress, flags=list(h.flags),
+        ))
+    return rows
+
+
 def process_next_fight(session: Session, analyzer: LogAnalyzer) -> db.Fight | None:
-    """Analyses the oldest queued fight log: done with its failures and move occurrences, rejected when the log holds
-    no castle Genichiro fight, or failed with the error, keeping none of its partial results."""
+    """Analyses the oldest queued fight log: done with its failures, move occurrences and hits, rejected when the log
+    holds no fight of its boss, or failed with the error, keeping none of its results. One commit writes everything
+    of a done fight, the hits and their marker (Fight.hits_version) included."""
     row = claim(session, "queued", "processing", db.Fight)
     if row is None:
         return None
     fight_id = row.id
     try:
+        clear_fight_analysis(row)
         found = analyzer.analyze(recordings_dir() / row.storage_path, row.boss.slug)
         if not found:
             # the code dates from when castle Genichiro was the only boss: the log holds no fight of its boss
@@ -193,29 +227,36 @@ def process_next_fight(session: Session, analyzer: LogAnalyzer) -> db.Fight | No
             if slug not in moves:
                 raise ValueError(f"the analysis named a move this boss does not have: {slug!r}")
             return moves[slug]
-        for f in fight.failures:
-            row.failures.append(db.FightFailure(
-                time_s=f.time_s, type=f.type, phase=f.phase, sure=f.sure, move=move(f.move) if f.sure else None,
-                candidates=[{"move": move(slug).slug, "score": score} for slug, score in f.candidates],
-                events=[{"type": kind, "time_s": t} for kind, t in f.events],
-            ))
-        for o in fight.occurrences:
-            row.occurrences.append(db.FightOccurrence(
-                start_s=o.start_s, end_s=o.end_s, first_damage_s=o.first_damage_s, phase=o.phase,
-                move=move(o.moves[0]) if len(o.moves) == 1 else None,
-                candidates=[move(slug).slug for slug in o.moves] if len(o.moves) != 1 else [],
-                animations=list(o.animations), hit=o.hit,
-            ))
+        failure_rows = [db.FightFailure(
+            time_s=f.time_s, type=f.type, phase=f.phase, sure=f.sure, move=move(f.move) if f.sure else None,
+            candidates=[{"move": move(slug).slug, "score": score} for slug, score in f.candidates],
+            events=[{"type": kind, "time_s": t} for kind, t in f.events],
+            unmatched=[{"type": kind, "time_s": t, "why": why} for kind, t, why in f.unmatched],
+        ) for f in fight.failures]
+        occurrence_rows = [db.FightOccurrence(
+            start_s=o.start_s, end_s=o.end_s, first_damage_s=o.first_damage_s, phase=o.phase,
+            move=move(o.moves[0]) if len(o.moves) == 1 else None,
+            candidates=[move(slug).slug for slug in o.moves] if len(o.moves) != 1 else [],
+            animations=list(o.animations), hit=o.hit,
+        ) for o in fight.occurrences]
+        hit_rows = _hit_rows(fight, failure_rows, occurrence_rows)
+        row.failures.extend(failure_rows)
+        row.occurrences.extend(occurrence_rows)
+        row.hits.extend(hit_rows)
+        row.hits_version = analyzer.version
+        row.unmatched_responses = [{"time_s": t, "animation": a, "kind": kind} for t, a, kind in fight.unmatched_responses]
         row.duration_s, row.won, row.phase_reached = fight.duration_s, fight.won, fight.phase_reached
         row.from_log_start, row.cut_plays = fight.from_log_start, fight.cut_plays
         row.reversals, row.chain_mismatches = fight.reversals, fight.chain_mismatches
         row.status, row.analysis_version = "done", analyzer.version
         row.processed_at = datetime.now(timezone.utc)
         session.commit()
-        log.info("fight %s done: %d failures, %d move occurrences", fight_id, len(row.failures), len(row.occurrences))
+        log.info("fight %s done: %d failures, %d move occurrences, %d hits", fight_id, len(row.failures),
+                 len(row.occurrences), len(row.hits))
     except Exception as exc:  # noqa: BLE001 - any error fails this fight, not the worker
         session.rollback()
         row = session.get(db.Fight, fight_id)
+        clear_fight_analysis(row)               # nothing of an earlier analysis stays beside the error either
         row.status, row.error = "failed", f"{type(exc).__name__}: {exc}"[:2000]
         session.commit()
         log.exception("fight %s failed", fight_id)

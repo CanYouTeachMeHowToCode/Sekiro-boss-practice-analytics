@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from app.db import models as db
 from app.db.session import get_sessionmaker
 from app.services.recording_service import clips_dir, recordings_dir
+from app.worker.jobs import clear_fight_analysis
 
 BUSY = ("checking", "processing")
 FIGHT_BUSY = ("processing",)
@@ -48,7 +49,7 @@ def reanalyze(session: Session, recording_id: int) -> db.Recording:
 
 
 def reanalyze_fight(session: Session, fight_id: int) -> db.Fight:
-    """Puts a fight back to "queued" without its failures, move occurrences or results; the log stays."""
+    """Puts a fight back to "queued" without its failures, move occurrences, hits or results; the log stays."""
     row = session.get(db.Fight, fight_id)
     if row is None:
         raise ReanalyzeError(f"No fight {fight_id}.")
@@ -56,12 +57,8 @@ def reanalyze_fight(session: Session, fight_id: int) -> db.Fight:
         raise ReanalyzeError(f"Fight {fight_id} is {row.status} right now: try again when it is done.")
     if row.video_status is not None:
         raise ReanalyzeError(f"Fight {fight_id} has a recording attached ({row.video_status}): its clips would be lost.")
-    row.failures.clear()
-    row.occurrences.clear()
+    clear_fight_analysis(row)               # failures, occurrences, hits and the per-hit marker, results
     row.status, row.reject_code, row.error = "queued", None, None
-    row.duration_s = row.won = row.phase_reached = None
-    row.from_log_start = row.cut_plays = row.reversals = row.chain_mismatches = None
-    row.analysis_version = row.processed_at = None
     session.commit()
     return row
 
