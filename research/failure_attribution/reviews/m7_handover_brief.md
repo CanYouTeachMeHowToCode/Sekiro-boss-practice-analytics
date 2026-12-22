@@ -2,21 +2,25 @@
 
 写给 Codex。开发者（项目所有者）会拿这份材料和你商讨，**最终意见以开发者为准**。日期 2026-12-22。
 
+**这是第二轮。** 第一轮你找到的统计错误已经修好，开发者也定了按键怎么分类，见第 0.1 节。
+
 仓库：<https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics>（公开）
 
 ## 受审对象
 
 | | 分支 | commit | 内容 |
 |---|---|---|---|
-| 受审代码 | `feature/m7-handover` | `15515993a8257cd7b42c6d3fea9330c9b064553c` | 在基线上只新增 2 个文件：`research/game_state/occurrence_outcomes.py`、`research/game_state/tests/test_occurrence_outcomes.py` |
-| 对比基线 | `dev`（受审代码的分出点） | `277a0a17dd270f9d449829e6ebab18f0e4d71d75` | [对比](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/compare/277a0a17dd270f9d449829e6ebab18f0e4d71d75...15515993a8257cd7b42c6d3fea9330c9b064553c) |
-| 交接文档 | `dev` | `260ab2480a433d1359dd4d96720eef015aa7bf71` | `research/failure_attribution/m7_handover.md` |
-| 本评审材料 | `review/m7-handover` | 在 dev `260ab24` 上只加了本文件 | `research/failure_attribution/reviews/m7_handover_brief.md` |
+| 受审代码 | `feature/m7-handover` | `91c03ec3e3c3476cdbd64681d8c846128c6f1285` | 在基线上只新增 2 个文件：`research/game_state/occurrence_outcomes.py`、`research/game_state/tests/test_occurrence_outcomes.py` |
+| 对比基线 | `dev`（受审代码的分出点） | `277a0a17dd270f9d449829e6ebab18f0e4d71d75` | [对比](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/compare/277a0a17dd270f9d449829e6ebab18f0e4d71d75...91c03ec3e3c3476cdbd64681d8c846128c6f1285) |
+| 第一轮受审 | `feature/m7-handover` | `15515993a8257cd7b42c6d3fea9330c9b064553c` | [第一轮到现在的修复](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/compare/15515993a8257cd7b42c6d3fea9330c9b064553c...91c03ec3e3c3476cdbd64681d8c846128c6f1285) |
+| 交接文档 | `dev` | `7d156ea4a999c4e03bbc25d1e2dd8e7d455d114d` | `research/failure_attribution/m7_handover.md` |
+| 本评审材料 | `review/m7-handover` | 基于 dev `260ab24`，只加了本文件，并把 `m7_handover.md` 换成 dev `7d156ea` 的版本，没有合并 | `research/failure_attribution/reviews/m7_handover_brief.md` |
 
 受审代码是研究工具，不进网站，也不改分析包和后端。分出点之后，dev 只加了文档提交。
 
 ## 0. 请你做什么（评审重点）
 
+0. **核对第一轮的修复**（[对比](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/compare/15515993a8257cd7b42c6d3fea9330c9b064553c...91c03ec3e3c3476cdbd64681d8c846128c6f1285)）：`PRESS_CLASSES`、`press_kind()`、`presses()`、`press_counts()` 和报告里按键的那一节，是否符合第 0.1 节开发者定的分类；各类是否互斥、合计等于总下数；测试是否够。
 1. **问题 5、6、7**（第 4 节）：逐个给出选项（或你的新方案）、理由，以及会改变第 2 节里哪些数字或做法。
 2. **代码**：`occurrence_outcomes.py` 里的 `roles()`、`outcome()`、`label()`、`study()`，是否和 `m7_handover.md` 第 2 节的定义一致。特别看这几处：
    - 起因和追击的分法：按接触时刻和打崩时刻加 `BREAK_WITH`（0.3 秒）来分；
@@ -32,6 +36,23 @@
 - 只读：不改实现代码，不推送到其他分支，不合并，不跑正式测量。
 - 评审意见写在回复里。如果你的环境必须提交文件，只能在 `review/m7-handover` 上新增 `research/failure_attribution/reviews/m7_handover_codex_review.md`。
 - 第 2.2 节的 80 场来自开发者本机的私人日志，不在仓库里，不需要也不要去找。能复现的只有第 2.3 节。
+
+### 0.1 第一轮评审之后
+
+- **你找到的统计错误（P1）属实，已修。** 第一轮的代码把首次举刀（50203000）和无记录以外的所有举刀都算成了连按，和问题 6 第 5 点自己写的定义不一致。
+- **按举刀的动画分类**（开发者定的，2026-12-22）。只看狼举刀播的是哪个动画，不推断意图，也不能只凭一次追按就说是乱按。`press_before()` 的去重不变，“按早了”的界线暂时也不变。
+  - **首次举刀**：50203000。
+  - **再举刀**：50203002。和首次举刀一样有完整的 0.2 秒窗口，但场合不同，所以单独计数；看时机时两类合在一起。
+  - **连按**：50203005–50203007，唯一算“有惩罚”的一类。
+  - **追按**：299060。受保护，不算连按。
+  - **受击后举刀**：50206200–50206203。
+  - **移动中举刀**：50203001、50203100、50203300、50203400。
+  - **伞**：764 开头的 6 个。
+  - **无记录**：`None`。
+  - **表里没有**：其余编号，保留编号。
+  - 各类互斥，合计等于总下数；同帧补按是跨各类的交叉统计。
+- **测试**：先写了会失败的测试，再修。新测试检查每一类，也检查 `wolf_presses.csv` 里的每个举刀动画都有名字，不会落进“表里没有”。
+- **公开节选的数和你重算的一致**。80 场也重算了。按键以外的统计都没变。
 
 ## 1. 背景
 
@@ -110,15 +131,19 @@
     - **天守阁弦一郎的飞渡浮舟**：46 次失手里 20 次在第 5 下，全是前 4 下都弹开了，第 5 下垫步被打中；第 8 下 10 次，都是格挡。
     - **一心的四连火铳射击**：第 4 发失手 11 次，其中 10 次是前三发都弹开了，第 4 发格挡。
     - **一心的飞渡浮舟（长矛）**：第 1 下失手 15 次，其中 12 次狼在进攻。
-- **按防御的时机**（每一下的 `press_*`，只算游戏判定的弹开和格挡）：
-  - 格挡 359 下：
-    - 连按 220 下：短时间里再按，窗口会缩短，第 4 次起就没有窗口了。
-    - 第一次按 105 下：其中 102 下超出了 0.2 秒的完美弹开窗口，从按下到碰到中位 0.5 秒，四分位 0.267、0.5、1.88 秒。
-    - 没有按键记录 34 下。
-    - 同帧补按 33 下，算在上面几项里面。
-  - 弹开 3213 下：第一次按 2010 下，中位 0.118 秒；连按 1203 下。
+- **按防御的时机**（每一下的 `press_*`，只算游戏判定的弹开和格挡；按第 0.1 节的分类，用 91c03ec 重算）：
+
+| | 合计 | 首次举刀 | 再举刀 | 连按 | 追按 | 受击后 | 移动中 | 无记录 | 同帧补按（交叉） |
+|---|---|---|---|---|---|---|---|---|---|
+| 弹开 | 3213 | 2010 | 433 | 95（50203005 ×92、50203006 ×3） | 667 | 6 | 2 | 0 | 10 |
+| 格挡 | 359 | 105 | 46 | 104（50203005 ×78、50203006 ×15、50203007 ×11） | 20 | 47（50206200 ×44、50206203 ×2、50206201 ×1） | 3（50203001 ×2、50203300 ×1） | 34 | 33 |
+
+  - **完整窗口**（首次 + 再举刀）：
+    - 弹开 2443 下，其中碰到时窗口已过 53 下（首次 46、再举刀 7）；按下到碰到的四分位 0.085、0.118、0.151 秒。
+    - 格挡 151 下，其中窗口已过 141 下（首次 102、再举刀 39）；四分位 0.252、0.385、1.633 秒。
+  - 第一轮材料里的“格挡连按 220、弹开连按 1203”是错的，就是你找到的那处。
   - **两处还要查的数**（第 4 节问题 6 第 4 点）：
-    - **46 下弹开，第一次按的窗口在碰到时已经过了。** 按下到碰到 0.217–0.25 秒，中位 0.2325，只超出 0.2 秒 1–3 帧（按 60 帧算）：超出 0.017 秒 18 下，0.033–0.034 秒 22 下，0.032 秒 3 下，0.018 秒 2 下，0.05 秒 1 下。看起来是日志里的按键时刻和游戏的窗口之间差了一两帧，不像真的按早了。公开节选里有一例：`companion_phase3_lightning.csv.gz`，第 0 场那一下 19.583 秒开始、19.699 秒碰到，按下早了 0.217 秒。
+    - **46 下弹开，首次举刀的窗口在碰到时已经过了。** 按下到碰到 0.217–0.25 秒，中位 0.2325，只超出 0.2 秒 1–3 帧（按 60 帧算）：超出 0.017 秒 18 下，0.033–0.034 秒 22 下，0.032 秒 3 下，0.018 秒 2 下，0.05 秒 1 下。看起来是日志里的按键时刻和游戏的窗口之间差了一两帧，不像真的按早了。公开节选里有一例：`companion_phase3_lightning.csv.gz`，第 0 场那一下 19.583 秒开始、19.699 秒碰到，按下早了 0.217 秒。
     - **34 下格挡没有按键记录。** 狼的动画是 50120104 ×7、50120105 ×5、50190100 ×5、50120102 ×4、50120700 ×3、50120101 ×2、50120201 ×2、50120302 ×2 等，可能是举刀的时间超过了 `responses.press_before` 往回找的范围，待查。公开节选里没有。
 - **数据库里已经有 M7 要用的东西**：每一下挂的失败和接触时刻（`fight_hits.failure_id`、`contact_s`），失败的事件和时刻（`fight_failures.events`），不用重新分析就能算。
 
@@ -128,7 +153,7 @@
 
 ```
 git fetch origin feature/m7-handover
-git checkout 15515993a8257cd7b42c6d3fea9330c9b064553c
+git checkout 91c03ec3e3c3476cdbd64681d8c846128c6f1285
 python -I research/game_state/occurrence_outcomes.py --top 8
 python -m pytest research/game_state/tests/test_occurrence_outcomes.py
 ```
@@ -142,9 +167,10 @@ python -m pytest research/game_state/tests/test_occurrence_outcomes.py
 - failed 13、handled_perfect 36、handled_guarded 0、met 2、avoided 19、not_reached 6、punished 0、unverified 0；
 - M6 打中和逐击失手 13/13 一致，0 处不同；
 - 起因那一下的位置 {1: 10, 2: 1, 4: 2}；
-- 弹开 52 下（第一次按 33，其中窗口已过 1；连按 19），格挡 4 下（第一次按 1，连按 3）。
+- 弹开 52 下：首次举刀 33、再举刀 6、连按 2、追按 11、无记录 0；完整窗口 39 下，其中窗口已过 1 下（首次举刀）；四分位 0.099、0.133、0.166 秒；
+- 格挡 4 下：首次举刀 1、连按 2、受击后举刀 1（50206200）、无记录 0。
 
-单元测试 3 个全过。开发者本机 `research/game_state/tests` 全部是 98 个通过、2 个跳过。
+单元测试 7 个全过。开发者本机 `research/game_state/tests` 全部是 102 个通过、2 个跳过。
 
 ## 3. 已定（开发者同意，2026-12-22）
 
@@ -190,11 +216,11 @@ python -m pytest research/game_state/tests/test_occurrence_outcomes.py
 2. **至少几次才下结论**：比如一招失手至少 5 次，而且某一下占一半以上，才说“多在第 n 下”。
 3. **起因那一下的应对多是推断**（垫步、进攻、没有动作），讲给测试者听就碰到问题 7。
 4. **按防御时机里两处还要查的数**（第 2.2 节）：
-   - 46 下弹开看起来是 1–3 帧的时间差，所以“按早了”的界线要留余量，比如超过 0.25 秒才算；格挡里“按早了”的数要按新界线重算。
+   - 46 下弹开看起来是 1–3 帧的时间差，所以“按早了”的界线可能要留余量，比如超过 0.25 秒才算。开发者暂时不改界线。
    - 34 下格挡可能是举刀太久，查清之前不用它们给建议。
-5. **“按早了”“连按了”的界线**：现在的分法是第一次按、窗口已过算按早了（要加上第 4 点的余量）；按防御的动画是 50203005–50203007（短时间里再按）算连按了。
+5. **已定**（开发者，2026-12-22）：连按只算 50203005–50203007，其余按举刀动画分类（第 0.1 节）。“按早了”暂时还是首次举刀或再举刀在碰到时窗口已过。
 
-我的看法：第 3 节“失手在哪一下”加上第 1、2 点的规则交给 M7；按防御时机定了第 4 点的余量、查清那 34 下以后再交。
+我的看法：第 3 节“失手在哪一下”加上第 1、2 点的规则交给 M7；按防御的时机查清第 4 点以后再交。
 
 ### 问题 7（Claude 新提的）：M7 的结果给测试者看时，能不能用推断
 
@@ -210,24 +236,26 @@ python -m pytest research/game_state/tests/test_occurrence_outcomes.py
 
 下面的链接都指向固定的 commit。
 
-- **受审代码**（`15515993`）：
-  - [`research/game_state/occurrence_outcomes.py`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/blob/15515993a8257cd7b42c6d3fea9330c9b064553c/research/game_state/occurrence_outcomes.py)
-  - [`research/game_state/tests/test_occurrence_outcomes.py`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/blob/15515993a8257cd7b42c6d3fea9330c9b064553c/research/game_state/tests/test_occurrence_outcomes.py)
-  - [和基线的对比](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/compare/277a0a17dd270f9d449829e6ebab18f0e4d71d75...15515993a8257cd7b42c6d3fea9330c9b064553c)
-  - 它调用的 [`research/game_state/regress_hits.py`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/blob/15515993a8257cd7b42c6d3fea9330c9b064553c/research/game_state/regress_hits.py)
-- **文档**（dev `260ab248`）：
-  - [`research/failure_attribution/m7_handover.md`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/blob/260ab2480a433d1359dd4d96720eef015aa7bf71/research/failure_attribution/m7_handover.md)
-  - [`research/failure_attribution/plan_m8_product.md`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/blob/260ab2480a433d1359dd4d96720eef015aa7bf71/research/failure_attribution/plan_m8_product.md)
-  - [`research/failure_attribution/plan_m8.md`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/blob/260ab2480a433d1359dd4d96720eef015aa7bf71/research/failure_attribution/plan_m8.md)
-  - [`research/failure_attribution/results_m8.md`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/blob/260ab2480a433d1359dd4d96720eef015aa7bf71/research/failure_attribution/results_m8.md)
-  - [`CLAUDE.md`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/blob/260ab2480a433d1359dd4d96720eef015aa7bf71/CLAUDE.md)：第 7.2、40、41 节
-- **分析包**（dev `260ab248`）：
-  - [`fights.py`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/blob/260ab2480a433d1359dd4d96720eef015aa7bf71/analysis/sekiro_analysis/gamelog/fights.py)
-  - [`attribution.py`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/blob/260ab2480a433d1359dd4d96720eef015aa7bf71/analysis/sekiro_analysis/gamelog/attribution.py)
-  - [`responses.py`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/blob/260ab2480a433d1359dd4d96720eef015aa7bf71/analysis/sekiro_analysis/gamelog/responses.py)
-  - [`sword_saint_isshin_actions.csv`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/blob/260ab2480a433d1359dd4d96720eef015aa7bf71/analysis/sekiro_analysis/gamelog/tables/sword_saint_isshin_actions.csv)
-  - [`owl_father_actions.csv`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/blob/260ab2480a433d1359dd4d96720eef015aa7bf71/analysis/sekiro_analysis/gamelog/tables/owl_father_actions.csv)
-- **后端**（dev `260ab248`）：
-  - [`backend/app/db/models.py`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/blob/260ab2480a433d1359dd4d96720eef015aa7bf71/backend/app/db/models.py)：`FightHit`、`FightFailure.events`
-  - [`backend/app/services/companion_service.py`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/blob/260ab2480a433d1359dd4d96720eef015aa7bf71/backend/app/services/companion_service.py)：`hit_source`、`count_hits`、`full` 参数
-- **公开节选**：[`backend/tests/data/`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/tree/260ab2480a433d1359dd4d96720eef015aa7bf71/backend/tests/data)
+- **受审代码**（`91c03ec`）：
+  - [`research/game_state/occurrence_outcomes.py`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/blob/91c03ec3e3c3476cdbd64681d8c846128c6f1285/research/game_state/occurrence_outcomes.py)
+  - [`research/game_state/tests/test_occurrence_outcomes.py`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/blob/91c03ec3e3c3476cdbd64681d8c846128c6f1285/research/game_state/tests/test_occurrence_outcomes.py)
+  - [和基线的对比](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/compare/277a0a17dd270f9d449829e6ebab18f0e4d71d75...91c03ec3e3c3476cdbd64681d8c846128c6f1285)
+  - [第一轮到现在的修复](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/compare/15515993a8257cd7b42c6d3fea9330c9b064553c...91c03ec3e3c3476cdbd64681d8c846128c6f1285)
+  - 按键表 [`wolf_presses.csv`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/blob/7d156ea4a999c4e03bbc25d1e2dd8e7d455d114d/analysis/sekiro_analysis/gamelog/tables/wolf_presses.csv)
+  - 它调用的 [`research/game_state/regress_hits.py`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/blob/91c03ec3e3c3476cdbd64681d8c846128c6f1285/research/game_state/regress_hits.py)
+- **文档**（dev `7d156ea`）：
+  - [`research/failure_attribution/m7_handover.md`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/blob/7d156ea4a999c4e03bbc25d1e2dd8e7d455d114d/research/failure_attribution/m7_handover.md)
+  - [`research/failure_attribution/plan_m8_product.md`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/blob/7d156ea4a999c4e03bbc25d1e2dd8e7d455d114d/research/failure_attribution/plan_m8_product.md)
+  - [`research/failure_attribution/plan_m8.md`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/blob/7d156ea4a999c4e03bbc25d1e2dd8e7d455d114d/research/failure_attribution/plan_m8.md)
+  - [`research/failure_attribution/results_m8.md`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/blob/7d156ea4a999c4e03bbc25d1e2dd8e7d455d114d/research/failure_attribution/results_m8.md)
+  - [`CLAUDE.md`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/blob/7d156ea4a999c4e03bbc25d1e2dd8e7d455d114d/CLAUDE.md)：第 7.2、40、41 节
+- **分析包**（dev `7d156ea`）：
+  - [`fights.py`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/blob/7d156ea4a999c4e03bbc25d1e2dd8e7d455d114d/analysis/sekiro_analysis/gamelog/fights.py)
+  - [`attribution.py`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/blob/7d156ea4a999c4e03bbc25d1e2dd8e7d455d114d/analysis/sekiro_analysis/gamelog/attribution.py)
+  - [`responses.py`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/blob/7d156ea4a999c4e03bbc25d1e2dd8e7d455d114d/analysis/sekiro_analysis/gamelog/responses.py)
+  - [`sword_saint_isshin_actions.csv`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/blob/7d156ea4a999c4e03bbc25d1e2dd8e7d455d114d/analysis/sekiro_analysis/gamelog/tables/sword_saint_isshin_actions.csv)
+  - [`owl_father_actions.csv`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/blob/7d156ea4a999c4e03bbc25d1e2dd8e7d455d114d/analysis/sekiro_analysis/gamelog/tables/owl_father_actions.csv)
+- **后端**（dev `7d156ea`）：
+  - [`backend/app/db/models.py`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/blob/7d156ea4a999c4e03bbc25d1e2dd8e7d455d114d/backend/app/db/models.py)：`FightHit`、`FightFailure.events`
+  - [`backend/app/services/companion_service.py`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/blob/7d156ea4a999c4e03bbc25d1e2dd8e7d455d114d/backend/app/services/companion_service.py)：`hit_source`、`count_hits`、`full` 参数
+- **公开节选**：[`backend/tests/data/`](https://github.com/CanYouTeachMeHowToCode/Sekiro-boss-practice-analytics/tree/7d156ea4a999c4e03bbc25d1e2dd8e7d455d114d/backend/tests/data)
