@@ -96,17 +96,21 @@ def test_reanalyze_sends_a_fight_back_to_the_queue_and_the_worker_analyses_it_ag
 
     row = analysed_fight(seeded_session, make_user, recordings_dir)
     before = [(f.time_s, f.move.slug) for f in row.failures]
-    assert before and row.occurrences and row.phase_reached == 3
+    hits = [(h.start_s, h.response, h.failure.time_s if h.failure else None) for h in row.hits]
+    assert before and row.occurrences and row.phase_reached == 3 and hits and row.hits_version == "log-v2"
 
     reanalyze_fight(seeded_session, row.id)
     seeded_session.refresh(row)
     assert (row.status, row.failures, row.occurrences, row.phase_reached, row.won, row.analysis_version) == (
         "queued", [], [], None, None, None)
-    assert seeded_session.scalar(select(func.count()).select_from(db.FightFailure)) == 0
+    assert (row.hits, row.hits_version, row.unmatched_responses) == ([], None, None)
+    for table in (db.FightFailure, db.FightOccurrence, db.FightHit):
+        assert seeded_session.scalar(select(func.count()).select_from(table)) == 0
 
     assert jobs.process_next_fight(seeded_session, GameLogAnalyzer()).status == "done"
     seeded_session.refresh(row)
     assert [(f.time_s, f.move.slug) for f in row.failures] == before
+    assert [(h.start_s, h.response, h.failure.time_s if h.failure else None) for h in row.hits] == hits
 
 
 def test_reanalyze_leaves_a_fight_the_worker_is_on_or_one_with_clips(seeded_session, make_user, recordings_dir):

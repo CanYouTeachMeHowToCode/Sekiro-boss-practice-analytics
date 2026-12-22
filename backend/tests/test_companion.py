@@ -4,6 +4,7 @@ A token is shown once and stored only as a hash; it can upload fights and list i
 revoked token stops at once. Fights, like recordings, are only ever seen or changed by their owner. The worker
 analyses a log with the real analysis (sekiro_analysis.gamelog), on a 57 s phase-3 stretch the owner recorded.
 """
+import dataclasses
 import gzip
 import io
 import zlib
@@ -312,7 +313,7 @@ def test_a_log_without_castle_genichiro_is_rejected(client, seeded_session):
     upload(app_client(new_token(client)), body=gz(wolf_only))
     row = jobs.process_next_fight(seeded_session, GameLogAnalyzer())
     assert row.status == "rejected" and row.reject_code == "not_genichiro"
-    assert row.failures == [] and row.occurrences == []
+    assert row.failures == [] and row.occurrences == [] and row.hits == [] and row.hits_version is None
 
 
 class BrokenAnalyzer:
@@ -326,7 +327,7 @@ def test_a_failed_analysis_keeps_nothing(client, seeded_session):
     upload(app_client(new_token(client)))
     row = jobs.process_next_fight(seeded_session, BrokenAnalyzer())
     assert row.status == "failed" and "boom" in row.error
-    assert row.failures == [] and row.occurrences == []
+    assert row.failures == [] and row.occurrences == [] and row.hits == [] and row.hits_version is None
 
 
 def test_a_move_the_boss_does_not_have_fails_the_fight(client, seeded_session):
@@ -364,9 +365,143 @@ def test_a_fight_left_half_done_goes_back_to_the_queue(client, seeded_session):
     row = seeded_session.scalar(select(db.Fight))
     row.status = "processing"
     row.failures.append(db.FightFailure(time_s=1.0, type="damage", phase=1, sure=False, candidates=[], events=[]))
+    row.hits_version = "log-v2"
     seeded_session.commit()
     jobs.recover_interrupted(seeded_session)
-    assert row.status == "queued" and row.failures == []
+    assert row.status == "queued" and row.failures == [] and row.hits == [] and row.hits_version is None
+
+
+# --- the hits of a fight (M8 on the site: research/failure_attribution/plan_m8_product.md, item 2) -------------------
+
+EXCERPTS = [(LOG, "genichiro-ashina", "0.1.0"), (OWL_LOG, "owl-father", "0.3.0"),
+            (ISSHIN_LOG, "isshin-sword-saint", "0.4.0"), (TOMOE_LOG, "genichiro-way-of-tomoe", "0.4.0")]
+
+
+def analysed(client, seeded_session, log=LOG, boss="genichiro-ashina", app_version="0.4.0", analyzer=None, **params):
+    """A fight the app uploaded and the worker analysed: its row."""
+    fight_id = upload(app_client(new_token(client)), body=log.read_bytes(), boss=boss, app_version=app_version,
+                      **params).json()["id"]
+    row = jobs.process_next_fight(seeded_session, analyzer or GameLogAnalyzer())
+    assert row is not None and row.id == int(fight_id)
+    return row
+
+
+def stored(row):
+    """Each stored hit, with the times of the occurrence and the failure rows it is linked to."""
+    return [(h.start_s, h.number, h.animation, h.kind, h.phase, h.response, h.outcomes, h.contact_s, h.press_s,
+             h.occurrence.start_s, h.failure.time_s if h.failure else None) for h in row.hits]
+
+
+def expected(fight):
+    """The same of the analysis's hits, through its own indexes."""
+    return [(h.time_s, h.number, h.animation, h.kind, h.phase, h.response, list(h.outcomes), h.contact_s, h.press_s,
+             fight.occurrences[h.occurrence].start_s, fight.failures[h.failure].time_s if h.failure is not None else None)
+            for h in fight.hits]
+
+
+@pytest.mark.parametrize("log,boss,app_version", EXCERPTS, ids=[b for _, b, _ in EXCERPTS])
+def test_the_worker_stores_every_hit_linked_to_its_own_occurrence_and_failure(client, seeded_session, log, boss,
+                                                                              app_version):
+    row = analysed(client, seeded_session, log, boss, app_version)
+    fight = GameLogAnalyzer().analyze(log, boss)[0]
+    assert row.status == "done" and row.hits_version == row.analysis_version == "log-v2", row.error
+    assert len(row.hits) == len(fight.hits) > 0 and stored(row) == expected(fight)
+    assert len(row.failures) == len(fight.failures) and len(row.occurrences) == len(fight.occurrences)
+    assert [f.unmatched for f in row.failures] == [[] for _ in fight.failures] and row.unmatched_responses == []
+
+
+def test_the_quad_shot_and_two_hits_of_one_failure_as_in_the_plan(client, seeded_session):
+    """The examples of plan_m8_product.md section 1: Isshin's quad shot, three shots deflected and the fourth guarded at
+    a cost, a failure; Owl's slash combo, two hits whose damage is one failure."""
+    isshin = analysed(client, seeded_session, ISSHIN_LOG, "isshin-sword-saint", client_fight_id="fight-isshin")
+    shots = [h for h in isshin.hits if h.animation == 100003018][:4]
+    assert [(h.number, h.kind, h.response, h.outcomes) for h in shots] == [
+        (1, "bullet", "deflect", ["contact"]), (2, "bullet", "deflect", ["contact"]),
+        (3, "bullet", "deflect", ["contact"]), (4, "bullet", "guard", ["damage"])]
+    assert len({h.occurrence_id for h in shots}) == 1 and [h.failure_id is not None for h in shots] == [False] * 3 + [True]
+    assert shots[3].failure.move.slug == "quad-shot" and shots[3].failure.time_s == pytest.approx(89.42, abs=0.01)
+    assert all(h.start_s < h.contact_s for h in shots)                  # a shot: fired, then it met Wolf
+
+    owl = analysed(client, seeded_session, OWL_LOG, "owl-father", "0.3.0", client_fight_id="fight-owl")
+    combo = [h for h in owl.hits if h.failure and h.failure.time_s == pytest.approx(65.72, abs=0.01)]
+    assert [(h.animation, h.response, h.outcomes) for h in combo] == [(3000, "none", ["damage"]),
+                                                                       (3001, "guard", ["damage"])]
+    assert len({h.failure_id for h in combo}) == 1 and len(combo[0].failure.events) == 2
+
+
+def test_hits_name_the_rows_made_for_them_whatever_order_those_are_stored_in(client, seeded_session):
+    """Review 1 of plan item 1: failures and occurrences are stored sorted by time, so a place among the stored ones is
+    not the analysis's index. Here the analysis lists its last failure and last occurrence first, and the hit names them."""
+    class LastFirst:
+        version = "log-v2"
+
+        def analyze(self, log, boss):
+            fight = GameLogAnalyzer().analyze(log, boss)[0]
+            hit = dataclasses.replace(fight.hits[0], occurrence=0, failure=0)
+            return [dataclasses.replace(fight, failures=fight.failures[::-1], occurrences=fight.occurrences[::-1],
+                                        hits=(hit,))]
+
+    row = analysed(client, seeded_session, analyzer=LastFirst())
+    assert row.status == "done", row.error
+    (hit,) = row.hits
+    assert len(row.failures) > 1 and hit.failure.time_s == max(f.time_s for f in row.failures)
+    assert len(row.occurrences) > 1 and hit.occurrence.start_s == max(o.start_s for o in row.occurrences)
+
+
+def test_a_fight_analysed_twice_is_stored_once(client, seeded_session):
+    row = analysed(client, seeded_session)
+    first = (stored(row), len(row.failures), len(row.occurrences))
+    row.status = "queued"                       # back in the queue without scripts/reanalyze.py, as a retry would be
+    seeded_session.commit()
+    assert jobs.process_next_fight(seeded_session, GameLogAnalyzer()).status == "done"
+    seeded_session.refresh(row)
+    assert (stored(row), len(row.failures), len(row.occurrences)) == first
+    assert seeded_session.scalar(select(func.count()).select_from(db.FightHit)) == len(row.hits) > 0
+
+
+def test_a_failed_analysis_keeps_nothing_of_an_earlier_one_either(client, seeded_session):
+    row = analysed(client, seeded_session)
+    assert row.hits and row.hits_version
+    row.status = "queued"
+    seeded_session.commit()
+    assert jobs.process_next_fight(seeded_session, BrokenAnalyzer()).status == "failed"
+    seeded_session.refresh(row)
+    assert (row.failures, row.occurrences, row.hits, row.hits_version, row.analysis_version) == ([], [], [], None, None)
+    assert seeded_session.scalar(select(func.count()).select_from(db.FightHit)) == 0
+
+
+def test_a_hit_naming_a_failure_that_is_not_there_fails_the_fight(client, seeded_session):
+    class Inconsistent:
+        version = "log-v2"
+
+        def analyze(self, log, boss):
+            fight = GameLogAnalyzer().analyze(log, boss)[0]
+            hit = dataclasses.replace(fight.hits[-1], failure=len(fight.failures))
+            return [dataclasses.replace(fight, hits=(*fight.hits[:-1], hit))]
+
+    row = analysed(client, seeded_session, analyzer=Inconsistent())
+    assert row.status == "failed" and "names failure 2 of 2" in row.error
+    assert (row.failures, row.occurrences, row.hits, row.hits_version) == ([], [], [], None)
+
+
+def test_deleting_an_analysed_fight_leaves_no_row_of_it(client, seeded_session):
+    row = analysed(client, seeded_session)
+    assert row.hits and client.delete(f"/api/fights/{row.id}").status_code == 204
+    for table in (db.FightHit, db.FightFailure, db.FightOccurrence):
+        assert seeded_session.scalar(select(func.count()).select_from(table)) == 0
+
+
+def test_a_fight_analysed_before_the_hits_reads_as_before(client, seeded_session):
+    """Fights analysed before the per-hit analysis have no hits and NULL markers (the migration adds nothing to them):
+    their report is what it was."""
+    row = analysed(client, seeded_session)
+    report = client.get(f"/api/fights/{row.id}").json()
+    row.hits.clear()
+    row.hits_version = row.unmatched_responses = None
+    for f in row.failures:
+        f.unmatched = None
+    seeded_session.commit()
+    assert client.get(f"/api/fights/{row.id}").json() == report
 
 
 # --- a recording attached to a fight for clips ------------------------------------------------------------------------
