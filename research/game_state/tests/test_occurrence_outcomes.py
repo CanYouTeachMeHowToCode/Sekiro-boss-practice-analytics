@@ -134,6 +134,8 @@ def contact(anim, phase=1, number=1, **kw):
     ("owl-father", "backflip", 1, 3005, 15, "unhandled"),
     ("owl-father", "backflip", 2, 3005, 15, "unhandled"),
     ("genichiro-ashina", "perilous-grab-phase-3", 3, 3009, 6, "unhandled"),
+    # the Way of Tomoe's catch: the same animation, judge and design as castle phase 3 (owner, 2026-12-22)
+    ("genichiro-way-of-tomoe", "perilous-grab", 1, 3009, 6, "unhandled"),
 ])
 def test_option_e_preserves_the_contact_and_uses_the_design_of_that_hit(boss, move, phase, anim, stam, result):
     rows, failed, _, _ = sample([contact(anim, phase)], slug=boss, move=move)
@@ -149,6 +151,9 @@ def test_no_extrapolation_from_animation_alone():
     grab = contact(3009, 3)
     assert sample([grab], slug="genichiro-ashina", move="perilous-grab-phase-3")[0][0]["m7"] == "unhandled"
     assert sample([replace(grab, phase=1)], slug="genichiro-ashina")[0][0]["m7"] == "met_unknown"
+    # the Way of Tomoe: only the catch, never its second hit or the throw
+    for h in (contact(3009, number=2), contact(4110)):
+        assert sample([h], slug="genichiro-way-of-tomoe", move="perilous-grab")[0][0]["m7"] == "met_unknown"
 
 
 def test_option_e_never_overrides_a_verdict_failure_or_uncertainty():
@@ -246,14 +251,15 @@ def test_option_e_parameters_agree_with_public_engine_tables():
     import csv
     import m7_rules
     from sekiro_analysis.gamelog import responses
-    evidence = {
-        "spear-retrieval-spin": ("sword_saint_isshin", "c5400", "710"),
-        "perilous-thrust": ("sword_saint_isshin", "c5400", "13"),
-        "backflip": ("owl_father", "c5060", "130"),
-        "perilous-grab-phase-3": ("genichiro_tomoe", "c7110", "170"),
+    evidence = {   # by boss and move: castle Genichiro's phase 1-2 grab is a perilous-grab too
+        ("isshin-sword-saint", "spear-retrieval-spin"): ("sword_saint_isshin", "c5400", "710"),
+        ("isshin-sword-saint", "perilous-thrust"): ("sword_saint_isshin", "c5400", "13"),
+        ("owl-father", "backflip"): ("owl_father", "c5060", "130"),
+        ("genichiro-ashina", "perilous-grab-phase-3"): ("genichiro_tomoe", "c7110", "170"),
+        ("genichiro-way-of-tomoe", "perilous-grab"): ("genichiro_tomoe", "c7110", "170"),
     }
     for (boss, move, _, anim, kind, n), stam in m7_rules.MET_STAM.items():
-        table, char, judge = evidence[move]
+        table, char, judge = evidence[boss, move]
         assert responses.stam_of(dict(boss=boss, char=char, anim=anim, number=n)) == {stam}
         path = REPO / "research/ground_truth/engine" / (table + "_behaviors.csv")
         with path.open(encoding="utf-8") as fp:
