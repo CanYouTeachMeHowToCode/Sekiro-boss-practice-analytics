@@ -75,6 +75,8 @@ class FightFailure(BaseModel):
     # a clip cut from the attached recording, and where it starts in fight time
     has_clip: bool = False
     clip_start_s: float | None = None
+    # the hits its events fall to (M8); empty for a fight without the per-hit analysis
+    hit_ids: list[str] = []
 
 
 class FightOccurrence(BaseModel):
@@ -103,6 +105,61 @@ class MoveCount(BaseModel):
     death: int
 
 
+class HitSource(str, Enum):
+    """What a hit's response rests on (research/failure_attribution/plan_m8_product.md section 3.2)."""
+    VERDICT = "verdict"            # Wolf's animation is the game's settlement: deflect, guard, Mikiri, lightning reversal
+    INFERRED = "inferred"          # read from what Wolf last began before the hit
+    UNVERIFIED = "unverified"      # not enough evidence: unclear, a re-press with no basis, an animation the table lacks
+
+
+class FightHit(BaseModel):
+    """One hit of the fight (M8): a damage window a move occurrence reached, Wolf's response and its outcomes.
+
+    For a viewer who is not an administrator an inferred or unverified hit comes without its response, tool, press,
+    re-press basis and flags (owner, 2026-12-21: those are for the owner alone for now); its outcomes always come."""
+    id: str
+    occurrence_id: str
+    # the failure its events fall to; None when it caused none
+    failure_id: str | None = None
+    # its place among the hits of its animation, from 1
+    number: int
+    animation: int
+    # attack or bullet; a bullet's start_s is when it was fired
+    kind: str
+    phase: int
+    start_s: float
+    end_s: float
+    # when it met Wolf; None when it did not
+    contact_s: float | None = None
+    source: HitSource
+    response: str | None = None
+    tool: int | None = None
+    # damage, posture_break, death, both_recoil; or contact; or no_contact
+    outcomes: list[str]
+    # Wolf's guard behind it: the guard-raise animation, seconds from the press to the contact (or the window's
+    # opening), whether its perfect-deflect window was still open; None when he was not guarding
+    press_anim: int | None = None
+    press_s: float | None = None
+    press_window: bool | None = None
+    repress: str | None = None
+    flags: list[str] = []
+
+
+class MoveHitCount(BaseModel):
+    """The hits of a move's occurrences (M8): how many there were, Wolf's responses and their outcomes, and how many
+    failures they fall to, each counted once. move_id None: the occurrences whose move is not certain. Kept apart from
+    MoveCount, whose "hit" is an occurrence a failure of that move fell inside (plan_m8_product.md, review 3)."""
+    move_id: str | None = None
+    hits: int
+    # response -> hits; for a viewer who is not an administrator the inferred and unverified ones are one "other"
+    responses: dict[str, int]
+    # outcome -> hits; a hit with two outcomes counts under both
+    outcomes: dict[str, int]
+    # verdict, inferred, unverified -> hits (verdict and other, as for responses)
+    sources: dict[str, int]
+    failures: int
+
+
 class FightReport(BaseModel):
     fight: Fight
     failures: list[FightFailure]
@@ -111,6 +168,11 @@ class FightReport(BaseModel):
     # occurrences and failures whose move is not certain
     uncertain_occurrences: int
     uncertain_failures: int
+    # the per-hit analysis (M8): False for a fight analysed before it, which has no hits to show; True otherwise,
+    # also when no hit reached Wolf's way
+    hits_analyzed: bool = False
+    hits: list[FightHit] = []
+    by_move_hits: list[MoveHitCount] = []
 
 
 class FailureTypeCounts(BaseModel):
@@ -133,6 +195,9 @@ class FightSummary(BaseModel):
     uncertain_occurrences: int
     # failures whose move is not certain, by kind
     uncertain_failures: FailureTypeCounts
+    # of these fights, how many had the per-hit analysis (M8); by_move_hits counts theirs only, never filling in the rest
+    hits_fights: int = 0
+    by_move_hits: list[MoveHitCount] = []
 
 
 class SentLog(BaseModel):

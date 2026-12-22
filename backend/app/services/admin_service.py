@@ -94,7 +94,8 @@ def get_fight_report(session: Session, fight_id: str) -> AdminFightReport | None
                          .where(db.Fight.id == int(fight_id)))
     if row is None:
         return None
-    return AdminFightReport(**companion_service.build_report(row).model_dump(), owner=row.user.username, **_checks(row))
+    return AdminFightReport(**companion_service.build_report(row, full=True).model_dump(), owner=row.user.username,
+                            **_checks(row))
 
 
 def fight_clip_path(session: Session, fight_id: str, failure_id: str) -> Path | None:
@@ -143,5 +144,5 @@ def summarize_user(session: Session, user_id: str) -> AdminUserSummary | None:
     if user is None:
         return None
     return AdminUserSummary(user_id=str(user.id), username=user.username,
-                            fights=companion_service.summarize_fights(session, user.id),
+                            fights=companion_service.summarize_fights(session, user.id, full=True),
                             recordings=recording_service.summarize_recordings(session, user.id))

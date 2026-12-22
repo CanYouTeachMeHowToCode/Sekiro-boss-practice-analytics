@@ -36,6 +36,8 @@ function makeSummary(overrides: Partial<FightSummary> = {}): FightSummary {
     ],
     uncertain_occurrences: 2,
     uncertain_failures: { damage: 1, posture_break: 0, death: 1 },
+    hits_fights: 0,
+    by_move_hits: [],
     ...overrides,
   };
 }

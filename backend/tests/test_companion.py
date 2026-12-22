@@ -491,17 +491,139 @@ def test_deleting_an_analysed_fight_leaves_no_row_of_it(client, seeded_session):
         assert seeded_session.scalar(select(func.count()).select_from(table)) == 0
 
 
-def test_a_fight_analysed_before_the_hits_reads_as_before(client, seeded_session):
-    """Fights analysed before the per-hit analysis have no hits and NULL markers (the migration adds nothing to them):
-    their report is what it was."""
-    row = analysed(client, seeded_session)
-    report = client.get(f"/api/fights/{row.id}").json()
+PER_HIT = ("hits_analyzed", "hits", "by_move_hits")
+
+
+def without_hits(report):
+    """A report without what the per-hit analysis adds to it."""
+    return {**{k: v for k, v in report.items() if k not in PER_HIT},
+            "failures": [{k: v for k, v in f.items() if k != "hit_ids"} for f in report["failures"]]}
+
+
+def as_before_the_hits(seeded_session, row):
+    """The fight as one analysed before the per-hit analysis is stored: no hits, NULL markers (the migration adds
+    nothing to existing fights)."""
     row.hits.clear()
     row.hits_version = row.unmatched_responses = None
     for f in row.failures:
         f.unmatched = None
     seeded_session.commit()
-    assert client.get(f"/api/fights/{row.id}").json() == report
+
+
+def test_a_fight_analysed_before_the_hits_reads_as_before(client, seeded_session):
+    """Its report is what it was, and says it has no per-hit analysis (plan section 1: "暂无逐击分析")."""
+    row = analysed(client, seeded_session)
+    report = client.get(f"/api/fights/{row.id}").json()
+    as_before_the_hits(seeded_session, row)
+    old = client.get(f"/api/fights/{row.id}").json()
+    assert without_hits(old) == without_hits(report)
+    assert (old["hits_analyzed"], old["hits"], old["by_move_hits"]) == (False, [], [])
+    assert all(f["hit_ids"] == [] for f in old["failures"])
+
+
+# --- the hits in the report and the summary (M8 on the site, item 3) -------------------------------------------------
+
+def by_move_hits(report):
+    return {m["move_id"]: m for m in report["by_move_hits"]}
+
+
+def test_the_report_lists_every_hit_and_keeps_the_inferences_from_a_tester(client, seeded_session):
+    """Plan section 3: each hit with its occurrence and its failure; the game's verdicts with their response; the
+    inferred and unverified responses for an administrator only (owner, 2026-12-21), the outcomes for everyone."""
+    row = analysed(client, seeded_session, ISSHIN_LOG, "isshin-sword-saint", client_fight_id="fight-isshin")
+    report = client.get(f"/api/fights/{row.id}").json()
+    hits = report["hits"]
+    assert report["hits_analyzed"] is True and len(hits) == len(row.hits) == 61
+    occurrences, failures = {o["id"] for o in report["occurrences"]}, {f["id"]: f for f in report["failures"]}
+    assert all(h["occurrence_id"] in occurrences and h["failure_id"] in (None, *failures) for h in hits)
+    for f in report["failures"]:                         # each failure lists the hits that point to it, and only those
+        assert f["hit_ids"] and set(f["hit_ids"]) == {h["id"] for h in hits if h["failure_id"] == f["id"]}
+    for h in hits:
+        if h["source"] == "verdict":
+            assert h["response"] in ("deflect", "guard", "mikiri", "lightning")
+        else:
+            assert (h["response"], h["tool"], h["press_s"], h["press_anim"], h["repress"], h["flags"]) == (
+                None, None, None, None, None, [])
+        assert h["outcomes"]
+    moves = by_move_hits(report)
+    assert moves["quad-shot"] == {"move_id": "quad-shot", "hits": 8, "responses": {"deflect": 6, "guard": 2},
+                                  "outcomes": {"contact": 6, "damage": 2}, "sources": {"verdict": 8}, "failures": 2}
+    assert moves["counter-slash-sword-spear"] == {
+        "move_id": "counter-slash-sword-spear", "hits": 6, "responses": {"deflect": 2, "other": 4},
+        "outcomes": {"damage": 2, "no_contact": 2, "contact": 2}, "sources": {"verdict": 2, "other": 4}, "failures": 2}
+    quad = next(m for m in report["by_move"] if m["move_id"] == "quad-shot")     # M6's counts, apart and unchanged
+    assert (quad["came"], quad["hit"], quad["damage"]) == (2, 2, 2)
+
+
+def test_an_administrator_gets_every_response_in_their_own_report_and_summary(client, seeded_session):
+    row = analysed(client, seeded_session, ISSHIN_LOG, "isshin-sword-saint", client_fight_id="fight-isshin")
+    row.user.is_admin = True
+    seeded_session.commit()
+    report = client.get(f"/api/fights/{row.id}").json()
+    assert all(h["response"] for h in report["hits"])
+    counter = by_move_hits(report)["counter-slash-sword-spear"]
+    assert counter["responses"] == {"none": 1, "dodge": 2, "deflect": 2, "attack": 1}
+    assert counter["sources"] == {"verdict": 2, "inferred": 4}
+    (summary,) = client.get("/api/fights/summary").json()
+    assert {m["move_id"]: m for m in summary["by_move_hits"]}["counter-slash-sword-spear"]["responses"] == \
+        counter["responses"]
+
+
+def test_two_hits_of_one_failure_are_both_listed_and_the_failure_counted_once(client, seeded_session):
+    row = analysed(client, seeded_session, OWL_LOG, "owl-father", "0.3.0", client_fight_id="fight-owl")
+    report = client.get(f"/api/fights/{row.id}").json()
+    combo = next(f for f in report["failures"] if f["time_s"] == pytest.approx(65.72, abs=0.01))
+    assert len(combo["hit_ids"]) == 2 and len(combo["events"]) == 2
+    move_of = {o["id"]: o["move_id"] for o in report["occurrences"]}
+    mine = [h for h in report["hits"] if move_of[h["occurrence_id"]] == "slash-combo"]
+    slash = by_move_hits(report)["slash-combo"]
+    assert slash["failures"] == len({h["failure_id"] for h in mine if h["failure_id"]})
+    assert slash["outcomes"]["damage"] == sum("damage" in h["outcomes"] for h in mine) > slash["failures"]
+
+
+def test_a_fight_whose_hits_were_analysed_and_none_came_says_so(client, seeded_session):
+    """Plan section 1: "本场没有到达判定的攻击", only when the per-hit analysis was done."""
+    row = analysed(client, seeded_session)
+    row.hits.clear()
+    seeded_session.commit()
+    report = client.get(f"/api/fights/{row.id}").json()
+    assert (report["hits_analyzed"], report["hits"], report["by_move_hits"]) == (True, [], [])
+
+
+def test_the_hits_of_an_occurrence_whose_move_is_not_certain_are_counted_apart(client, seeded_session):
+    row = analysed(client, seeded_session, ISSHIN_LOG, "isshin-sword-saint", client_fight_id="fight-isshin")
+    shots = [h for h in row.hits if h.animation == 100003018][:4]
+    occurrence = shots[0].occurrence
+    occurrence.candidates, occurrence.move = [occurrence.move.slug, "counter-slash-sword-spear"], None
+    seeded_session.commit()
+    moves = by_move_hits(client.get(f"/api/fights/{row.id}").json())
+    assert moves[None]["hits"] == 4 and moves["quad-shot"]["hits"] == 4
+    assert list(moves)[-1] is None                       # the uncertain ones last
+
+
+def test_a_hit_with_two_outcomes_counts_under_both(client, seeded_session):
+    row = analysed(client, seeded_session, ISSHIN_LOG, "isshin-sword-saint", client_fight_id="fight-isshin")
+    shot = [h for h in row.hits if h.animation == 100003018][3]
+    shot.outcomes = ["damage", "death"]
+    seeded_session.commit()
+    quad = by_move_hits(client.get(f"/api/fights/{row.id}").json())["quad-shot"]
+    assert quad["hits"] == 8 and quad["outcomes"] == {"contact": 6, "damage": 2, "death": 1}
+
+
+def test_the_summary_counts_hits_only_from_fights_that_had_the_per_hit_analysis(client, other_client, seeded_session):
+    """Plan section 3.4: the per-hit part counts the fights that had it and says how many; the occurrence counts are
+    M6's, over every analysed fight; nothing is filled in for the others."""
+    first = analysed(client, seeded_session)
+    second = analysed(client, seeded_session, client_fight_id="fight-0002")
+    as_before_the_hits(seeded_session, second)
+    (summary,) = client.get("/api/fights/summary").json()
+    assert (summary["fights"], summary["hits_fights"]) == (2, 1)
+    assert sum(m["hits"] for m in summary["by_move_hits"]) == len(first.hits) > 0
+    assert sum(m["came"] for m in summary["by_move"]) + summary["uncertain_occurrences"] == 2 * len(first.occurrences)
+    report = client.get(f"/api/fights/{first.id}").json()
+    assert summary["by_move_hits"] == report["by_move_hits"]              # one fight with hits: the same counts
+    assert other_client.get("/api/fights/summary").json() == []
+    assert other_client.get(f"/api/fights/{first.id}").status_code == 404
 
 
 # --- a recording attached to a fight for clips ------------------------------------------------------------------------

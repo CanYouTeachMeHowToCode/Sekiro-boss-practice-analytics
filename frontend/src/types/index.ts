@@ -305,6 +305,8 @@ export interface FightFailure {
   /** A clip cut from the attached recording, and where it starts in fight time. */
   has_clip: boolean;
   clip_start_s: number | null;
+  /** The hits its events fall to (M8); empty for a fight without the per-hit analysis. */
+  hit_ids: string[];
 }
 
 /** One time a move came (it reached its damage window): its move when certain, else the moves it could be. */
@@ -330,6 +332,53 @@ export interface MoveCount {
   death: number;
 }
 
+/** What a hit's response rests on: the game's own verdict (deflect, guard, Mikiri, lightning reversal), an inference
+ * from what Wolf last began, or not enough evidence (research/failure_attribution/plan_m8_product.md section 3.2). */
+export type HitSource = "verdict" | "inferred" | "unverified";
+
+/** One hit of a companion-app fight (M8): a damage window a move occurrence reached, Wolf's response and its outcomes.
+ * For a viewer who is not an administrator, an inferred or unverified hit has no response, tool, press, re-press basis
+ * or flags (the owner's decision of 2026-12-21); its outcomes always come. */
+export interface FightHit {
+  id: string;
+  occurrence_id: string;
+  /** The failure its events fall to; null when it caused none. */
+  failure_id: string | null;
+  /** Its place among the hits of its animation, from 1. */
+  number: number;
+  animation: number;
+  /** A bullet's start_s is when it was fired. */
+  kind: "attack" | "bullet";
+  phase: number;
+  start_s: number;
+  end_s: number;
+  /** When it met Wolf; null when it did not. */
+  contact_s: number | null;
+  source: HitSource;
+  response: string | null;
+  tool: number | null;
+  /** damage, posture_break, death, both_recoil; or contact; or no_contact. */
+  outcomes: string[];
+  /** Wolf's guard behind it: the guard-raise animation, seconds from the press, whether its deflect window was open. */
+  press_anim: number | null;
+  press_s: number | null;
+  press_window: boolean | null;
+  repress: string | null;
+  flags: string[];
+}
+
+/** The hits of a move's occurrences (M8), apart from MoveCount; move_id null: occurrences whose move is not certain.
+ * responses and sources lump the inferred and unverified ones as "other" for a viewer who is not an administrator. */
+export interface MoveHitCount {
+  move_id: string | null;
+  hits: number;
+  responses: Record<string, number>;
+  outcomes: Record<string, number>;
+  sources: Record<string, number>;
+  /** The failures these hits fall to, each counted once. */
+  failures: number;
+}
+
 export interface FightReport {
   fight: Fight;
   failures: FightFailure[];
@@ -337,6 +386,10 @@ export interface FightReport {
   by_move: MoveCount[];
   uncertain_occurrences: number;
   uncertain_failures: number;
+  /** False for a fight analysed before the per-hit analysis (no hits to show); true otherwise, even with no hit. */
+  hits_analyzed: boolean;
+  hits: FightHit[];
+  by_move_hits: MoveHitCount[];
 }
 
 export interface FailureTypeCounts {
@@ -356,6 +409,9 @@ export interface FightSummary {
   uncertain_occurrences: number;
   // failures whose move is not certain, by kind
   uncertain_failures: FailureTypeCounts;
+  /** Of these fights, how many had the per-hit analysis; by_move_hits counts theirs only. */
+  hits_fights: number;
+  by_move_hits: MoveHitCount[];
 }
 
 /** The analysis's own checks of a fight, for the admin view: plays cut before their damage window, lightning reversals

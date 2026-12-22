@@ -254,9 +254,16 @@ def test_admin_opens_any_users_fight_report(admin_client, client, seeded_session
     with caplog.at_level(logging.INFO, logger="app.admin"):
         report = admin_client.get(f"/api/admin/fights/{fight_id}").json()
     assert report["owner"] == "tester" and report["chain_mismatches"] == 0
-    assert report == {**client.get(f"/api/fights/{fight_id}").json(), "owner": "tester", "error": None,
-                      "cut_plays": 4, "reversals": 3, "chain_mismatches": 0, "video_offset_s": None,
-                      "video_matched": None, "video_error": None}
+    mine = client.get(f"/api/fights/{fight_id}").json()
+    per_hit = ("hits", "by_move_hits")
+    assert {k: v for k, v in report.items() if k not in per_hit} == {
+        **{k: v for k, v in mine.items() if k not in per_hit}, "owner": "tester", "error": None, "cut_plays": 4,
+        "reversals": 3, "chain_mismatches": 0, "video_offset_s": None, "video_matched": None, "video_error": None}
+    # the same hits; only the admin gets the inferred and unverified responses (owner, 2026-12-21)
+    hidden = [h for h in mine["hits"] if h["source"] != "verdict"]
+    assert hidden and all(h["response"] is None for h in hidden) and all(h["response"] for h in report["hits"])
+    assert [{k: v for k, v in h.items() if k in ("id", "failure_id", "outcomes", "source")} for h in report["hits"]] == \
+        [{k: v for k, v in h.items() if k in ("id", "failure_id", "outcomes", "source")} for h in mine["hits"]]
     assert [r.getMessage() for r in caplog.records if r.name == "app.admin"] == [
         f"admin chief viewed the report of fight {fight_id} (owner tester)"]
 
@@ -346,8 +353,14 @@ def test_admin_reads_one_users_summary_and_only_theirs(admin_client, client, oth
         summary = admin_client.get(f"/api/admin/users/{users['tester']['id']}/summary").json()
     assert f"admin chief viewed the summary of user {users['tester']['id']} (tester)" in caplog.text
     assert summary["username"] == "tester"
-    # the fights: exactly what the tester's own Summary page shows
-    assert summary["fights"] == client.get("/api/fights/summary").json()
+    # the fights: what the tester's own Summary page shows, and the hits' inferred responses too
+    mine = client.get("/api/fights/summary").json()
+    assert [{k: v for k, v in f.items() if k != "by_move_hits"} for f in summary["fights"]] == \
+        [{k: v for k, v in f.items() if k != "by_move_hits"} for f in mine]
+    assert [[m["hits"] for m in f["by_move_hits"]] for f in summary["fights"]] == \
+        [[m["hits"] for m in f["by_move_hits"]] for f in mine]
+    assert all("other" not in m["responses"] for f in summary["fights"] for m in f["by_move_hits"])
+    assert any("other" in m["responses"] for f in mine for m in f["by_move_hits"])
     assert [f["fights"] for f in summary["fights"]] == [1]
     # the recordings: failure counts of the analysed one only, the unsure failure apart
     [recordings] = summary["recordings"]
