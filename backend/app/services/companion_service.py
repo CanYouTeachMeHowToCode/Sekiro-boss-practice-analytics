@@ -27,7 +27,7 @@ import secrets
 import shutil
 import uuid
 import zlib
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -41,11 +41,14 @@ from app.models.fight import (
     FailureTypeCounts,
     Fight,
     FightFailure,
+    FightHit,
     FightOccurrence,
     FightReport,
     FightStatus,
     FightSummary,
+    HitSource,
     MoveCount,
+    MoveHitCount,
     NewCompanionToken,
     SentLog,
     UploadedFight,
@@ -293,17 +296,75 @@ def report_query():
         selectinload(db.Fight.boss),
         selectinload(db.Fight.failures).selectinload(db.FightFailure.move),
         selectinload(db.Fight.occurrences).selectinload(db.FightOccurrence.move),
+        selectinload(db.Fight.hits),
     )
 
 
-def build_report(row: db.Fight) -> FightReport:
+# M8 on the site (research/failure_attribution/plan_m8_product.md, item 3). The responses that are the game's own
+# settlement; every other response is inferred from what Wolf last began.
+VERDICTS = frozenset({"deflect", "guard", "mikiri", "lightning"})
+# the inferred and unverified responses together, as a viewer who is not an administrator gets them (owner, 2026-12-21)
+OTHER = "other"
+
+
+def hit_source(response: str, repress: str | None, flags) -> HitSource:
+    """What a hit's response rests on (plan section 3.2): unverified when it is unclear, a deflect pressed again in the
+    frame of the hit that nothing settled, or an animation of Wolf's the class table lacks; else the game's verdict or
+    an inference."""
+    if response == "unclear" or repress == "unsettled" or "unknown" in (flags or ()):
+        return HitSource.UNVERIFIED
+    return HitSource.VERDICT if response in VERDICTS else HitSource.INFERRED
+
+
+def _hit_schema(h: db.FightHit, full: bool) -> FightHit:
+    source = hit_source(h.response, h.repress, h.flags)
+    shown = {"response": h.response, "tool": h.tool, "press_anim": h.press_anim, "press_s": h.press_s,
+             "press_window": h.press_window, "repress": h.repress, "flags": list(h.flags)} \
+        if full or source is HitSource.VERDICT else {}
+    return FightHit(id=str(h.id), occurrence_id=str(h.occurrence_id),
+                    failure_id=str(h.failure_id) if h.failure_id is not None else None, number=h.number,
+                    animation=h.animation, kind=h.kind, phase=h.phase, start_s=h.start_s, end_s=h.end_s,
+                    contact_s=h.contact_s, source=source, outcomes=list(h.outcomes), **shown)
+
+
+def count_hits(hits, full: bool) -> list[MoveHitCount]:
+    """The hits of each move's occurrences (MoveHitCount), the moves that are not certain together under None; counted
+    apart from count_moves(), never joined to the occurrences or failures, so neither is counted once per hit
+    (plan_m8_product.md, review 4). A fight report and the summary count this same way.
+
+    hits: (move slug or None, response, repress, flags, outcomes, failure id or None). full: the viewer is an
+    administrator; otherwise the inferred and unverified responses are counted as OTHER."""
+    counts = defaultdict(lambda: {"hits": 0, "responses": Counter(), "outcomes": Counter(), "sources": Counter(),
+                                  "failures": set()})
+    for slug, response, repress, flags, outcomes, failure in hits:
+        c = counts[slug]
+        source = hit_source(response, repress, flags)
+        shown = full or source is HitSource.VERDICT
+        c["hits"] += 1
+        c["responses"][response if shown else OTHER] += 1
+        c["sources"][source.value if shown else OTHER] += 1
+        c["outcomes"].update(outcomes)
+        if failure is not None:
+            c["failures"].add(failure)
+    rows = [MoveHitCount(move_id=slug, hits=c["hits"], responses=dict(c["responses"]), outcomes=dict(c["outcomes"]),
+                         sources=dict(c["sources"]), failures=len(c["failures"])) for slug, c in counts.items()]
+    return sorted(rows, key=lambda m: (m.move_id is None, -m.failures, -m.hits, m.move_id or ""))
+
+
+def build_report(row: db.Fight, full: bool = False) -> FightReport:
+    """The report of a fight. full: the viewer is an administrator, who also gets the inferred and unverified
+    responses; for anyone else those hits come with their outcomes only (owner, 2026-12-21)."""
+    hit_ids = defaultdict(list)
+    for h in row.hits:
+        if h.failure_id is not None:
+            hit_ids[h.failure_id].append(str(h.id))
     failures = [
         FightFailure(
             id=str(f.id), time_s=f.time_s, type=FailureType(f.type), phase=f.phase, sure=f.sure,
             move_id=f.move.slug if f.move else None,
             candidates=[MoveCandidate(move_id=c["move"], score=c["score"]) for c in f.candidates],
             events=[FailureEvent(type=FailureType(e["type"]), time_s=e["time_s"]) for e in f.events],
-            has_clip=f.clip_path is not None, clip_start_s=f.clip_start_s,
+            has_clip=f.clip_path is not None, clip_start_s=f.clip_start_s, hit_ids=hit_ids[f.id],
         )
         for f in row.failures
     ]
@@ -315,10 +376,15 @@ def build_report(row: db.Fight) -> FightReport:
     ]
     by_move, uncertain_occurrences, uncertain_failures = count_moves(
         ((o.move_id, o.hit) for o in occurrences), ((f.move_id, f.sure, f.type.value) for f in failures))
+    move_of = {o.id: (o.move.slug if o.move else None) for o in row.occurrences}
     return FightReport(
         fight=to_schema(row), failures=failures, occurrences=occurrences, by_move=by_move,
         uncertain_occurrences=uncertain_occurrences,
         uncertain_failures=uncertain_failures.damage + uncertain_failures.posture_break + uncertain_failures.death,
+        hits_analyzed=row.hits_version is not None,
+        hits=[_hit_schema(h, full) for h in row.hits],
+        by_move_hits=count_hits(((move_of[h.occurrence_id], h.response, h.repress, h.flags, h.outcomes, h.failure_id)
+                                 for h in row.hits), full),
     )
 
 
@@ -346,12 +412,14 @@ def count_moves(occurrences, failures) -> tuple[list[MoveCount], int, FailureTyp
     return by_move, uncertain_occurrences, FailureTypeCounts(**uncertain_failures)
 
 
-def summarize_fights(session: Session, user_id: int) -> list[FightSummary]:
+def summarize_fights(session: Session, user_id: int, full: bool = False) -> list[FightSummary]:
     """The user's analysed fights added up, one summary per boss. Fights still waiting, rejected or failed are left out,
-    as their reports have no numbers."""
+    as their reports have no numbers. The hits (M8) are counted from the fights that had the per-hit analysis only, in a
+    query of their own (plan_m8_product.md, review 4); full: the viewer is an administrator (build_report())."""
     done = (db.Fight.user_id == user_id) & (db.Fight.status == "done")
     fights = session.execute(
-        select(db.Boss.slug, db.Fight.won, func.coalesce(db.Fight.started_at, db.Fight.created_at))
+        select(db.Boss.slug, db.Fight.won, func.coalesce(db.Fight.started_at, db.Fight.created_at),
+               db.Fight.hits_version.is_not(None))
         .join(db.Boss, db.Fight.boss_id == db.Boss.id).where(done)).all()
     occurrences = session.execute(
         select(db.Boss.slug, db.Move.slug, db.FightOccurrence.hit)
@@ -365,25 +433,36 @@ def summarize_fights(session: Session, user_id: int) -> list[FightSummary]:
         .join(db.Fight, db.FightFailure.fight_id == db.Fight.id)
         .join(db.Boss, db.Fight.boss_id == db.Boss.id)
         .outerjoin(db.Move, db.FightFailure.move_id == db.Move.id).where(done)).all()
+    hits = session.execute(
+        select(db.Boss.slug, db.Move.slug, db.FightHit.response, db.FightHit.repress, db.FightHit.flags,
+               db.FightHit.outcomes, db.FightHit.failure_id)
+        .select_from(db.FightHit)
+        .join(db.FightOccurrence, db.FightHit.occurrence_id == db.FightOccurrence.id)
+        .join(db.Fight, db.FightHit.fight_id == db.Fight.id)
+        .join(db.Boss, db.Fight.boss_id == db.Boss.id)
+        .outerjoin(db.Move, db.FightOccurrence.move_id == db.Move.id)
+        .where(done & db.Fight.hits_version.is_not(None))).all()
     summaries = []
-    for boss in sorted({slug for slug, _, _ in fights}):
-        mine = [(won, at) for slug, won, at in fights if slug == boss]
+    for boss in sorted({slug for slug, _, _, _ in fights}):
+        mine = [(won, at, analysed) for slug, won, at, analysed in fights if slug == boss]
         by_move, uncertain_occurrences, uncertain_failures = count_moves(
             ((move, hit) for slug, move, hit in occurrences if slug == boss),
             ((move, sure, kind) for slug, move, sure, kind in failures if slug == boss))
-        times = [at for _, at in mine if at is not None]
+        times = [at for _, at, _ in mine if at is not None]
         summaries.append(FightSummary(
-            boss_id=boss, fights=len(mine), won=sum(1 for won, _ in mine if won),
+            boss_id=boss, fights=len(mine), won=sum(1 for won, _, _ in mine if won),
             first_at=min(times, default=None), last_at=max(times, default=None), by_move=by_move,
-            uncertain_occurrences=uncertain_occurrences, uncertain_failures=uncertain_failures))
+            uncertain_occurrences=uncertain_occurrences, uncertain_failures=uncertain_failures,
+            hits_fights=sum(1 for _, _, analysed in mine if analysed),
+            by_move_hits=count_hits((h[1:] for h in hits if h[0] == boss), full)))
     return summaries
 
 
-def get_report(session: Session, user_id: int, fight_id: str) -> FightReport | None:
+def get_report(session: Session, user_id: int, fight_id: str, full: bool = False) -> FightReport | None:
     if not fight_id.isdigit():
         return None
     row = session.scalar(report_query().where(db.Fight.id == int(fight_id), db.Fight.user_id == user_id))
-    return build_report(row) if row else None
+    return build_report(row, full) if row else None
 
 
 def delete_fight(session: Session, user_id: int, fight_id: str) -> bool:

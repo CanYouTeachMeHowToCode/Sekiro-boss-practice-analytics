@@ -38,6 +38,8 @@ function makeSummary(overrides: Partial<AdminUserSummary> = {}): AdminUserSummar
         by_move: [{ move_id: "hawk-shot", came: 4, hit: 3, damage: 0, posture_break: 0, death: 3 }],
         uncertain_occurrences: 0,
         uncertain_failures: { damage: 0, posture_break: 0, death: 0 },
+        hits_fights: 0,
+        by_move_hits: [],
       },
     ],
     recordings: [

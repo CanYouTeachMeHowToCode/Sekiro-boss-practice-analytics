@@ -31,13 +31,13 @@ export function makeFightReport(fight: Partial<Fight> = {}): FightReport {
       {
         id: "1", time_s: 31.4, type: "damage", phase: 1, sure: true, move_id: "floating-passage",
         candidates: [{ move_id: "floating-passage", score: 1 }], events: [{ type: "damage", time_s: 31.4 }],
-        has_clip: false, clip_start_s: null,
+        has_clip: false, clip_start_s: null, hit_ids: [],
       },
       {
         id: "2", time_s: 95.2, type: "death", phase: 2, sure: true, move_id: "hawk-shot",
         candidates: [{ move_id: "hawk-shot", score: 1 }],
         events: [{ type: "damage", time_s: 95.2 }, { type: "death", time_s: 95.2 }],
-        has_clip: false, clip_start_s: null,
+        has_clip: false, clip_start_s: null, hit_ids: [],
       },
     ],
     occurrences: [
@@ -52,5 +52,9 @@ export function makeFightReport(fight: Partial<Fight> = {}): FightReport {
     ],
     uncertain_occurrences: 1,
     uncertain_failures: 0,
+    // analysed with log-v1, before the per-hit analysis (M8): no hits to show
+    hits_analyzed: false,
+    hits: [],
+    by_move_hits: [],
   };
 }

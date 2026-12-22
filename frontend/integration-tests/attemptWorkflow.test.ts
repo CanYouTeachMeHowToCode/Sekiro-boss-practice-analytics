@@ -491,11 +491,22 @@ describe("frontend calling the real backend", () => {
     ]);
     expect(report.occurrences).toHaveLength(13);
     expect(report.by_move.find((m) => m.move_id === "lightning-of-tomoe-smash")).toMatchObject({ hit: 1, damage: 1 });
+    // every hit (M8), each failure listing its own; the inferred responses are the administrator's only
+    expect(report.hits_analyzed).toBe(true);
+    expect(report.hits).toHaveLength(15);
+    for (const f of report.failures) {
+      expect(f.hit_ids.length).toBeGreaterThan(0);
+      expect(f.hit_ids.sort()).toEqual(report.hits.filter((h) => h.failure_id === f.id).map((h) => h.id).sort());
+    }
+    const inferred = report.hits.filter((h) => h.source !== "verdict");
+    expect(inferred).toHaveLength(4);
+    expect(inferred.every((h) => h.response === null && h.outcomes.length > 0)).toBe(true);
     // the summary of all fights counts this one fight as its report does
     const [summary] = await getFightSummary();
     expect(summary).toMatchObject({ boss_id: "genichiro-ashina", fights: 1, won: 0,
-                                    uncertain_occurrences: report.uncertain_occurrences });
+                                    uncertain_occurrences: report.uncertain_occurrences, hits_fights: 1 });
     expect(summary.by_move).toEqual(report.by_move);
+    expect(summary.by_move_hits).toEqual(report.by_move_hits);
 
     const firstUserCookies = new Map(cookieJar);
     cookieJar.clear();
@@ -532,16 +543,26 @@ describe("frontend calling the real backend", () => {
       expect((await listAdminFights()).find((f) => f.id === uploaded.id)).toMatchObject({
         owner: "integration_wolf", status: "done", chain_mismatches: 0, error: null,
       });
-      expect(await getAdminFightReport(uploaded.id)).toEqual({
-        ...(await getFightReportAsOwner()), owner: "integration_wolf", error: null, cut_plays: 4, reversals: 3,
+      // the owner's report, with the inferred responses of the hits the owner does not get (M8, admin only for now)
+      const { hits: ownHits, by_move_hits: ownByMoveHits, ...ownRest } = await getFightReportAsOwner();
+      const { hits: adminHits, by_move_hits: adminByMoveHits, ...adminRest } = await getAdminFightReport(uploaded.id);
+      expect(adminRest).toEqual({
+        ...ownRest, owner: "integration_wolf", error: null, cut_plays: 4, reversals: 3,
         chain_mismatches: 0, video_offset_s: null, video_matched: null, video_error: null,
       });
-      // one user's summary for the admin: their fights exactly as they see them
+      expect(adminHits.map((h) => [h.id, h.failure_id, h.source])).toEqual(ownHits.map((h) => [h.id, h.failure_id, h.source]));
+      expect(adminHits.every((h) => h.response !== null)).toBe(true);
+      expect(adminByMoveHits.map((m) => [m.move_id, m.hits])).toEqual(ownByMoveHits.map((m) => [m.move_id, m.hits]));
+      // one user's summary for the admin: their fights as they see them, the hits' inferred responses too
       const wolf = (await listAdminUsers()).find((u) => u.username === "integration_wolf")!;
       expect(wolf.fights).toBe(1);
       const userSummary = await getAdminUserSummary(wolf.id);
       expect(userSummary.username).toBe("integration_wolf");
-      expect(userSummary.fights).toEqual(ownSummaryNow);
+      const withoutHits = (summaries: object[]) =>
+        summaries.map((s) => Object.fromEntries(Object.entries(s).filter(([key]) => key !== "by_move_hits")));
+      expect(withoutHits(userSummary.fights)).toEqual(withoutHits(ownSummaryNow));
+      expect(userSummary.fights[0].by_move_hits.some((m) => "other" in m.responses)).toBe(false);
+      expect(ownSummaryNow[0].by_move_hits.some((m) => "other" in m.responses)).toBe(true);
       expect((await listCompanionLogs()).find((l) => l.id === sentLogId)).toMatchObject({
         owner: "integration_wolf", app_version: "0.2.1",
       });
