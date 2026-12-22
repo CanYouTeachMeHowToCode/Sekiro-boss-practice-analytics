@@ -1,0 +1,167 @@
+"""Windows process plumbing for A2.1: a kill-on-close job, inherited process handles, termination and the timer.
+
+Process management only. Nothing here reads, sends or hooks input, and nothing touches the game.
+"""
+import json
+import os
+import secrets
+import subprocess
+import sys
+from pathlib import Path
+
+WINDOWS = sys.platform == "win32"
+REPO = Path(__file__).resolve().parents[2]
+
+SYNCHRONIZE = 0x00100000
+PROCESS_TERMINATE = 0x0001
+WAIT_TIMEOUT = 0x102
+JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
+JOB_EXTENDED_LIMIT_INFORMATION = 9
+
+if WINDOWS:
+    import _winapi
+    import ctypes
+    from ctypes import wintypes
+
+    _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _winmm = ctypes.WinDLL("winmm")
+
+    class _Basic(ctypes.Structure):
+        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                    ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                    ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                    ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                    ("SchedulingClass", wintypes.DWORD)]
+
+    class _Io(ctypes.Structure):
+        _fields_ = [(name, ctypes.c_uint64) for name in (
+            "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+            "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
+
+    class _Extended(ctypes.Structure):
+        _fields_ = [("BasicLimitInformation", _Basic), ("IoInfo", _Io), ("ProcessMemoryLimit", ctypes.c_size_t),
+                    ("JobMemoryLimit", ctypes.c_size_t), ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                    ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+    _kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+    _kernel32.CreateJobObjectW.argtypes = (wintypes.LPVOID, wintypes.LPCWSTR)
+    _kernel32.SetInformationJobObject.restype = wintypes.BOOL
+    _kernel32.SetInformationJobObject.argtypes = (wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD)
+    _kernel32.AssignProcessToJobObject.restype = wintypes.BOOL
+    _kernel32.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
+    _kernel32.IsProcessInJob.restype = wintypes.BOOL
+    _kernel32.IsProcessInJob.argtypes = (wintypes.HANDLE, wintypes.HANDLE, ctypes.POINTER(wintypes.BOOL))
+    _kernel32.CloseHandle.restype = wintypes.BOOL
+    _kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+
+
+def new_address(tag):
+    if WINDOWS:
+        return rf"\\.\pipe\sekiro-a2-{tag}-{secrets.token_hex(8)}"
+    raise OSError("A2.1 process runs need Windows")
+
+
+def timer_resolution():
+    """1 ms waits. The setting ends with the process."""
+    if WINDOWS:
+        _winmm.timeBeginPeriod(1)
+
+
+class Job:
+    """A job that kills every process in it when its last handle closes. Only the supervisor holds that handle, so
+    the supervisor's death, however it happens, also ends the executor. The guardian is not in it."""
+
+    def __init__(self):
+        handle = _kernel32.CreateJobObjectW(None, None)
+        if not handle:
+            raise ctypes.WinError(ctypes.get_last_error())
+        info = _Extended()
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not _kernel32.SetInformationJobObject(handle, JOB_EXTENDED_LIMIT_INFORMATION, ctypes.byref(info),
+                                                 ctypes.sizeof(info)):
+            error = ctypes.get_last_error()
+            _kernel32.CloseHandle(handle)
+            raise ctypes.WinError(error)
+        self.handle = handle
+
+    def assign(self, process_handle):
+        if not _kernel32.AssignProcessToJobObject(self.handle, int(process_handle)):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+    def contains(self, process_handle):
+        result = wintypes.BOOL()
+        if not _kernel32.IsProcessInJob(int(process_handle), self.handle, ctypes.byref(result)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return bool(result.value)
+
+
+def inheritable(handle, access):
+    """A duplicate the next child can inherit, with only the rights it needs."""
+    me = _winapi.GetCurrentProcess()
+    return _winapi.DuplicateHandle(me, int(handle), me, access, True, 0)
+
+
+def own_handle(access=SYNCHRONIZE):
+    return inheritable(_winapi.GetCurrentProcess(), access)
+
+
+def close(handle):
+    try:
+        _winapi.CloseHandle(int(handle))
+    except OSError:
+        pass
+
+
+def alive(handle):
+    return _winapi.WaitForSingleObject(int(handle), 0) == WAIT_TIMEOUT
+
+
+def terminate(handle):
+    """Asynchronous: the death is confirmed only by the handle, see alive()."""
+    try:
+        _winapi.TerminateProcess(int(handle), 1)
+    except OSError:   # already exited
+        pass
+
+
+def open_process(pid, access=SYNCHRONIZE | PROCESS_TERMINATE):
+    return _winapi.OpenProcess(access, False, pid)
+
+
+def spawn(module, config, inherit=(), stderr_path=None):
+    """Start `python -m module` from the repository root. The configuration, which holds the session keys, goes in
+    on stdin (never on the command line), and only the listed handles are inherited."""
+    info = subprocess.STARTUPINFO(lpAttributeList={"handle_list": [int(h) for h in inherit]})
+    err = open(stderr_path, "x", encoding="utf-8") if stderr_path else subprocess.DEVNULL
+    try:
+        proc = subprocess.Popen([sys.executable, "-m", module], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                stderr=err, cwd=REPO, close_fds=True, startupinfo=info,
+                                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+    finally:
+        if stderr_path:
+            err.close()
+    proc.config = config
+    return proc
+
+
+def feed(proc):
+    """Send the child its configuration. Kept apart from spawn() so a job can be assigned first."""
+    proc.stdin.write(json.dumps(proc.config).encode("utf-8"))
+    proc.stdin.close()
+
+
+class Proc:
+    """A process seen through one handle: alive, terminate."""
+
+    def __init__(self, handle):
+        self.handle = int(handle)
+
+    def alive(self):
+        return alive(self.handle)
+
+    def terminate(self):
+        terminate(self.handle)
+
+
+def pid():
+    return os.getpid()

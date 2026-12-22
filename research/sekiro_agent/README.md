@@ -1,6 +1,6 @@
 # Sekiro Agent
 
-**Research prototype · A0 offline replay (complete) · A1 shadow mode (live run passed 2026-12-20) · A2 perfect deflects (dry runs only, full live combo pending) · Genichiro, Way of Tomoe**
+**Research prototype · A0 offline replay (complete) · A1 shadow mode (live run passed 2026-12-20) · A2 perfect deflects (dry runs only, full live combo pending) · A2.1 no-device executor (simulation only, under review) · Genichiro, Way of Tomoe**
 
 Can we warn about an upcoming attack using only the frames seen so far, then cancel the pending response if the boss changes course?
 
@@ -218,6 +218,30 @@ The owner started A2 on 2026-12-20, after the live A1 run was checked, for offli
 The owner's files and development logs support a short press. All 76 observed releases began at 0.299 s or later. Pressing again during a raise that touched nothing incurred a penalty in 42 of 43 cases. There was no penalty in 22 re-presses after release or 116 after a melee deflect. The five complete December 9 pairs and one December 20 pair show the player deflecting twice with a protected re-raise. The other December 20 pair began with a guard, followed by a direct raise and a player deflect.
 
 The round 2 review covered ten development logs. Of 21 presses during 46 guard reactions, 20 produced a direct raise and one incurred a penalty. The earliest acceptances were 0.033 s and 0.067 s. Round 3 retains the conservative 0.100 s floor and caps reads by TAE reference 227 for seven guard reactions. Three medium deflect reactions now share the small deflect rules, switching from protection to direct re-raise at 0.300 s. The press-to-guard delay, shortest hold and re-press gap remain uncalibrated.
+
+## A2.1: the no-device executor (simulation only)
+
+**2026-12-21, under review.** The executor, its supervisor and a release-only guardian run as separate Windows processes against a *simulated* dedicated key. There is no real input backend and no option for one, and the scan of this package still finds no input, hook or memory-writing call. Nothing here is connected to the game or to `a2 live` yet; A0, A1 and the A2 dry run are unchanged.
+
+```powershell
+$root = Join-Path $env:LOCALAPPDATA ("SekiroA2_1-" + [guid]::NewGuid().ToString("N"))
+python -m research.sekiro_agent.a2_1 sim --out "$root\run" --state "$root\state"
+python -m research.sekiro_agent.a2_1 check --out "$root\run"
+python -m research.sekiro_agent.a2_1 soak --out "$root\soak" --runs 20
+python -m pytest -q research/sekiro_agent/tests
+```
+
+| File | Role |
+| --- | --- |
+| [protocol.py](protocol.py) | Time limits, the one-session authorization, messages, the hold journal, release evidence, the per-machine lockout store, and the cleaner that gives a final release only after the executor's death |
+| [executor.py](executor.py) | The only role that may press: one approval per hit, a final check before the press, the release fixed when the key goes down |
+| [supervisor.py](supervisor.py) | Renews the lease on every read and arbitration, checks approvals, stops, terminates before it cleans up, locks out. Holds the executor's kill-on-close job |
+| [guardian.py](guardian.py) | Outside the job. Releases the key when the supervisor dies; cannot press |
+| [simdevice.py](simdevice.py) | The simulated key and desktop. Its log is the independent witness for the check |
+| [winproc.py](winproc.py) | Job object, inherited process handles, termination, timer resolution |
+| [a2_1.py](a2_1.py) | The process harness, the fault soak and the offline check |
+
+The design, the fault coverage, the results and what A2.2 needs first are in [A2_1_HANDOFF.md](A2_1_HANDOFF.md).
 
 ## Where this goes
 
