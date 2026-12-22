@@ -106,6 +106,69 @@ describe("FightSummaryPage", () => {
     expect(screen.getByText("Times a move came whose move is not certain, not counted above: 2")).toBeInTheDocument();
   });
 
+  it("counts the strikes of the fights that had the per-strike analysis and says how many those were", async () => {
+    vi.mocked(companionApi.getFightSummary).mockResolvedValue([
+      makeSummary({
+        hits_fights: 2,
+        by_move_hits: [
+          { move_id: "floating-passage", hits: 5, responses: { deflect: 3, other: 2 }, outcomes: { contact: 3, damage: 2 },
+            sources: { verdict: 3, other: 2 }, failures: 2 },
+          { move_id: null, hits: 1, responses: { guard: 1 }, outcomes: { damage: 1 }, sources: { verdict: 1 }, failures: 1 },
+        ],
+      }),
+    ]);
+
+    renderSummary();
+
+    expect(
+      await screen.findByText("Counted from 2 of 3 fights; the others were analysed before strikes were counted.")
+    ).toBeInTheDocument();
+    await screen.findAllByText("Floating Passage");
+    const strikes = screen.getByRole("heading", { name: "Every Strike" }).parentElement!;
+    const rows = within(strikes)
+      .getAllByRole("row")
+      .map((r) => Array.from(r.querySelectorAll("th, td")).map((c) => c.textContent!.replace(/\u00a0/g, " ")));
+    expect(rows).toEqual([
+      ["Move", "Strikes", "Failures", "Your responses", "Outcomes"],
+      ["Floating Passage", "5", "2", "Deflect 3, Other 2", "HP lost 2, Met (no HP lost) 3"],
+      ["Move not certain", "1", "1", "Guard 1", "HP lost 1"],
+    ]);
+    expect(screen.getByText("Responses the program infers are not shown yet; they are counted as Other.")).toBeInTheDocument();
+    expect(screen.queryByText(/the program's inference/)).toBeNull();
+  });
+
+  it("needs no coverage line when every fight was counted, and tells an administrator which responses are inferred", async () => {
+    vi.mocked(companionApi.getFightSummary).mockResolvedValue([
+      makeSummary({
+        hits_fights: 3,
+        by_move_hits: [
+          { move_id: "floating-passage", hits: 5, responses: { deflect: 3, dodge: 2 }, outcomes: { contact: 3, no_contact: 2 },
+            sources: { verdict: 3, inferred: 2 }, failures: 0 },
+        ],
+      }),
+    ]);
+
+    renderSummary();
+
+    expect(await screen.findByText("Deflect 3, Step dodge 2")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Responses other than deflect, guard, Mikiri Counter and Lightning Reversal are the program's inference from what you began last."
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Counted from/)).toBeNull();
+    expect(screen.queryByText("Responses the program infers are not shown yet; they are counted as Other.")).toBeNull();
+  });
+
+  it("says when none of the fights has a per-strike analysis yet", async () => {
+    vi.mocked(companionApi.getFightSummary).mockResolvedValue([makeSummary()]);
+
+    renderSummary();
+
+    expect(await screen.findByText("None of these fights has a per-strike analysis yet.")).toBeInTheDocument();
+    expect(screen.getAllByRole("table")).toHaveLength(1);
+  });
+
   it("shows the summary in Chinese", async () => {
     vi.mocked(companionApi.getFightSummary).mockResolvedValue([makeSummary()]);
 

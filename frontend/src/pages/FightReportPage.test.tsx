@@ -7,7 +7,7 @@ import * as adminApi from "../api/admin";
 import * as bossesApi from "../api/bosses";
 import { ApiError } from "../api/client";
 import * as companionApi from "../api/companion";
-import { makeFightReport } from "../api/testFights";
+import { makeFightReport, makeHitsReport } from "../api/testFights";
 import { genichiro, genichiroWithCounter } from "../api/testRecordings";
 import { testUser, withAuth } from "../auth/testAuth";
 import type { AuthState } from "../auth/authContext";
@@ -99,6 +99,103 @@ describe("FightReportPage", () => {
     expect(within(moves[1]).getByText("hit you")).toBeInTheDocument();
     expect(within(moves[2]).getByText("Counter Slash or Hawk Shot (not certain)")).toBeInTheDocument();
     expect(screen.getByText("Events: Hit 1:35.2, Death 1:35.2")).toBeInTheDocument();
+  });
+
+  it("lists each strike under its move, links the one that cost HP to its failure and says where failures came from", async () => {
+    vi.mocked(companionApi.getFightReport).mockResolvedValue(makeHitsReport());
+
+    renderReport();
+
+    await screen.findAllByText("Hawk Shot");
+    const timeline = screen.getByRole("heading", { name: "Timeline" }).parentElement!;
+    const first = within(timeline).getByText("Strike 1").closest("li")!;
+    expect(within(first).getByText("Deflect")).toBeInTheDocument();
+    expect(within(first).getByText("Met (no HP lost)")).toBeInTheDocument();
+    expect(within(first).queryByRole("link")).toBeNull();
+    const second = within(timeline).getByText("Strike 2").closest("li")!;
+    expect(within(second).getByText("Guard")).toBeInTheDocument();
+    expect(within(second).getByText("HP lost")).toBeInTheDocument();
+    expect(within(second).getByRole("link", { name: "→ failure 1 (0:31.4)" })).toHaveAttribute("href", "#failure-1");
+    // a response the program inferred is the owner's alone for now: the strike shows what happened only
+    const shot = within(timeline).getByText("Shot 1").closest("li")!;
+    expect(within(shot).getByText("HP lost, Death")).toBeInTheDocument();
+    expect(shot.querySelector(".hit-response")).toBeNull();
+    expect(within(shot).getByRole("link", { name: "→ failure 2 (1:35.2)" })).toHaveAttribute("href", "#failure-2");
+
+    expect(screen.getByText("From: Floating Passage, Strike 2 (0:31.4)")).toBeInTheDocument();
+    expect(screen.getByText("From: Hawk Shot, Shot 1 (1:35.2)")).toBeInTheDocument();
+    expect(document.getElementById("failure-1")).toHaveClass("failure-item");
+    const strikes = screen.getByRole("heading", { name: "Every Strike" }).parentElement!;
+    const rows = within(strikes)
+      .getAllByRole("row")
+      .map((r) => Array.from(r.querySelectorAll("th, td")).map((c) => c.textContent!.replace(/\u00a0/g, " ")));
+    expect(rows).toEqual([
+      ["Move", "Strikes", "Failures", "Your responses", "Outcomes"],
+      ["Hawk Shot", "1", "1", "Other 1", "HP lost 1, Death 1"],
+      ["Floating Passage", "2", "1", "Deflect 1, Guard 1", "HP lost 1, Met (no HP lost) 1"],
+    ]);
+    expect(screen.getByText("Responses the program infers are not shown yet; they are counted as Other.")).toBeInTheDocument();
+    expect(screen.queryByText(/marked so in the timeline/)).toBeNull();
+  });
+
+  it("shows an administrator the inferred responses, marked as inferred", async () => {
+    vi.mocked(adminApi.getAdminFightReport).mockResolvedValue({
+      ...makeHitsReport(true), owner: "tester_a", error: null, cut_plays: 4, reversals: 3, chain_mismatches: 0,
+      video_offset_s: null, video_matched: null, video_error: null,
+    });
+
+    renderAdminReport();
+
+    expect(await screen.findByText("Jump (inferred)")).toBeInTheDocument();
+    expect(screen.getByText("Jump 1")).toBeInTheDocument();
+    expect(screen.getByText("The other responses are inferred from what you began last and marked so in the timeline; to check marks a response the program could not settle.")).toBeInTheDocument();
+    expect(screen.queryByText("Responses the program infers are not shown yet; they are counted as Other.")).toBeNull();
+  });
+
+  it("says when a fight has no per-strike analysis, and when no strike reached the player", async () => {
+    vi.mocked(companionApi.getFightReport).mockResolvedValue(makeFightReport());
+    renderReport();
+    expect(
+      await screen.findByText("This fight was analysed before strikes were counted, so it has no per-strike analysis.")
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Strike 1")).toBeNull();
+    expect(screen.getAllByRole("table")).toHaveLength(1);
+    cleanup();
+
+    vi.mocked(companionApi.getFightReport).mockResolvedValue({ ...makeFightReport(), hits_analyzed: true });
+    renderReport();
+    expect(await screen.findByText("No strike reached you in this fight.")).toBeInTheDocument();
+  });
+
+  it("keeps a failure's clip next to the strikes it came from", async () => {
+    const strikes = makeHitsReport();
+    vi.mocked(companionApi.getFightReport).mockResolvedValue({
+      ...strikes,
+      fight: makeFightReport({ video_status: "attached" }).fight,
+      failures: strikes.failures.map((f) => ({ ...f, has_clip: true, clip_start_s: f.time_s - 3 })),
+    });
+
+    renderReport();
+
+    expect(await screen.findByText("From: Floating Passage, Strike 2 (0:31.4)")).toBeInTheDocument();
+    const failure = document.getElementById("failure-1")!;
+    expect(within(failure).getByText("From: Floating Passage, Strike 2 (0:31.4)")).toBeInTheDocument();
+    expect(within(failure).getByRole("button", { name: "Play clip" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Play clip" })).toHaveLength(2);
+    expect(screen.getByRole("link", { name: "→ failure 2 (1:35.2)" })).toHaveAttribute("href", "#failure-2");
+  });
+
+  it("shows the strikes in Chinese", async () => {
+    vi.mocked(companionApi.getFightReport).mockResolvedValue(makeHitsReport());
+
+    renderReport("zh");
+
+    expect(await screen.findByText("第 2 下")).toBeInTheDocument();
+    expect(screen.getByText("第 1 发")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "→ 第 1 次失败（0:31.4）" })).toHaveAttribute("href", "#failure-1");
+    expect(await screen.findByText("来自：绝技·飞渡浮舟 第 2 下（0:31.4）")).toBeInTheDocument();
+    expect(screen.getByText("弹开 1、格挡 1")).toBeInTheDocument();
+    expect(screen.getByText("程序推断的应对暂时不显示，统计里算作“其他”。")).toBeInTheDocument();
   });
 
   it("shows the report in Chinese", async () => {

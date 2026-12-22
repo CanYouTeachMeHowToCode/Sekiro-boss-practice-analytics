@@ -235,6 +235,31 @@ a:hover {
   white-space: normal;
 }
 
+/* the strikes table (M8): its last two columns are lists, which wrap and read from the left; the move keeps room */
+.table-scroll .failure-breakdown.move-hits td:nth-child(n + 4) {
+  white-space: normal;
+}
+
+.failure-breakdown.move-hits th:nth-child(n + 4),
+.failure-breakdown.move-hits td:nth-child(n + 4) {
+  text-align: left;
+}
+
+.failure-breakdown.move-hits td:first-child {
+  min-width: 9rem;
+}
+
+/* a list keeps a few words a line: on a phone the table scrolls sideways rather than stacking one word a line */
+.failure-breakdown.move-hits td:nth-child(n + 4) {
+  min-width: 8rem;
+}
+
+@media (max-width: 480px) {
+  .failure-breakdown.move-hits td:first-child {
+    min-width: 7rem;
+  }
+}
+
 /* a narrow cell wraps between words, never between the characters of a Chinese word: a table too wide for a
    phone scrolls sideways instead */
 .failure-breakdown th,
@@ -1077,6 +1102,51 @@ a:hover {
 .timeline-badge {
   font-size: 0.8rem;
   color: var(--color-failed);
+}
+
+/* the strikes of a move under it in the timeline (M8) */
+.timeline-list .hit-list {
+  flex: 1 1 100%;
+  list-style: none;
+  margin: 0.15rem 0 0.1rem 1rem;
+  padding: 0;
+}
+
+.timeline-list .hit-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 0.7rem;
+  padding: 0.1rem 0 0.1rem 0.6rem;
+  border-bottom: none;
+  border-left: 2px solid var(--color-border);
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+}
+
+.timeline-list .hit-list li.hit-cost {
+  border-left-color: var(--color-failed);
+}
+
+.hit-label {
+  min-width: 4.5rem;
+}
+
+.hit-response {
+  color: var(--color-text);
+}
+
+.hit-response.hit-inferred,
+.hit-response.hit-unverified {
+  font-style: italic;
+}
+
+.hit-failure {
+  color: var(--color-failed);
+}
+
+.failure-from {
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
 }
 
 .admin-fights {
