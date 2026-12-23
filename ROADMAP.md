@@ -1076,7 +1076,9 @@ This is fundamentally different from V1–V3 failure-count analytics.
 
 ---
 
-## V4 Milestone 7 — Practice Recommendations
+## V4 Milestone 7 — Practice Recommendations (current)
+
+Current (2026-12-22). The plan draft is `research/failure_attribution/plan_m7.md`. The evaluation rules come from the M8 handover (`research/failure_attribution/m7_handover.md`, rules `m7-e-v1`), and the first version is for admins only.
 
 Comes after Milestone 8 (owner decisions, 2026-11-30 and 2026-12-10): recommendations need how each move was handled, not only how often it hit.
 
@@ -1103,7 +1105,9 @@ Do not introduce LLM-generated or opaque skill scores unless a real product need
 
 ---
 
-## V4 Milestone 8 — Player Response Detection (current)
+## V4 Milestone 8 — Player Response Detection ✅
+
+Done (owner confirmed, 2026-12-22). Every hit of a companion fight is stored with the player's response and its outcome, and shown in each fight report and the summary (deployed to the test server 2026-12-22). Responses inferred from Wolf's last action go to admins only for now. The formal measurement never passed its bar: in round 3, the last routine blind validation, the inferred responses agreed 27/30. Changes are checked by the everyday regression. Plans: `research/failure_attribution/plan_m8.md`, `plan_m8_product.md`; results: `results_m8.md`.
 
 Detect or infer responses such as:
 
@@ -1116,7 +1120,7 @@ Detect or infer responses such as:
 - hit taken
 - death
 
-The overlay shows only the boss's animations, so this was planned as the hardest step and placed last (owner decision, 2026-11-28). The companion app's log changes that: it holds Wolf's own animations on every frame, and the game plays a different one for a deflect, a guard, a Mikiri Counter or a hit, so the responses are read rather than guessed. It is now the current milestone, before Milestone 7 (owner decisions, 2026-11-30 and 2026-12-10; plan: `research/failure_attribution/plan_m8.md`). Since 2026-12-19 it gets about 20% of near-term development time and the Sekiro Agent research track about 80% (owner decision); the product order stays M8, then M7. It covers the companion app's fights; uploaded videos keep failure counts. It refines the per-move counts:
+The overlay shows only the boss's animations, so this was planned as the hardest step and placed last (owner decision, 2026-11-28). The companion app's log changes that: it holds Wolf's own animations on every frame, and the game plays a different one for a deflect, a guard, a Mikiri Counter or a hit, so the responses are read rather than guessed. It became the current milestone, before Milestone 7 (owner decisions, 2026-11-30 and 2026-12-10; plan: `research/failure_attribution/plan_m8.md`). Since 2026-12-19 it gets about 20% of near-term development time and the Sekiro Agent research track about 80% (owner decision); the product order stays M8, then M7. It covers the companion app's fights; uploaded videos keep failure counts. It refines the per-move counts:
 
 ```text
 Floating Passage
