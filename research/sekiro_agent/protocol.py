@@ -13,7 +13,7 @@ import secrets
 import sys
 import time
 
-FORMAT = "a2.1-sim-v3"
+FORMAT = "a2.1-sim-v4"
 
 # Proposals from A2_NEXT_DESIGN.md sections 4-5, the review and the owner's decisions. None of them is calibrated.
 SLOT_S = 1 / 120                     # S, one 120 Hz read
@@ -204,12 +204,19 @@ def witness(device, mode, role, tag, attempt, result):
         query = device.query() if mode != "manual" and fg1 == "target" else None
         fg2 = device.foreground()
         target = device.target()
+        if not isinstance(target, dict) or not isinstance(target.get("down"), bool) or not (
+                target.get("last") is None or isinstance(target["last"], dict)):
+            raise ValueError("malformed target response")
+        if query is not None and not integer(query):
+            raise ValueError("malformed query response")
     except Exception as exc:  # no evidence either way
         return dict(ok=False, verdict="error", error=type(exc).__name__, query=None, fg=None, receiver=None,
                     result=result, attempt=attempt)
     last = target.get("last") or {}
     received = (not target["down"] and last.get("op") == "up" and last.get("role") == role
-                and last.get("tag") == tag and attempt is not None and last.get("attempt") == attempt)
+                and last.get("tag") == tag and attempt is not None and last.get("attempt") == attempt
+                and integer(last.get("seq")) and last["seq"] >= 0 and integer(target.get("instance"))
+                and last.get("instance") == target["instance"])
     if not received:
         verdict = "not_received"
     elif mode == "manual":
@@ -221,7 +228,7 @@ def witness(device, mode, role, tag, attempt, result):
     else:
         verdict = "up"
     ok = result == 1 and verdict in ("received", "up")
-    return dict(ok=ok, verdict=verdict, query=query, fg=[fg1, fg2], receiver=dict(down=target["down"], last=last),
+    return dict(ok=ok, verdict=verdict, query=query, fg=[fg1, fg2], receiver=target,
                 result=result, attempt=attempt)
 
 
@@ -329,8 +336,8 @@ def by_time(*journals):
 
 def pid_alive(pid):
     """True (running), False (proved gone) or None (the system will not say: never taken as a death)."""
-    if not integer(pid) or pid <= 0:
-        return False
+    if not integer(pid) or not 0 < pid <= 0x7fffffff:
+        return None
     if sys.platform == "win32":
         import _winapi
         try:
@@ -338,7 +345,8 @@ def pid_alive(pid):
         except OSError as exc:
             return False if getattr(exc, "winerror", None) == 87 else None   # 87: no such process
         try:
-            return _winapi.WaitForSingleObject(handle, 0) == 0x102     # still running
+            result = _winapi.WaitForSingleObject(handle, 0)
+            return {0: False, 0x102: True}.get(result)
         finally:
             _winapi.CloseHandle(handle)
     try:
@@ -366,6 +374,9 @@ def identity(pid=None):
 def process_state(who):
     """True, False or None for a recorded identity. A record that cannot be read is unknown, never dead."""
     if not isinstance(who, dict):
+        return None
+    created = who.get("created")
+    if created is not None and not (integer(created) and created > 0):
         return None
     alive = pid_alive(who.get("pid"))
     if alive is not True:
@@ -463,14 +474,27 @@ class StateStore:
         """Whether any recorded process of the last session (the lock's holder and every process the active marker
         names) may still act: True, False (all shown gone, or none recorded) or None (cannot tell)."""
         holder = self._holder()
-        if (self.root / self.LOCK).exists() and holder is None:
-            return None                    # written atomically: unreadable means the file was damaged
-        procs = [holder] if holder else []
+        procs = []
+        if (self.root / self.LOCK).exists():
+            if not holder or not isinstance(holder.get("session"), str) or not holder["session"]:
+                return None
+            procs.append(holder)
         active = self._read(self.ACTIVE)
-        if isinstance(active, dict) and "unreadable" in active:
-            return None
-        if isinstance(active, dict):
-            procs += list((active.get("procs") or {}).values())
+        if (self.root / self.ACTIVE).exists():
+            if not isinstance(active, dict) or not isinstance(active.get("procs"), dict):
+                return None
+            members = active["procs"]
+            if not isinstance(active.get("session"), str) or not active["session"] or not (
+                    integer(active.get("pid")) and active["pid"] > 0):
+                return None
+            if holder and holder["session"] != active["session"]:
+                return None
+            if "supervisor" not in members:
+                if active.get("supervisor_released") is not True:
+                    return None
+            elif not isinstance(members["supervisor"], dict) or members["supervisor"].get("pid") != active["pid"]:
+                return None
+            procs.extend(members.values())
         states = [process_state(p) for p in procs]
         if any(s is True for s in states):
             return True
@@ -503,7 +527,9 @@ class StateStore:
             active = self._read(self.ACTIVE)
             if not (isinstance(active, dict) and active.get("session") == session):
                 raise ValueError("no active session " + session)
-            active.setdefault("procs", {})[role] = identity(pid)
+            if role not in ("executor", "guardian") or role in active["procs"] or not integer(pid) or pid <= 0:
+                raise ValueError("invalid process registration")
+            active["procs"][role] = identity(pid)
             self._replace(self.ACTIVE, active)
 
     def release(self, session, clean, wait=STORE_WAIT_S):
@@ -512,10 +538,19 @@ class StateStore:
         with self._mutex(wait):
             active = self._read(self.ACTIVE)
             if isinstance(active, dict) and active.get("session") == session:
+                members = active.get("procs")
+                holder = self._holder()
+                if not (isinstance(members, dict) and active.get("pid") == os.getpid()
+                        and holder and holder.get("session") == session and holder.get("pid") == os.getpid()
+                        and members.get("supervisor") == holder):
+                    raise ValueError("cannot establish session ownership")
                 if clean:
+                    if any(process_state(p) is not False for role, p in members.items() if role != "supervisor"):
+                        raise ValueError("a registered process may still be active")
                     (self.root / self.ACTIVE).unlink()
                 elif isinstance(active.get("procs"), dict) and "supervisor" in active["procs"]:
                     del active["procs"]["supervisor"]
+                    active["supervisor_released"] = True
                     self._replace(self.ACTIVE, active)
             holder = self._holder()
             if holder and holder.get("session") == session:
@@ -547,7 +582,8 @@ class StateStore:
         with self._mutex(wait):
             state = self._session_state()
             if state is not False:
-                who = (self._holder() or self._read(self.ACTIVE) or {}).get("session")
+                record = self._holder() or self._read(self.ACTIVE)
+                who = record.get("session") if isinstance(record, dict) else None
                 raise ValueError(f"session {who} is still active" if state else
                                  f"session {who}: cannot show that its processes are gone (inspect the folder)")
             cleared = {}
@@ -568,6 +604,21 @@ class StateStore:
 # ------------------------------------------------------------------------------------------------------- cleaner
 
 
+def gate_proof(device, answer, session, role, op, gen=None):
+    """Return the matching device row. A bare acknowledgement cannot prove an operation."""
+    if not isinstance(answer, dict) or not integer(answer.get("seq")) or answer["seq"] < 0:
+        return False
+    row = device.proof(answer["seq"])
+    if not isinstance(row, dict) or any(row.get(k) != v for k, v in (
+            ("session", session), ("role", role), ("op", op), ("seq", answer["seq"]))):
+        return False
+    if op == "fence":
+        return row if answer.get("fenced") is True else False
+    if integer(answer.get("revoked")) and answer["revoked"] == row.get("min_gen") == row.get("gen") == gen:
+        return row
+    return False
+
+
 class Cleaner:
     """Releases the key for an executor that is gone or being terminated.
 
@@ -585,6 +636,7 @@ class Cleaner:
         self.store, self.read_records = store, read_records
         self.reason, self.t0, self.alarm, self.done = "", None, None, False
         self.fenced = None
+        self.receiver_held = False
         self.dead_at = None
         self.sent_provisional = False
         self.records = []
@@ -604,7 +656,9 @@ class Cleaner:
         answer = None
         try:
             answer = self.device.fence()
-            self.fenced = isinstance(answer, dict) and answer.get("fenced") is True
+            proof = gate_proof(self.device, answer, self.auth.session, self.who, "fence")
+            self.fenced = bool(proof)
+            self.receiver_held = bool(proof and proof.get("may_hold"))
             error = None if self.fenced else f"answer:{answer!r}"[:80]
         except Exception as exc:          # refused, broken pipe or lost answer: never proof of a fence
             self.fenced, error = False, "error:" + type(exc).__name__
@@ -623,7 +677,6 @@ class Cleaner:
         """One look at the executor's handle. Returns "done", "waiting" or "alarm" (once)."""
         if self.done:
             return "done"
-        self.retry_marks()
         if dead:
             if self.dead_at is None:
                 self.dead_at = now
@@ -632,24 +685,32 @@ class Cleaner:
             if latest is None or now > latest:
                 self._release(final=True)
                 self.done = True
+                self.retry_marks()
                 return "done"
         if self.alarm is None and now - self.t0 > DEATH_CONFIRM_S:
             self.alarm = now
             self.j.write("alarm", reason="executor_not_confirmed_dead")
             self.mark("executor_not_confirmed_dead", None)
+            self.retry_marks()
             return "alarm"
         return "waiting"
 
     def _latest_deadline(self):
-        """Without a fence, a press handed to the device may land until its deadline (the latest expiry given)."""
-        records, _ = self.read_records()
-        times = [r["expires"] for r in records if r.get("kind") == "accept" and finite(r.get("expires"))]
-        return max(times) if times else None
+        # No untrusted tail (including a complete-looking empty one) can shorten this bound.
+        # At death no more requests can originate. A valid observation can lead its receiver
+        # by at most SKEW_S and authorizes no more than one slot. The device checks expiry.
+        return self.dead_at + SKEW_S + SLOT_S
 
     def _release(self, final):
-        records, torn = self.read_records()
-        state = hold_state(by_time(records, self.records), torn)
-        need = state["needs_release"] or (final and (self.sent_provisional or not self.fenced))
+        try:
+            records, torn = self.read_records()
+            state = hold_state(by_time(records, self.records), torn)
+        except Exception as exc:
+            records, torn = [], True
+            self.j.write("cleanup_read_failed", error=type(exc).__name__)
+            self.mark("cleanup_read_failed", None)
+            state = hold_state([], True)
+        need = state["needs_release"] or self.receiver_held or not self.fenced or (final and self.sent_provisional)
         self.j.write("cleanup", final=final, state=state["state"], torn=torn, need=need)
         if not need:
             if final:
@@ -680,14 +741,14 @@ class Cleaner:
         if reason in self.markers:
             return
         self.markers.append(reason)
-        self._save(reason, detail)
+        # ACTIVE blocks restart already. A lock wait or slow filesystem must not precede
+        # the independent releases. Flush after the final attempt or the death timeout.
+        self.unsaved.append((reason, detail))
 
     def _save(self, reason, detail):
         try:
-            self.store.lockout(self.auth.session, self.who, reason, detail)
-        except Exception as exc:          # the cleanup goes on; the write is retried on every progress
-            if (reason, detail) not in self.unsaved:
-                self.unsaved.append((reason, detail))
+            self.store.lockout(self.auth.session, self.who, reason, detail, wait=0)
+        except Exception as exc:
             self.j.write("persist_failed", reason=reason, error=type(exc).__name__)
             return False
         self.j.write("persist", reason=reason)          # written after the store, so the record proves the file

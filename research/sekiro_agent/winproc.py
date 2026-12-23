@@ -147,7 +147,11 @@ def close(handle):
 
 
 def alive(handle):
-    return _winapi.WaitForSingleObject(int(handle), 0) == WAIT_TIMEOUT
+    # Only a signalled handle proves death. A failed wait cannot authorize final cleanup.
+    try:
+        return _winapi.WaitForSingleObject(int(handle), 0) != 0
+    except OSError:
+        return True
 
 
 def terminate(handle):

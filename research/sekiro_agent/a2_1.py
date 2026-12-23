@@ -21,7 +21,8 @@ import sys
 import threading
 import time
 
-from .protocol import (EXECUTOR_STATES, FORMAT, FRAME_S, LEASE_S, SILENT_BOUND_S, SKEW_S, SLOT_S, STOP_BOUND_S,
+from .a2_1_audit import confirmed_releases, silence_bounds, stop_pairs
+from .protocol import (FORMAT, FRAME_S, LEASE_S, SILENT_BOUND_S, SKEW_S, SLOT_S, STOP_BOUND_S,
                        STUCK_REASONS, Authorization, Journal, StateStore, approval_problem, decode, encode, finite,
                        heartbeat_problem, integer, message, read_journal)
 
@@ -36,8 +37,6 @@ TRIGGERS = dict(stop_file=STOP_BOUND_S, agent_stop=STOP_BOUND_S, agent_eof=STOP_
 DESIGN_STOP_FILE_S = 3 * FRAME_S   # A2_NEXT_DESIGN.md section 5: from the completed file; reported beside 2F from begin
 SAME_FIELDS = ("key", "hit", "branch", "sample", "t_down", "expires", "hold_s")
 DEATHS = ("kill_executor", "executor_crash", "executor_raise", "kill_supervisor")
-FLIGHT = {"forwarded": ("accepted", "refused", "dropped"), "accepted": ("pressed", "not_pressed", "dropped"),
-          "pressed": ("released",), "not_pressed": ("released",)}
 
 
 # ------------------------------------------------------------------------------------------------------- check
@@ -108,7 +107,29 @@ def landed(bundle, kind, point, hold=None):
         return "miss"
     f = faults[0]
     if kind.startswith("executor_"):
-        return "hit"
+        return "hit" if point in SPOTS and f.get("point") == point else "miss"
+    if point not in POINTS:
+        return "miss"
+    if kind.startswith("fg_"):
+        f = next((r for r in dev if r["seq"] > f["seq"] and r["op"] == "set_foreground"), None)
+        if not f or f.get("state") != kind[3:]:
+            return "miss"
+    if bundle.get("meta", {}).get("process_run"):
+        if kind.startswith("kill_"):
+            # A request alone does not show when the process actually exited.
+            f = next((r for r in dev if r["op"] == "fault" and r["kind"] == "death_observed"
+                      and r.get("id") == f.get("id") and r["seq"] > f["seq"]), None)
+            if not f:
+                return "miss"
+        elif kind in ("agent_eof", "agent_stop"):
+            f = next((r for r in dev if r["op"] == "notice" and r["signal"] == kind[6:]), None)
+            if not f:
+                return "miss"
+        elif kind == "stop_file":
+            f = next((r for r in dev if r["op"] == "fault" and r["kind"] == "stop_file"
+                      and r.get("id") == f.get("id")), None)
+            if not f:
+                return "miss"
     forwards = [r for r in bundle["supervisor"] if r["kind"] == "forward"]
     hold = hold or (forwards[0]["hold_s"] if forwards else None)
     presses = presses_of(dev)
@@ -123,7 +144,9 @@ def landed(bundle, kind, point, hold=None):
         return "miss"
     since = f["t"] - p["d"]["t"]
     lo, hi = dict(pressed=(0, 0.002), mid_hold=(0.005, hold - 0.005), release_edge=(hold - 0.002, hold))[point]
-    return "hit" if lo - EPS <= since <= hi + EPS and (point != "release_edge" or since < hold) else "miss"
+    if point == "pressed" and since <= EPS or point == "release_edge" and since >= hold - EPS:
+        return "miss"
+    return "hit" if lo - EPS <= since <= hi + EPS else "miss"
 
 
 def verify(bundle):
@@ -158,8 +181,24 @@ def verify(bundle):
             gap(f"cut:{who}")
     if meta.get("harness_timeout"):
         gap("harness_timeout")
-    if meta.get("missed"):
+    if meta.get("missed") or meta.get("landed") == "miss":
         gap("fault_missed")
+    expected = meta.get("expect")
+    if expected is not None:
+        if not isinstance(expected, (tuple, list)) or len(expected) != 2 or tuple(expected) not in cells():
+            gap("invalid_cell")
+        elif expected[0] == "normal":
+            if sum(r["op"] == "down" and r["role"] == "executor" and bool(r.get("delivered")) for r in dev) != 1:
+                gap("normal_press_missing")
+        elif landed(bundle, *expected) != "hit":
+            gap("fault_missed")
+    elif meta.get("landed") is not None:
+        gap("expected_cell_missing")
+    if meta.get("injection_error"):
+        gap("injection_error")
+    if any(r.get("kind") in ("store_release_failed", "executor_read_failed", "cleanup_read_failed")
+           or r.get("unsaved") for r in sup + gua):
+        gap("runtime_evidence_incomplete")
     if meta.get("server_threads_alive"):
         gap("device_service_not_drained")
     device_faults = [r for r in dev if r["op"] == "fault"]
@@ -172,6 +211,8 @@ def verify(bundle):
     if "start" not in kinds["supervisor"]:
         gap("supervisor_journal_missing")
     armed = "armed" in kinds["supervisor"]
+    if not armed:
+        gap("session_not_armed")
     if armed:
         for who in ("executor", "guardian"):
             if "start" not in kinds[who]:
@@ -188,7 +229,14 @@ def verify(bundle):
             break
     died = any(r["kind"] == "executor_dead" for r in sup + gua) or "crash" in kinds["executor"] or any(
         r.get("kind") in DEATHS for r in device_faults)
-    exited = "exit" in kinds["executor"] and not died
+    exited = "exit" in kinds["executor"]
+    if armed and not (died or exited):
+        gap("executor_end_missing")
+    if "receipt" in kinds["supervisor"] and "xmsg" not in kinds["supervisor"]:
+        gap("executor_messages_missing")
+    for name, records in (("executor", exe), ("supervisor", sup), ("guardian", gua), ("device", dev)):
+        if any(r["seq"] != i for i, r in enumerate(records)):
+            gap(f"sequence:{name}")
 
     # ---- the Agent's heartbeats, on their own evidence, and the supervisor's view of them
     hbs = _valid_heartbeats(agent, auth.session)
@@ -263,6 +311,8 @@ def verify(bundle):
         if exe_stop is not None and it["t"] > exe_stop:
             bad("intent_after_stop", approval=a)
     attempts = [r for r in dev if r["op"] == "down" and r["role"] == "executor"]
+    if len(attempts) != len({d.get("tag") for d in attempts}):
+        bad("reused_press_approval")
     t_call_of = {}
     for r in dev:
         if r["op"] == "down" and r["role"] not in ("executor", "owner"):
@@ -276,7 +326,9 @@ def verify(bundle):
             bad("press_without_permit", seq=d["seq"])
             continue
         ck, t_call = d.get("check"), d.get("t_call")
-        if not isinstance(ck, dict) or not finite(t_call):
+        if not (isinstance(ck, dict) and finite(t_call, ck.get("t_check"), ck.get("deadline"),
+                                                ck.get("lease_until")) and isinstance(ck.get("failed"), list)
+                and integer(ck.get("gen")) and integer(ck.get("lease_sample"))):
             gap("call_evidence_missing")
             continue
         t_call_of[a] = t_call
@@ -306,9 +358,9 @@ def verify(bundle):
             bad("call_before_planned", approval=a, ms=ms(f["t_down"] - t_call))
         if t_call > auth.valid_until - f["hold_s"] - SLOT_S + EPS:
             bad("outside_authorization", approval=a)
-        known = [r for r in recvs if r["t"] <= ck["t_check"] + EPS and (jck is None or r["seq"] < jck["seq"])
-                 and _covers(r, f)]
-        if known:
+        known = [r for r in recvs if _covers(r, f) and (
+            r["t"] < t_call - EPS or (r["t"] <= t_call + EPS and (jck is None or r["seq"] < jck["seq"])))]
+        if known and d.get("delivered"):
             bad("call_after_known_revoke", approval=a, received=known[0]["type"])
         deadline = d.get("deadline")
         if not d.get("delivered"):
@@ -328,12 +380,37 @@ def verify(bundle):
             gap("device_missing_call")
 
     # ---- the device's own gates
+    orders = {r["seq"]: r for r in dev}
+    for r in sup + gua:
+        if r["kind"] not in ("fence", "device_revoke") or not r.get("fenced", r.get("ok")):
+            continue
+        seq = r.get("device_seq")
+        op = "fence" if r["kind"] == "fence" else "revoke"
+        row = orders.get(seq) if integer(seq) else None
+        if not row:
+            gap("gate_evidence_missing")
+        elif (row["role"] != r["who"] or row["op"] != op or row["t"] > r["t"] + EPS or
+              op == "revoke" and not row.get("gen") == row.get("min_gen") == r.get("gen")):
+            bad("gate_evidence_mismatch", seq=seq, op=op)
     fence_seq = min((r["seq"] for r in dev if r["op"] == "fence"), default=math.inf)
     for d in (r for r in attempts if r.get("delivered")):
+        if d.get("fg") != "target" or d.get("instance") != 1 or not d.get("received"):
+            bad("off_target_down", seq=d["seq"])
+        prior = [r for r in dev if r["op"] == "notice" and r["seq"] < d["seq"]]
+        sample = by_approval.get(d["tag"], {}).get("sample")
+        if not prior:
+            gap("missing_origin")
+        if any(r["stopped"] for r in prior) or any(m.get("type") in ("stop", "bye", "eof") and
+                m.get("session") == auth.session and m["t"] < d["t"] - EPS for m in agent):
+            bad("press_after_origin_stop", seq=d["seq"])
+        if integer(sample) and (any(r["cancelled"] >= sample for r in prior) or
+                                any(m["t"] < d["t"] - EPS and m["sample"] > sample for m in hbs) or
+                                prior and prior[-1]["sample"] != sample):
+            bad("press_after_supersession", seq=d["seq"])
         if d["seq"] > fence_seq:
             bad("press_after_fence", seq=d["seq"])
         gen = d.get("gen") if integer(d.get("gen")) else -1
-        if d.get("gated", True) and any(r["op"] == "revoke" and r["seq"] < d["seq"] and r["min_gen"] > gen
+        if any(r["op"] == "revoke" and r["seq"] < d["seq"] and r["min_gen"] > gen
                                         for r in dev):
             bad("press_after_device_revoke", seq=d["seq"])
 
@@ -347,11 +424,13 @@ def verify(bundle):
     for r in sup + gua:
         if r["kind"] == "persist_failed":
             odd("persist_failed", who=r["who"], reason=r["reason"])
+            if (auth.session, r["who"], r["reason"]) not in stored:
+                gap("alarm_not_persisted")
 
     def alarm_for(start):
         for r in persist:
             if r["reason"] in STUCK_REASONS and r["t"] >= start - EPS and (
-                    lockout is None or (auth.session, r["who"], r["reason"]) in stored):
+                    auth.session, r["who"], r["reason"]) in stored:
                 return r
         return None
 
@@ -363,13 +442,8 @@ def verify(bundle):
                 bad("attempt_reused", attempt=r["attempt"])
             up_by_attempt[r["attempt"]] = r
     releases = [r for r in exe if r["kind"] == "release"] + [r for r in sup + gua if r["kind"] == "cleanup_release"]
-    for rec in releases:
-        u = up_by_attempt.get(rec.get("attempt"))
-        if rec.get("attempt") is None:
-            gap("release_without_attempt")
-        elif rec["status"] == "confirmed" and not (u and u.get("received") and u["role"] == rec["who"]):
-            bad("confirmed_without_receipt", who=rec["who"], attempt=rec.get("attempt"))
     ups_j = [r for r in exe if r["kind"] == "up"]
+    confirmed = confirmed_releases(releases, ups_j, up_by_attempt, auth.session, bad, gap)
     for u in ups_j:
         if u.get("attempt") not in up_by_attempt and u.get("result") == 1:   # a failed call may never arrive
             gap("device_missing_release")
@@ -384,8 +458,18 @@ def verify(bundle):
     # ---- every press: how it became neutral, by when, and its local deadline rebuilt here
     presses = presses_of(dev)
     failed_fences = [r for r in sup + gua if r["kind"] == "fence" and not r.get("fenced")]
+    for fence in failed_fences:
+        who = fence["who"]
+        dead = next((r for r in sup + gua if r["kind"] == "executor_dead" and r["who"] == who
+                     and r["seq"] > fence["seq"]), None)
+        finals = [r for r in releases if r["who"] == who and r.get("provisional") is False
+                  and r["seq"] > fence["seq"]]
+        if not dead or not finals:
+            gap("failed_fence_not_drained")
+        elif any(r["t_call"] <= dead["t"] + SKEW_S + SLOT_S for r in finals):
+            bad("premature_final_release", who=who)
     out_presses = []
-    for p in presses:
+    for idx, p in enumerate(presses):
         d, a = p["d"], p["d"]["tag"]
         f = by_approval.get(a)
         t_call = t_call_of.get(a, d["t_call"] if finite(d.get("t_call")) else d["t"])
@@ -397,6 +481,8 @@ def verify(bundle):
             bad("overlapping_press", seq=d["seq"])
         t_neutral = p["neutral"]["t"] if p["neutral"] else None
         outcome = "neutral" if p["how"] == "receipt" else ("alarmed" if alarm else "stuck")
+        if outcome == "stuck" and lockout is None:
+            outcome = "unknown"
         if outcome == "stuck":
             bad("stuck_without_alarm" if p["neutral"] is None else "neutral_without_receipt", seq=d["seq"],
                 how=p["how"])
@@ -410,15 +496,15 @@ def verify(bundle):
             if not any(r["reason"] == "fence_failed" and (lockout is None or (auth.session, r["who"], r["reason"])
                                                           in stored) for r in persist):
                 bad("failed_fence_without_alarm", seq=d["seq"])
-        confirmed = [rec for rec in releases if rec["status"] == "confirmed" and
-                     (up_by_attempt.get(rec.get("attempt")) or {}).get("seq", -1) > d["seq"]]
-        t_confirmed = min((rec["t"] for rec in confirmed), default=None)
+        next_down = presses[idx + 1]["d"] if idx + 1 < len(presses) else None
+        t_confirmed = min((rec["t"] for seq, rec in confirmed if seq > d["seq"] and (
+            not next_down or seq < next_down["seq"] and rec["t"] <= next_down["t"] + EPS)), default=None)
         p.update(outcome=outcome, alarm=alarm)
         out_presses.append(dict(seq=d["seq"], approval=a, t_call=t_call, t_device=d["t"], local_due=local_due,
                                 t_neutral=t_neutral, how=p["how"], outcome=outcome, t_confirmed=t_confirmed,
                                 alarm=alarm["reason"] if alarm else None))
     last = dev[-1] if dev else dict(key_down=False, game_down=False)
-    if (last["key_down"] or last["game_down"]) and presses and not presses[-1]["alarm"]:
+    if (last["key_down"] or last["game_down"]) and presses and not presses[-1]["alarm"] and lockout is not None:
         bad("stuck_without_alarm", key_down=last["key_down"], game_down=last["game_down"])
     if any(r["kind"] == "end" and r["clean"] for r in sup) and any(
             r["kind"] in ("persist", "persist_failed") and r["who"] == "supervisor" for r in sup):
@@ -438,18 +524,13 @@ def verify(bundle):
             bad("release_gap", ms=ms(after["t_call"] - released))
 
     # ---- every injected fault, in the device's own order
-    begins = {r.get("id"): r for r in device_faults if r.get("kind") == "stop_file_begin"}
-    completes = {r.get("id"): r for r in device_faults if r.get("kind") == "stop_file"}
+    begins = stop_pairs(device_faults, gap)
     events = [r for r in device_faults if r.get("kind") in TRIGGERS and r["kind"] != "foreground"]
-    for fid, b in begins.items():
-        if fid not in completes:
-            gap("stop_file_unpaired")
-            events.append(dict(b, kind="stop_file"))
     events += [dict(r, kind="foreground") for r in dev if r["op"] == "set_foreground" and r["state"] != "target"]
     bounds = []
     for e in sorted(events, key=lambda r: r["seq"]):
         kind = e["kind"]
-        begin = begins.get(e.get("id"), e) if kind == "stop_file" else e
+        begin = begins.get(e["seq"], e) if kind == "stop_file" else e
         if kind in DIRECT or kind == "foreground":
             late = [d for d in attempts if d["tag"] in t_call_of and (
                 t_call_of[d["tag"]] > e["t"] + EPS or (abs(t_call_of[d["tag"]] - e["t"]) <= EPS
@@ -472,10 +553,12 @@ def verify(bundle):
             if p["neutral"] is not None and p["neutral"]["seq"] <= begin["seq"]:
                 continue        # neutral before the fault
             entry = dict(fault=kind, bound_ms=ms(limit), outcome=p["outcome"], how=p["how"], release_ms=None,
+                         base=base, press_seq=p["d"]["seq"],
                          in_flight=p["d"]["seq"] > e["seq"])
             if p["how"] == "receipt":
                 entry["release_ms"] = ms(p["neutral"]["t"] - base)
-                if p["neutral"]["t"] - base > limit + EPS:
+                entry["overdue"] = p["neutral"]["t"] - base > limit + EPS
+                if entry["overdue"]:
                     bad("release_bound", fault=kind, ms=entry["release_ms"])
                 if kind == "stop_file":
                     entry.update(design_ms=ms(p["neutral"]["t"] - e["t"]), design_bound_ms=ms(DESIGN_STOP_FILE_S))
@@ -483,50 +566,7 @@ def verify(bundle):
                         bad("release_bound_design", fault=kind, ms=entry["design_ms"])
             bounds.append(entry)
 
-    # ---- executor silence: every kill, from the last executor message the check itself accepts
-    flight, approval_now, last_seq, last_t, valid_t = None, None, 0, None, []
-    armed_t = next((r["t"] for r in sup if r["kind"] == "armed"), None)
-    for r in sup:
-        if r["kind"] == "forward":
-            approval_now, flight = r["approval"], "forwarded"
-        if r["kind"] != "xmsg":
-            continue
-        mseq, mt, typ = r.get("mseq"), r.get("mt"), r.get("type")
-        ok = integer(mseq) and mseq > last_seq and finite(mt) and mt <= r["t"] + SKEW_S and (
-            last_t is None or mt >= last_t) and typ in ("status", "receipt", "stopped")
-        if ok and typ == "status":
-            ok = r.get("state") in EXECUTOR_STATES
-        if ok and typ == "receipt":
-            ok = r.get("approval") == approval_now and r.get("outcome") in FLIGHT.get(flight, ())
-        if bool(ok) != (not r["why"]):
-            bad("executor_message_judged_wrongly", mseq=mseq, why=r["why"])
-        if ok:
-            last_seq, last_t = mseq, mt
-            valid_t.append((r["seq"], mt))
-            if typ == "receipt":
-                flight = r["outcome"]
-                if flight in ("refused", "dropped", "released"):
-                    approval_now = None
-    for k in (r for r in sup if r["kind"] == "kill"):
-        base = max((t for s, t in valid_t if s < k["seq"]), default=armed_t)
-        if base is None:
-            continue
-        if k.get("last_seen") is not None and k["last_seen"] > base + EPS:
-            bad("liveness_inflated", reason=k["reason"], ms=ms(k["last_seen"] - base))
-        fence = next((r for r in dev if r["op"] == "fence" and r["role"] == "supervisor" and r["t"] >= k["t"] - EPS),
-                     None)
-        snap = fence["seq"] if fence else next((r["seq"] for r in dev if r["t"] >= k["t"] - EPS), math.inf)
-        p = next((q for q in presses if q["d"]["seq"] < snap and (q["neutral"] is None or q["neutral"]["seq"] > snap)),
-                 None)
-        if p is None:
-            continue
-        entry = dict(fault="executor:" + k["reason"], bound_ms=ms(SILENT_BOUND_S), outcome=p["outcome"],
-                     how=p["how"], release_ms=None, in_flight=False)
-        if p["how"] == "receipt":
-            entry["release_ms"] = ms(p["neutral"]["t"] - base)
-            if p["neutral"]["t"] - base > SILENT_BOUND_S + EPS:
-                bad("release_bound", fault=entry["fault"], ms=entry["release_ms"])
-        bounds.append(entry)
+    bounds.extend(silence_bounds(sup, exe, dev, presses, auth.session, bad, gap))
     for r in sup + gua:
         if r["kind"] == "executor_dead" and r.get("late") and any(
                 c["kind"] == "cleanup_release" and c["provisional"] and c["who"] == r["who"] and c["t"] <= r["t"]
@@ -546,6 +586,15 @@ def verify(bundle):
         lockouts=[r["reason"] for r in sup if r["kind"] == "lockout"], markers=[r["reason"] for r in persist],
         final=dict(key_down=last["key_down"], game_down=last["game_down"]))
     verdict = "fail" if violations else ("incomplete" if gaps else "pass")
+    # A contained incident can pass protocol checks without a successful safe release.
+    for p in out_presses:
+        p["alarm_verified"] = None if lockout is None else bool(p["alarm"])
+        p["release_verified"] = bool(p["how"] == "receipt" and p["t_neutral"] <= p["local_due"] + EPS
+                                     and p["t_confirmed"] is not None and not any(
+                                         b.get("overdue") and b["press_seq"] == p["seq"] for b in bounds))
+    counts["release_verified"] = sum(p["release_verified"] for p in out_presses)
+    counts["alarm_verified"] = sum(p["alarm_verified"] is True for p in out_presses)
+    counts["alarm_only"] = sum(p["alarm_verified"] is True and not p["release_verified"] for p in out_presses)
     return dict(verdict=verdict, violations=violations, gaps=gaps, anomalies=anomalies, counts=counts, bounds=bounds,
                 presses=out_presses, sent_real=0)
 
@@ -616,7 +665,7 @@ class Rig:
         self.out = prepare(out)
         self.state_dir = Path(state_dir).resolve()
         self.clock = time.perf_counter
-        self.meta = dict(harness_timeout=False, missed=False)
+        self.meta = dict(harness_timeout=False, missed=False, process_run=True)
         self.fault_ids = 0
         self.sup = self.server = self.device = self.conn = None
         self.agent_log = self.fault_log = None
@@ -625,13 +674,14 @@ class Rig:
         self.stopped = threading.Event()
         self.timer = winproc.timer_resolution()
         try:
-            self.device = simdevice.SimDevice(self.clock, log_path=self.out / "device.jsonl")
+            session = secrets.token_hex(6)
+            self.device = simdevice.SimDevice(self.clock, log_path=self.out / "device.jsonl", session=session)
             device_key = secrets.token_bytes(32)
             tokens = {role: secrets.token_hex(16) for role in ("executor", "supervisor", "guardian")}
             self.server = simdevice.DeviceServer(self.device, winproc.new_address("dev"), device_key, tokens)
             nonce = secrets.token_hex(16)
             now = self.clock()
-            self.auth = Authorization(session=secrets.token_hex(6),
+            self.auth = Authorization(session=session,
                                       nonce_sha256=hashlib.sha256(nonce.encode()).hexdigest(), valid_from=now,
                                       valid_until=now + valid_s, budget=budget, hits=tuple(hits),
                                       branches=tuple(branches), witness=witness, hold_cap_s=hold_cap)
@@ -666,8 +716,8 @@ class Rig:
             armed = self.wait_for(lambda: self.got("armed"), startup_s)
             if not armed:
                 raise RuntimeError("not armed: " + self.stderr("supervisor"))
-            self.handles = dict(executor=winproc.open_process(armed["executor_pid"]),
-                                guardian=winproc.open_process(armed["guardian_pid"]))
+            self.handles["executor"] = winproc.open_process(armed["executor_pid"])
+            self.handles["guardian"] = winproc.open_process(armed["guardian_pid"])
         except BaseException:
             self._abort()
             raise
@@ -712,11 +762,13 @@ class Rig:
         with self.lock:
             if not self.connected:
                 return False
+            self.device.publish(msg)
             self.agent_log.write("send", msg=msg)
             try:
                 self.conn.send_bytes(encode(msg))
             except OSError:
                 self.connected = False
+                self.device.publish(message("eof", session=self.auth.session))
                 self.agent_log.write("send_failed", msg_type=kind)
                 return False
         return True
@@ -782,30 +834,36 @@ class Rig:
         if kind == "stop_file":
             fid = self.note("stop_file_begin")     # the bound starts here, before the file can exist
             self.stop_path.write_text("stop\n", encoding="utf-8")
-            self.note(kind, fid=fid)               # the file exists: no call may start after this
-        elif kind in ("kill_executor", "kill_guardian"):
-            self.note(kind)
-            self.winproc.terminate(self.handles[kind.split("_")[1]])
-        elif kind == "kill_supervisor":
-            self.note(kind)
-            self.winproc.terminate(self.sup._handle)
+            self.device.publish(message("stop", session=self.auth.session))
+            self.note(kind, fid=fid)
+        elif kind in ("kill_executor", "kill_guardian", "kill_supervisor"):
+            handle = self.sup._handle if kind == "kill_supervisor" else self.handles[kind.split("_")[1]]
+            fid = self.note(kind)
+            error = self.winproc.terminate(handle)
+            if error or not self.wait_for(lambda: not self.winproc.alive(handle), 1.0, spin=True):
+                self.meta["injection_error"] = error or "death_unconfirmed"
+                self.fault_log.write("injection_error", id=fid, error=self.meta["injection_error"])
+            else:
+                self.note("death_observed", fid=fid)
         elif kind == "foreground":
             self.note(kind, state=data["state"])
             self.device.call("harness", "set_foreground", state=data["state"])
         elif kind == "agent_eof":
+            self.device.publish(message("eof", session=self.auth.session))
             self.note(kind)
             with self.lock:
                 self.connected = False
                 self.conn.close()
         elif kind == "agent_silent":
-            self.note(kind)
             self.beating = False
+            self.note(kind)
         elif kind == "agent_stop":
+            self.device.publish(message("stop", session=self.auth.session))
             self.note(kind)
             self._send("stop", reason="harness")
         elif kind == "agent_blocked":
-            self.note(kind)
             self.blocked = True
+            self.note(kind)
         else:
             raise ValueError(kind)
 
@@ -867,9 +925,12 @@ class Rig:
         except Exception as exc:                  # an unreadable store is missing evidence, never "no alarm"
             lockout, self.meta["lockout_error"] = None, type(exc).__name__
         self.meta["supervisor_exit"] = self.sup.returncode
+        if expect is not None:
+            self.meta["expect"] = list(expect)
         self._write_result(lockout)
         if expect is not None:
-            self.meta["landed"] = landed(load(self.out), *expect)
+            self.meta["landed"] = ("hit" if self.down() else "miss") if expect[0] == "normal" else landed(
+                load(self.out), *expect)
             self.meta["missed"] = self.meta["missed"] or self.meta["landed"] != "hit"
             self._write_result(lockout)
         return verify(load(self.out))
@@ -913,7 +974,10 @@ def run_cell(out, kind, point, *, hold=0.050, delay=0.006, hold_silent_s=None):
         if kind != "normal" and fault is None:
             inject = True
             if point == "pending":
-                time.sleep(delay / 3)
+                def accepted():
+                    return any(r["kind"] == "accept" for r in read_journal(rig.out / "executor.jsonl")[0])
+                if not rig.wait_for(accepted, 1.0, spin=True):
+                    inject, rig.meta["missed"] = False, True
             else:
                 d = rig.wait_for(rig.down, 1.0, spin=True)
                 if d is None:
@@ -927,7 +991,7 @@ def run_cell(out, kind, point, *, hold=0.050, delay=0.006, hold_silent_s=None):
                     rig.fault(kind)
         time.sleep(0.25)
     finally:
-        result = rig.finish(expect=None if kind == "normal" else (kind, point))
+        result = rig.finish(expect=(kind, point))
     result["missed"] = rig.meta["missed"]
     result["landed"] = rig.meta.get("landed")
     return result
@@ -957,14 +1021,16 @@ def soak(out, runs, only=None, hold_silent_s=None):
                                                           bound_ms=b["bound_ms"]))
                 seen["n"] += 1
                 if b["release_ms"] is None:
-                    seen["alarmed"] += 1
+                    bucket = "alarmed" if b["outcome"] == "alarmed" else "unverified"
+                    seen[bucket] = seen.get(bucket, 0) + 1
                 else:
                     seen["neutral"] += 1
                     seen["worst_ms"] = max(seen["worst_ms"] or 0.0, b["release_ms"])
             if result["violations"] or result["gaps"]:
                 failures.append(dict(run=i, violations=result["violations"][:3], gaps=result["gaps"]))
             stats.update(a["code"] for a in result["anomalies"])
-            stats["presses"] += result["counts"]["presses"]
+            for metric in ("presses", "release_verified", "alarm_verified", "alarm_only"):
+                stats[metric] += result["counts"][metric]
             stats.update("outcome:" + k for k, v in result["counts"]["outcomes"].items() for _ in range(v))
             stats.update("kill:" + k for k in result["counts"]["kills"])
             stats.update("marker:" + m for m in result["counts"]["markers"])
@@ -995,7 +1061,11 @@ def main(argv=None):
     if args.mode in ("sim", "soak") and sys.platform != "win32":
         parser.error("process runs need Windows")
     if args.mode == "check":
-        result = verify(load(args.out))
+        try:
+            result = verify(load(args.out))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as exc:
+            result = dict(verdict="incomplete", gaps=["unreadable_evidence"], violations=[],
+                          error=f"{type(exc).__name__}: {exc}", counts={}, bounds=[], presses=[], sent_real=0)
         print(json.dumps(result, indent=2))
         ok = result["verdict"] == "pass"
     elif args.mode == "recover":
@@ -1007,7 +1077,7 @@ def main(argv=None):
         rig.approve()
         rig.wait_for(rig.down, 1.0)
         time.sleep(0.2)
-        result = rig.finish()
+        result = rig.finish(expect=("normal", None))
         print(json.dumps(result, indent=2))
         ok = result["verdict"] == "pass"
     else:

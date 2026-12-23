@@ -21,7 +21,7 @@ import time
 
 from .protocol import (ACK_S, EXECUTOR_SILENT_S, EXECUTOR_STATES, HOLD_SILENT_S, LEASE_S, POLL_S, SHUTDOWN_S, SKEW_S,
                        SLOT_S, TAKEOVER_S, Authorization, Cleaner, Journal, StateStore, Tail, approval_problem, decode,
-                       encode, finite, heartbeat_problem, hold_state, integer, message)
+                       encode, finite, gate_proof, heartbeat_problem, hold_state, integer, message)
 
 STARTUP_S = 20.0
 
@@ -59,6 +59,7 @@ class SupervisorCore:
         self.locked_at = None
         self.end_reason = ""
         self.guardian_released = False
+        self.defer_release = False       # process runner waits for both handles before removing ACTIVE
         self.outbox = []
 
     @property
@@ -212,6 +213,7 @@ class SupervisorCore:
         # The local release deadline: one slot after the timed release, counted from the earliest moment the press
         # can start; the executor's pressed receipt moves it to the call's own start. The supervisor takes over
         # TAKEOVER_S before it, so a cleanup meets it too (owner, 2026-12-22).
+        self.planned = m["t_down"]
         self.hold_s = m["hold_s"]
         self._due(m["t_down"])
         forward = {k: m[k] for k in ("approval", "key", "hit", "branch", "sample", "t_down", "expires", "hold_s")}
@@ -219,14 +221,14 @@ class SupervisorCore:
         self._send("executor", "approve", gen=self.gen, **forward)
 
     def _due(self, t_start):
-        self.local_due = t_start + self.hold_s + SLOT_S
+        self.local_due = min(t_start + self.hold_s + SLOT_S, t_start + self.auth.hold_cap_s, self.auth.valid_until)
         self.takeover_at = self.local_due - TAKEOVER_S
 
     def _revoke_on_device(self, why, now):
         """The device refuses any press of an older generation from here on, even one already on its way."""
         try:
             answer = self.device.revoke(self.gen)
-            ok = isinstance(answer, dict) and answer.get("revoked", -1) >= self.gen
+            ok = bool(gate_proof(self.device, answer, self.auth.session, "supervisor", "revoke", self.gen))
         except Exception as exc:
             answer, ok = "error:" + type(exc).__name__, False
         self.j.write("device_revoke", gen=self.gen, why=why, ok=ok,
@@ -256,6 +258,26 @@ class SupervisorCore:
             return "malformed"
         return ""
 
+    def _status_problem(self, m):
+        if not integer(m.get("gen")) or m.get("state") not in EXECUTOR_STATES:
+            return "malformed"
+        if m["gen"] != self.gen:
+            return "generation"
+        # On this FIFO, acceptance precedes pending, pressed precedes holding, and
+        # the terminal receipt must already have cleared the flight before idle.
+        expected = {"accepted": "pending", "pressed": "holding", "not_pressed": "holding"}
+        state = expected.get(self.flight) if self.in_flight else None
+        if state and m["state"] != state:
+            return "transition"
+        if not state and m["state"] not in ("idle", "stopped"):
+            return "transition"
+        return ""
+
+    def _journal_failure(self, exc):
+        self.j.write("executor_read_failed", error=type(exc).__name__)
+        self.cleaner.mark("executor_read_failed", None)
+        self._begin_kill("executor_read_failed", self.clock())
+
     def _from_executor(self, m, now):
         seq, t, kind = m.get("seq"), m.get("t"), m.get("type")
         why = ""
@@ -267,13 +289,37 @@ class SupervisorCore:
             why = "clock"
         elif kind not in ("status", "receipt", "stopped"):
             why = "type"
-        elif kind == "status" and (m.get("state") not in EXECUTOR_STATES or not integer(m.get("gen"))):
-            why = "malformed"
+        elif kind == "status":
+            why = self._status_problem(m)
+        elif kind == "stopped" and (self.flight in ("pressed", "accepted") and self.in_flight):
+            why = "transition"
         elif kind == "receipt":
             why = self._receipt_problem(m)
-        # Every message is kept as it came, valid or not: the check rebuilds the executor's liveness from these.
+        wire = m
+        if not why:
+            # The writer flushes before sending. A plausible state or a forged release
+            # is not progress unless the executor itself recorded this exact message.
+            try:
+                records, _ = self.read_executor()
+                sent = next((r["msg"] for r in reversed(records)
+                             if r["kind"] == "xsend" and r["msg"]["seq"] == seq), None)
+                if sent != m:
+                    if (sent and kind == "receipt" and m.get("outcome") == "pressed" and
+                            dict(m, t_call=sent.get("t_call")) == sent and finite(sent.get("t_call"))):
+                        # Only the call timestamp was damaged. Preserve the wire copy, use the writer's
+                        # value, and still require device evidence to extend the original planned deadline.
+                        self.j.write("recovered_call_time", mseq=seq, sent=sent["t_call"], received=m["t_call"])
+                        m = sent
+                    else:
+                        why = "no_sender_record"
+            except (OSError, ValueError, TypeError, KeyError) as exc:
+                self._journal_failure(exc)
+                why = "journal_error"
+        # Keep rejected traffic too. The audit can check the original send and receipt independently.
         self.j.write("xmsg", type=str(kind), mseq=seq if integer(seq) else None, mt=t if finite(t) else None,
-                     state=m.get("state"), approval=m.get("approval"), outcome=m.get("outcome"), why=why)
+                     state=m.get("state"), approval=m.get("approval"), outcome=m.get("outcome"), why=why,
+                     session=m.get("session"), gen=m.get("gen"), t_call=m.get("t_call") if finite(m.get("t_call"))
+                     else None, result=m.get("result"), status=m.get("status"), received=now, raw=wire)
         if why:
             return
         # Replayed in the order the executor wrote them: a gap longer than the silent bound is a hang even if the
@@ -293,8 +339,20 @@ class SupervisorCore:
             self.j.write("receipt", known=True, **{k: m.get(k) for k in ("approval", "outcome", "reason", "status",
                                                                           "why", "t_call")})
             if outcome == "pressed":
-                # The call's own start, never later than the receipt or the approval's expiry allow.
-                self._due(min(m["t_call"], t, self.flight_expires))
+                # A delayed or damaged acknowledgement cannot move the local deadline on its own.
+                if m["t_call"] != self.planned:
+                    try:
+                        evidence = self.device.target()
+                        press = evidence["press"]
+                        if (press["session"] == self.auth.session and press["tag"] == approval and
+                                press["instance"] == evidence["instance"] and press["t_call"] == m["t_call"] and
+                                self.planned <= press["t_call"] <= self.flight_expires and
+                                press["t_call"] <= press["t_device"] <= t):
+                            self._due(press["t_call"])
+                        else:
+                            self.j.write("unverified_call_time", approval=approval)
+                    except (OSError, EOFError, KeyError, TypeError, ValueError):
+                        self.j.write("unverified_call_time", approval=approval)
             if outcome in ("refused", "dropped", "released", "not_pressed") and not (
                     outcome == "not_pressed" and m.get("result") not in (0, None)):
                 self.in_flight = None
@@ -314,11 +372,19 @@ class SupervisorCore:
         only late, so a takeover would add nothing."""
         try:
             target = self.device.target()
+            last, press = target["last"], target["press"]
+            if not (target["down"] is False and press["session"] == self.auth.session and
+                    press["tag"] == self.in_flight == last["tag"] and press["instance"] == last["instance"] ==
+                    target["instance"] and integer(last["seq"]) and last["seq"] > press["seq"] and
+                    last["op"] == "up" and last["role"] == "executor" and
+                    last["attempt"].startswith(f"{self.auth.session}:{self.in_flight}:executor:")):
+                return False
+            up = self.device.proof(last["seq"])
+            return (up["op"] == "up" and up["received"] is True and up["role"] == "executor" and
+                    up["attempt"] == last["attempt"] and up["tag"] == self.in_flight and
+                    up["instance"] == target["instance"] and up["t"] >= self.planned)
         except Exception:
             return False
-        last = target.get("last") or {}
-        return not target.get("down") and last.get("op") == "up" and last.get("role") == "executor" and \
-            last.get("tag") == self.in_flight
 
     def _deadlines(self, now):
         if self.state not in ("armed", "stopping"):
@@ -335,7 +401,10 @@ class SupervisorCore:
     def poll(self):
         now = self.clock()
         if self.state in ("armed", "stopping"):
-            self.read_executor()         # keep its journal read up to now, so a cleanup reads only the tail
+            try:
+                self.read_executor()     # keep the tail small for cleanup
+            except (OSError, ValueError, TypeError, KeyError) as exc:
+                self._journal_failure(exc)
         self._deadlines(now)
         if self.state == "armed":
             reason = ""
@@ -365,7 +434,6 @@ class SupervisorCore:
                 # The guardian stays: it watches the executor and releases after this process is gone.
                 self._end(now, "executor_not_confirmed_dead", stand_down=False)
         if self.state == "locked":
-            self.cleaner.retry_marks()
             if not self.executor.alive():
                 self._finish(now)
             elif now - self.locked_at > SHUTDOWN_S:
@@ -411,8 +479,13 @@ class SupervisorCore:
     def _finish(self, now):
         """The executor has exited. Check its journal once more, then let the guardian go."""
         if self.cleaner.t0 is None:
-            records, torn = self.read_executor()
-            if hold_state(records, torn)["needs_release"]:
+            try:
+                records, torn = self.read_executor()
+                needs_release = hold_state(records, torn)["needs_release"]
+            except (OSError, ValueError, TypeError, KeyError) as exc:
+                self._journal_failure(exc)
+                needs_release = True
+            if needs_release:
                 self.cleaner.start("exited_while_held", now, self.executor.terminate)
                 self.cleaner.progress(now, True)
         if self.cleaner.t0 is not None and not self.cleaner.done and self.cleaner.progress(now, True) != "done":
@@ -425,6 +498,11 @@ class SupervisorCore:
         if stand_down:
             self._send("guardian", "shutdown")
             self.guardian_released = True
+        if not self.defer_release:
+            self.finalize()
+
+    def finalize(self):
+        """All release work is complete. Only now may persistence block or ACTIVE disappear."""
         self.cleaner.retry_marks()
         clean = not self.markers
         try:
@@ -434,7 +512,7 @@ class SupervisorCore:
             stored = False
             self.j.write("store_release_failed", error=type(exc).__name__)
         clean = clean and stored
-        self.j.write("end", reason=reason, clean=clean, markers=list(self.markers),
+        self.j.write("end", reason=self.end_reason, clean=clean, markers=list(self.markers),
                      unsaved=[r for r, _ in self.cleaner.unsaved])
 
 
@@ -493,7 +571,8 @@ def main():
     job.assign(exe._handle)
     if not job.contains(exe._handle):
         raise OSError("executor is not in the job")
-    winproc.feed(exe)        # nothing reaches the executor before it is in the job
+    store.register(auth.session, "executor", exe.pid)
+    winproc.feed(exe)        # only a registered executor in the job may receive its configuration
     for_guardian = winproc.inheritable(exe._handle, winproc.SYNCHRONIZE | winproc.PROCESS_TERMINATE)
     guard = winproc.spawn("research.sekiro_agent.guardian",
                           dict(common, state_dir=cfg["state_dir"], supervisor_handle=int(me),
@@ -504,7 +583,6 @@ def main():
     if guardian_in_job:
         raise OSError("guardian is in the executor's job")
     # No recovery may run while either may still act (A2_1_R2_Codex A4): both are recorded with the session.
-    store.register(auth.session, "executor", exe.pid)
     store.register(auth.session, "guardian", guard.pid)
     winproc.feed(guard)
     winproc.close(me)
@@ -518,6 +596,7 @@ def main():
                           read_executor=Tail(out / "executor.jsonl").read,
                           hold_silent_s=cfg.get("hold_silent_s", HOLD_SILENT_S))
     live = {role: conn for role, (conn, _) in conns.items()}
+    core.defer_release = True
     core.arm(executor_pid=exe.pid, guardian_pid=guard.pid, job=True, hold_silent_s=core.hold_silent_s)
     while True:
         for to, m in core.drain():
@@ -547,6 +626,7 @@ def main():
         deadline = clock() + SHUTDOWN_S
         while winproc.alive(guard._handle) and clock() < deadline:
             time.sleep(POLL_S)
+    core.finalize()
     journal.write("exit", reason=core.end_reason, markers=list(core.markers))
     for conn in live.values():
         conn.close()

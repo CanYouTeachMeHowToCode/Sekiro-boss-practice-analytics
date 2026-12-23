@@ -229,8 +229,19 @@ def test_r3_a2_c_a_stop_the_supervisor_already_made_is_not_overtaken_by_a_queued
 @pytest.mark.parametrize("signal", ["revoke", "stop", "new_sample"])
 def test_r3_a2_control_the_same_signal_after_the_press_releases_it(signal):
     w = one_press()
-    w.at(W.T0 + 0.070, lambda: w.driver.send("cancel", scope="all", reason="t") if signal == "revoke" else
-         w.driver.send("stop", reason="t"))
+    def fire():
+        if signal == "new_sample":
+            t, d = w.clock.t, w.driver
+            d.seq += 1
+            d.sample += 1
+            d.send("heartbeat", seq=d.seq, sample=d.sample, slot=d.sample, t_read_start=t - .0004,
+                   t_read_end=t - .0002, t_decide=t - .0001, ok=True, advanced=False, blocked=[])
+        elif signal == "revoke":
+            w.driver.send("cancel", scope="all", reason="t")
+        else:
+            w.driver.send("stop", reason="t")
+
+    w.at(W.T0 + 0.070, fire)
     result = a2_1.verify(w.run(0.4))
     assert len(delivered(w)) == 1 and neutral(w) and result["verdict"] == "pass", result["violations"]
 
@@ -563,7 +574,9 @@ def test_r3_b1_a_the_final_cleanup_release_needs_its_own_receipt(witness):
 def test_r3_b1_control_both_cleanup_releases_are_confirmed_by_their_own_receipts():
     w = one_press(executor_fault=dict(point="after_down", action="hang"), term_delay=0.025)
     w.run(0.4)
-    for r in journal(w, "supervisor", "cleanup_release"):
+    releases = journal(w, "supervisor", "cleanup_release")
+    assert len(releases) == 2
+    for r in releases:
         up = own_up(w, r, "supervisor")
         assert r["status"] == "confirmed" and up and up["received"], r
 

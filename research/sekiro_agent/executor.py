@@ -119,14 +119,17 @@ class ExecutorCore:
         """Read what arrived while a press was being prepared and apply all of it before the final checks."""
         try:
             self._take(self.receive())
-        except Exception:               # a broken pipe: the run loop sees it next; the checks still run
-            pass
+        except Exception:
+            # Loss of the unread suffix may hide a stop, even if the supervisor handle is still live.
+            self._stop("supervisor_lost")
         while self.inbox:
             self._apply(self.inbox.popleft())
 
     def _send(self, kind, **data):
         self.msg_seq += 1
-        self.outbox.append(message(kind, session=self.auth.session, seq=self.msg_seq, t=self.clock(), **data))
+        m = message(kind, session=self.auth.session, seq=self.msg_seq, t=self.clock(), **data)
+        self.j.write("xsend", msg=m)
+        self.outbox.append(m)
 
     def _apply(self, m):
         kind = m.get("type")
@@ -139,7 +142,7 @@ class ExecutorCore:
         elif kind == "revoke":
             self._revoke(m)
         elif kind == "stop":
-            self._stop(str(m.get("reason", "stop")))
+            self._stop(str(m.get("reason") or "stop"))
         elif kind == "shutdown":
             self._stop("shutdown")
             self.exit_requested = True
@@ -343,7 +346,11 @@ class ExecutorCore:
                 self.j.write("abandon", approval=p["approval"], reason=failed[0])
                 self.step = None
                 self._drop("final_check:" + failed[0])
-                if "foreground" in failed:     # an observed loss of the target ends the permission (A3)
+                if "stop_file" in failed:
+                    self._stop("stop_file")
+                if "supervisor" in failed:
+                    self._stop("supervisor_gone")
+                if "foreground" in failed:
                     self._stop("focus_lost" if fg != "error" else "device_error")
                 return
             self._deadline = deadline
@@ -407,8 +414,11 @@ class ExecutorCore:
             errors = r["result"] != 1
             ev = witness(self.device, self.auth.witness, "executor", h["approval"], r["attempt"], r["result"])
             first = ev["verdict"]
+            lost_focus = ev.get("fg") is not None and ev["fg"] != ["target", "target"]
             if not ev["ok"] and ev["verdict"] in ("not_received", "still_down") and ev["fg"] == ["target", "target"]:
-                # The target did not get it, and is in front now: one more release, never a press.
+                # Revoke before attempting recovery. A successful retry cannot restore permission.
+                self.j.write("retry_witness", approval=h["approval"], **ev)
+                self._stop("device_error" if errors else "receipt_missing")
                 result, attempt = self._up(h["approval"], "retry")
                 errors = errors or result != 1
                 ev = witness(self.device, self.auth.witness, "executor", h["approval"], attempt, result)
@@ -421,6 +431,8 @@ class ExecutorCore:
             self.last_release = status
             if errors:
                 self._stop("device_error")
+            if lost_focus or (ev.get("fg") is not None and ev["fg"] != ["target", "target"]):
+                self._stop("focus_lost")
             if status != "confirmed":
                 self._stop("release_unconfirmed")
             elif first not in ("received", "up"):
@@ -508,17 +520,16 @@ def main():
     alive = lambda: winproc.alive(supervisor)  # noqa: E731
 
     def mark(kind):
-        journal.write("fault", fault=kind)
+        point = cfg["fault"]["point"]
+        journal.write("fault", fault=kind, point=point)
         try:
-            device.fault(kind, id="executor-" + kind)
+            device.fault(kind, id="executor-" + kind, point=point)
         except Exception as exc:
             journal.write("fault_mark_failed", error=type(exc).__name__)
 
     def receive():
-        out = []
         while conn.poll():
-            out.append(decode(conn.recv_bytes()))
-        return out
+            yield decode(conn.recv_bytes())
     core = ExecutorCore(auth, device, journal, time.perf_counter, stop_requested=stop.exists, supervisor_alive=alive,
                         fault=ProcessFault(cfg.get("fault"), mark), receive=receive)
     try:

@@ -230,7 +230,7 @@ class World:
         self.before_up = self.after_up = self.before_query = self.after_query = None
         self.up_errors = 0
         self.gate = gate          # False: no deadline or revocation gate (to show what the executor alone prevents)
-        self.device = SimDevice(self.clock, gates=gate)
+        self.device = SimDevice(self.clock, gates=gate, session="sim01")
         self.fault_ids = 0
         self.store = MemoryStore()
         self.auth = P.Authorization(session="sim01", nonce_sha256="0" * 64, valid_from=T0 - 1, valid_until=T0 + valid_s,
@@ -267,7 +267,7 @@ class World:
         if not guardian:
             self.procs["guardian"].state = "dead"
         self.driver = Driver(self)
-        self.supervisor.arm(executor_pid=0, guardian_pid=0, job=job)
+        self.supervisor.arm(executor_pid=0, guardian_pid=0, job=job, hold_silent_s=hold_silent_s)
 
     # ------------------------------------------------------------------------------------------------ plumbing
 
@@ -277,7 +277,7 @@ class World:
         self.fault_ids += 1
         fid = f"f{self.fault_ids}"
         self.faults.append(dict(kind=kind, t=self.clock.t, id=fid, **data))
-        self.device.call("harness", "fault", kind=kind, id=fid)
+        self.device.call("harness", "fault", kind=kind, id=fid, point=data.get("point"))
         return fid
 
     def pause(self, name, until):
@@ -301,6 +301,7 @@ class World:
     def send(self, src, dst, msg):
         """A random latency, but first in, first out on each channel, as a pipe is."""
         if src == "agent" and msg is not EOF:
+            self.device.publish(msg)
             self.agent_log.append(dict(t=self.clock.t, **msg))
         self.seq += 1
         at = max(self.clock.t + self.rng.uniform(*self.latency) + self.extra.get((src, dst), 0.0),
@@ -312,6 +313,8 @@ class World:
         proc = self.procs[name]
         if proc.state == "dead":
             return
+        if name == "agent":
+            self.device.publish(P.message("eof", session=self.auth.session))
         proc.state = "dead"
         if not quiet:
             self.note(note or ("kill_" + name))
@@ -348,6 +351,8 @@ class World:
             if (t >= cond) if isinstance(cond, float) else cond():
                 self.scheduled.remove(item)
                 action()
+        if self.stop_file() and not self.device.stopped:
+            self.device.publish(P.message("stop", session=self.auth.session))
         while self.queue and self.queue[0][0] <= t:
             _, _, dst, src, msg = heapq.heappop(self.queue)
             if self.procs[dst].state != "dead":
@@ -376,7 +381,7 @@ class World:
             try:
                 out = self.executor.tick(msgs)
             except Freeze as f:
-                self.note("executor_" + f.action, ms=f.ms)
+                self.note("executor_" + f.action, ms=f.ms, point=(self.fault_spec or {}).get("point"))
                 if f.action == "raise":           # as the process: its main journals the crash, then it exits
                     self.journals["executor"].write("crash", error="RuntimeError('injected fault')")
                 if f.action in ("crash", "raise"):

@@ -2,9 +2,9 @@
 
 When the supervisor dies, however it dies, its kill-on-close job ends the executor, possibly in the middle of a hold,
 and nobody else is left to release. The guardian is outside that job and does nothing while the supervisor lives. Once
-the supervisor's handle signals, or its pipe closes without a shutdown, it first tries to write the lockout that blocks
-later sessions (the supervisor's death is never a normal end; a failed write is retried and never stops what follows,
-A2_1_R2_Codex A6), fences the executor on the device, terminates it too, in case the job did not, and releases. Then
+the supervisor's handle signals, or its pipe closes without a shutdown, it queues the lockout that blocks
+later sessions (the supervisor's death is never a normal end) after cleanup. It fences the executor,
+terminates it too, in case the job did not, and releases. Then
 it waits for the executor's death, through any alarm, and releases once more. Its device role has no press
 (simdevice.PERMITS, checked by the role's own token), and this module never asks for one.
 """
@@ -14,7 +14,7 @@ from pathlib import Path
 import sys
 import time
 
-from .protocol import POLL_S, Authorization, Cleaner, Journal, StateStore, Tail, by_time, decode, encode, message
+from .protocol import POLL_S, STOP_BOUND_S, Authorization, Cleaner, Journal, StateStore, Tail, by_time, decode, encode, message
 
 
 class GuardianCore:
@@ -25,6 +25,7 @@ class GuardianCore:
         self.cleaner = Cleaner("guardian", auth, device, journal, clock, store, read_records)
         self.state = "watching"
         self.lost = False
+        self.read_failed = False
 
     def lost_supervisor(self):
         """The supervisor's end of the pipe closed without a shutdown: it is dying, whatever its handle says yet."""
@@ -45,11 +46,20 @@ class GuardianCore:
                 self.cleaner.mark("supervisor_died", None)
                 self.cleaner.start("supervisor_died", now, self.executor.terminate)
             else:
-                self.read_records()      # keep the journals read up to now, so acting needs only their tails
+                try:
+                    self.read_records()  # keep the journals current, so acting needs only their tails
+                except (OSError, ValueError, KeyError, TypeError) as exc:
+                    if not self.read_failed:
+                        self.j.write("cleanup_read_failed", error=type(exc).__name__)
+                    self.read_failed = True
         if self.state == "acting":
             # An alarm does not end it: only the executor's confirmed death and the final release do.
             if self.cleaner.progress(now, not self.executor.alive()) == "done":
-                self.j.write("acted", final=self.cleaner.final_status)
+                if self.cleaner.unsaved:
+                    self.cleaner.retry_marks()
+                    if self.cleaner.unsaved and now < self.cleaner.dead_at + STOP_BOUND_S:
+                        return
+                self.j.write("acted", final=self.cleaner.final_status, unsaved=list(self.cleaner.unsaved))
                 self.state = "done"
 
 
