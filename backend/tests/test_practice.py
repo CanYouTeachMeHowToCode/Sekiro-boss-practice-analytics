@@ -1,4 +1,4 @@
-"""M7 on the site (research/failure_attribution/plan_m7.md step 2): each move's occurrences by the rules m7-e-v1, counted
+"""M7 on the site (research/failure_attribution/plan_m7.md step 2): each move's occurrences by the rules m7-e-v2, counted
 from the stored occurrences, failures and hits. The numbers equal the research tool's on the same fights; only an
 administrator gets them (owner, 2026-12-25, D6 and D7: oneself, another user and an administrator); and the summaries,
 reports and M7 read one snapshot (Codex's verification, 2026-12-26)."""
@@ -47,11 +47,19 @@ def research():
 
     version, break_with, names, logs, rows = oo.collect([str(log) for log, _ in LOGS])
     occ, strikes, _, _ = oo.study(rows, break_with, names)
+    summed = m7_rules.summarize_moves(occ, strikes)
     out = {}
     for _, slug, _, f in rows:
         fights, dangling, moves = out.get(slug, (0, 0, {}))
         out[slug] = (fights + 1, dangling + m7_rules.classify(slug, f, break_with)[1], moves)
-    for m in m7_rules.summarize_moves(occ, strikes):
+    for boss in out:
+        out[boss] = (*out[boss], [
+            (r["move"], r["failed"], r["success"], r["denominator"], round(r["rate"], 9),
+             (*place(r["focus"]), r["focus_count"]) if r["focus"] else None,
+             (r["focus_response"]["response"], r["focus_response"]["source"], r["focus_response"]["count"])
+             if r["focus_response"] else None)
+            for r in m7_rules.recommend([m for m in summed if m["boss"] == boss])])
+    for m in summed:
         out[m["boss"]][2][m["move"]] = {
             "occurrences": m["n"], "m6_hits": m["m6"], "counts": dict(m["counts"]), "success": m["success"],
             "denominator": m["denominator"], "rate": m["rate"],
@@ -70,7 +78,12 @@ def as_research(bosses):
         "unknown_positions": m["unknown_positions"],
         "focus": (m["focus"]["kind"], m["focus"]["number"], m["focus"]["count"]) if m["focus"] else None,
         "responses": sorted((r["kind"], r["number"], r["response"], r["source"], r["count"]) for r in m["responses"])}
-        for m in b["moves"]}) for b in bosses}
+        for m in b["moves"]}, [
+        (r["move_id"], r["failed"], r["success"], r["denominator"], round(r["rate"], 9),
+         (r["focus"]["kind"], r["focus"]["number"], r["focus"]["count"]) if r["focus"] else None,
+         (r["focus_response"]["response"], r["focus_response"]["source"], r["focus_response"]["count"])
+         if r["focus_response"] else None)
+        for r in b["recommendations"]]) for b in bosses}
 
 
 def test_the_counts_equal_the_research_tools_on_the_same_fights(anon_client, seeded_session):
@@ -80,7 +93,7 @@ def test_the_counts_equal_the_research_tools_on_the_same_fights(anon_client, see
     resp = chief.get("/api/fights/practice")
     assert resp.status_code == 200, resp.text
     got = resp.json()
-    assert all(b["rule"] == "m7-e-v1" for b in got)
+    assert all(b["rule"] == "m7-e-v2" for b in got)
     assert as_research(got) == research()
     isshin = next(b for b in got if b["boss_id"] == "isshin-sword-saint")
     total = Counter()
@@ -182,3 +195,94 @@ def test_a_read_session_does_not_see_what_another_commits_after_its_first_query(
     finally:
         reads.close()
         session_module.get_read_sessionmaker.cache_clear()
+
+
+# ---- the recommendations (owner, 2026-12-25, D2-D4), on counts made up to reach each threshold ----------------------
+
+def summed(slug, failed, perfect=0, guarded=0, avoided=0, unhandled=0, focus=None, focus_count=0, responses=None,
+           out_of_reach=0):
+    """One move as m7_rules.summarize_moves() gives it."""
+    from collections import Counter as C
+    success = perfect + guarded + avoided + out_of_reach
+    counts = C({"failed": failed, "handled_perfect": perfect, "handled_guarded": guarded, "avoided": avoided,
+                "unhandled": unhandled, "out_of_reach": out_of_reach})
+    return {"boss": "b", "move": slug, "n": success + failed + unhandled + 2, "m6": 0, "counts": +counts,
+            "success": success, "denominator": success + failed + unhandled,
+            "rate": success / (success + failed + unhandled) if slug and success + failed >= 5 else None,
+            "positions": C(), "unknown_positions": 0, "focus": focus, "focus_count": focus_count,
+            "responses": C(responses or {})}
+
+
+def test_the_moves_to_practise_are_ranked_by_failures_then_the_lower_rate_three_at_most():
+    from sekiro_analysis.gamelog import m7_rules
+    moves = [summed("a", 2, perfect=8), summed("b", 5, perfect=5), summed("c", 5, perfect=1), summed("d", 3, perfect=10),
+             summed("e", 1, perfect=2),     # successes and failures 3: no rate, not ranked
+             summed("f", 0, perfect=9),     # no failure
+             summed(None, 9, perfect=9)]    # the move is not certain
+    assert [r["move"] for r in m7_rules.recommend(moves)] == ["c", "b", "d"]   # c and b fail 5: c's rate is lower
+    assert [r["move"] for r in m7_rules.recommend([summed("y", 2, perfect=4), summed("x", 2, perfect=4)])] == ["x", "y"]
+    [r] = m7_rules.recommend([summed("g", 4, perfect=3, guarded=2, avoided=1, unhandled=2, out_of_reach=2)])
+    assert (r["success"], r["denominator"], r["occurrences"]) == (8, 14, 16)           # 3 + 2 + 1 + 2; 8 + 4 + 2
+    assert (r["perfect"], r["guarded"], r["avoided"], r["out_of_reach"], r["failed"], r["unhandled"]) == (3, 2, 1, 2, 4, 2)
+    assert r["rate"] == 8 / 14
+
+
+def test_the_response_on_the_focus_strike_needs_a_strict_majority_there_and_a_verdict_or_an_inference():
+    from sekiro_analysis.gamelog import m7_rules
+    s5, s1 = ("下", 5), ("下", 1)
+    [r] = m7_rules.recommend([summed("x", 9, perfect=3, focus=s5, focus_count=6, responses={
+        (s5, "dodge", "inferred"): 4, (s5, "deflect", "verdict"): 2, (s1, "none", "inferred"): 3})])
+    assert (r["focus"], r["focus_count"]) == (s5, 6)
+    assert r["focus_response"] == {"response": "dodge", "source": "inferred", "count": 4}
+    for responses in ({(s5, "dodge", "inferred"): 3, (s5, "deflect", "verdict"): 3},       # 3 of 6 is not more than half
+                      {(s5, "deflect", "unverified"): 5, (s5, "dodge", "inferred"): 1},    # to check is not a fact
+                      {(s5, "dodge", "inferred"): 2, (s1, "dodge", "inferred"): 4}):       # elsewhere does not count
+        [r] = m7_rules.recommend([summed("x", 9, perfect=3, focus=s5, focus_count=6, responses=responses)])
+        assert r["focus_response"] is None, responses
+    [r] = m7_rules.recommend([summed("w", 9, perfect=3)])
+    assert r["focus"] is None and r["focus_response"] is None
+
+
+# ---- m7-e-v2 (owner, 2026-12-26): listed actions that never reach Wolf count as handled -----------------------------
+
+def strike(anim, response="none", outcomes=("no_contact",)):
+    from types import SimpleNamespace
+    return SimpleNamespace(time_s=1.0, end_s=1.2, phase=1, occurrence=0, animation=anim, kind="bullet", number=1,
+                           response=response, outcomes=tuple(outcomes), contact_s=None, repress=None, flags=(), failure=None)
+
+
+def test_a_listed_action_that_never_reached_wolf_counts_as_handled_whatever_he_did():
+    from types import SimpleNamespace
+    from sekiro_analysis.gamelog import m7_rules
+
+    def evaluate(move, *hits):
+        fight = SimpleNamespace(hits=list(hits), failures=[],
+                                occurrences=[SimpleNamespace(moves=(move,) if move else ("a", "b"), hit=False)])
+        [c], _ = m7_rules.classify("owl-father", fight, 0.0)
+        return c["m7"]
+    assert m7_rules.reach("owl-father", "firecrackers") == {3010, 3064}
+    assert evaluate("firecrackers", strike(3010)) == "out_of_reach"                     # running away, standing far off
+    assert evaluate("firecrackers", strike(3064, "attack")) == "out_of_reach"
+    assert evaluate("firecrackers", strike(3010, "dodge")) == "avoided"                 # a step dodge stays avoided
+    assert evaluate("shuriken-throw", strike(3009)) == "not_reached"                    # a shuriken can be deflected
+    assert evaluate(None, strike(3010)) == "not_reached"                               # the move is not certain
+    assert "out_of_reach" in m7_rules.SUCCESS and "not_reached" not in m7_rules.SUCCESS
+
+
+def test_every_listed_action_is_an_action_of_its_move_in_the_owner_approved_tables():
+    import csv
+    from sekiro_analysis.gamelog import attribution, bosses, m7_rules
+    gt = REPO / "research/ground_truth/semantic"
+    actions = set()
+    for name, boss in (("owl_father", "owl-father"), ("genichiro_tomoe", "genichiro-way-of-tomoe"),
+                       ("sword_saint_isshin", "isshin-sword-saint")):
+        with (gt / f"{name}_actions.csv").open(encoding="utf-8") as fh:
+            actions |= {(boss, r["move_slug"], int(r["anim"])) for r in csv.DictReader(fh)}
+    slug = {m["zh"]: m["slug"] for m in attribution._tables(bosses.get("genichiro-ashina")).moves}
+    with (gt / "genichiro_v2_actions.csv").open(encoding="utf-8") as fh:
+        for r in csv.DictReader(fh):
+            for zh in (r["proposed_move"] or r["current_moves"]).split(" / "):
+                if zh.strip() in slug:
+                    actions.add(("genichiro-ashina", slug[zh.strip()], int(r["anim"])))
+    assert len(m7_rules.OUT_OF_REACH) == 40
+    assert m7_rules.OUT_OF_REACH <= actions, sorted(m7_rules.OUT_OF_REACH - actions)

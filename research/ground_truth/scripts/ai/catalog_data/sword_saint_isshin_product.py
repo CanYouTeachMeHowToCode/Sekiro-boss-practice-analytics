@@ -36,6 +36,12 @@ TEXTS = {
                         "删掉第二句“玩家连续弹开他的攻击后也会这样做”(你定,2026-12-07):AI 只在他准备十字斩 3072、你在约 3 米内时"
                         "出 3077,拼刀后的选项里没有它;日志里 11 次都紧跟 3072"),
     },
+    "lightning-cleave": {
+        "counter": ("Lightning damage cannot be deflected: jump and reverse it, or dodge and get away.",
+                    "雷电伤害不能弹刀：跳起雷反，或者闪避、躲开。",
+                    "原文“可以弹刀，但时机很难把握”(Can be deflected, though the timing is difficult.)来自 Fextralife,"
+                    "V1.2.0 起沿用;雷电伤害不能弹,只有雷反和闪避/躲开两种解法(你定,2026-12-26)"),
+    },
 }
 SOURCES = {}
 

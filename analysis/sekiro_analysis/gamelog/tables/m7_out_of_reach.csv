@@ -1,0 +1,41 @@
+boss,move,animation,basis
+owl-father,firecrackers,3010,爆竹：只能躲开（动作表“向后闪避”；你定 2026-12-26）
+owl-father,firecrackers,3064,爆竹：只能躲开（同上）
+owl-father,stomp-deathblow,3040,你被打崩后他的忍杀：向后闪避或受身翻滚
+owl-father,stomp-deathblow,4100,同上（投技）
+owl-father,mikiri-counter,3041,识破反击：游戏文件标为投技（judge 810）
+owl-father,mikiri-counter,4110,同上
+owl-father,perilous-sweep,3004,危·下段：跳或躲开
+owl-father,perilous-sweep,3024,危·下段：跳或躲开
+owl-father,perilous-sweep,3090,危·下段：跳或躲开
+owl-father,fire-owl,3004,火枭：跳过或躲开
+owl-father,large-overhead-slash,3026,大幅度下劈：能弹，推荐最后一刻闪避；躲开算化解（你定 2026-12-26）
+owl-father,large-overhead-slash,3027,同上
+owl-father,large-overhead-slash,3091,同上
+genichiro-ashina,perilous-grab,3020,危·投技
+genichiro-ashina,perilous-grab,4100,危·投技（投技动画）
+genichiro-ashina,perilous-grab-phase-3,3009,危·投技（游戏文件标为投技，judge 170）
+genichiro-ashina,perilous-grab-phase-3,4110,危·投技（投技动画）
+genichiro-ashina,perilous-sweep,3007,危·下段：跳或躲开
+genichiro-ashina,perilous-sweep,3067,危·下段：跳或躲开
+genichiro-ashina,perilous-attack-follow-up,3067,跳劈后续里的危·下段（3067 按前后动作归到这几招）
+genichiro-ashina,perilous-attack-follow-up-phase-2,3067,同上
+genichiro-ashina,perilous-attack-follow-up-phase-3,3067,同上
+genichiro-ashina,floating-passage-phase-3,3067,同上
+genichiro-ashina,perilous-attack,3022,倒地后的危·突刺：不能识破，弹刀窗口极小，原地翻滚躲开（你定 2026-12-26）
+genichiro-ashina,lightning-of-tomoe-shot,3039,雷电：不能弹，只有雷反或躲开（你定 2026-12-26）
+genichiro-ashina,lightning-of-tomoe-slash,3042,同上
+genichiro-ashina,lightning-of-tomoe-smash,3043,同上
+genichiro-way-of-tomoe,perilous-grab,3009,危·投技（游戏文件标为投技，judge 170）
+genichiro-way-of-tomoe,perilous-grab,4110,危·投技（投技动画）
+genichiro-way-of-tomoe,perilous-sweep,3007,危·下段：跳或躲开
+genichiro-way-of-tomoe,perilous-sweep,3067,危·下段：跳或躲开
+genichiro-way-of-tomoe,mortal-blade,3085,不死斩：闪避或紫伞；躲开算化解（你定 2026-12-26）
+genichiro-way-of-tomoe,mortal-blade,3086,同上
+genichiro-way-of-tomoe,mortal-blade,3087,同上
+isshin-sword-saint,iai-perilous-sweep,3005,危·下段：跳或躲开
+isshin-sword-saint,cross-cut-short-perilous-sweep,3077,危·下段（这一招里只有横扫这一下）
+isshin-sword-saint,perilous-sweep-phases-2-3,100003006,危·下段：跳或躲开
+isshin-sword-saint,perilous-sweep-phases-2-3,100003014,危·下段：跳或躲开
+isshin-sword-saint,lightning-sweep,100003055,雷电：不能弹，只有雷反或躲开（你定 2026-12-26）
+isshin-sword-saint,lightning-cleave,100003056,雷电：不能弹，只有雷反或躲开（你定 2026-12-26；招式表原文“可以弹刀”来自 wiki）

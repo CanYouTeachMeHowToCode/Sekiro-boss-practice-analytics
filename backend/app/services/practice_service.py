@@ -1,5 +1,5 @@
 """M7 on the site (research/failure_attribution/plan_m7.md step 2; owner decisions D1-D7, 2026-12-25): each move's
-occurrences evaluated by the rules m7-e-v1, computed when asked from the stored occurrences, failures and hits, with no
+occurrences evaluated by the rules m7-e-v2, computed when asked from the stored occurrences, failures and hits, with no
 table of its own and no new analysis (D1). The rules are the analysis package's (gamelog/m7_rules.py: classify() and
 summarize_moves()), the same code research/game_state/occurrence_outcomes.py runs, so the numbers are the same."""
 from collections import defaultdict
@@ -9,7 +9,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import models as db
-from app.models.practice import BossPractice, MovePractice, PositionResponse, StrikePosition
+from app.models.practice import (BossPractice, FocusResponse, MovePractice, PositionResponse, Recommendation,
+                                 StrikePosition)
 
 KIND = {"下": "strike", "发": "shot"}           # m7_rules.label(): 下 a strike, 发 a shot
 
@@ -79,8 +80,9 @@ def practice(session: Session, user_id: int) -> list[BossPractice]:
             occurrences.append(o)
             if c["failure"] is not None:
                 failed.append({**o, "strikes": len(c["hits"]), **c["failure"]})
-    moves = defaultdict(list)
+    moves, summed = defaultdict(list), defaultdict(list)
     for m in m7_rules.summarize_moves(occurrences, failed):
+        summed[m["boss"]].append(m)
         moves[m["boss"]].append(MovePractice(
             move_id=m["move"], occurrences=m["n"], m6_hits=m["m6"], counts=dict(m["counts"]), success=m["success"],
             denominator=m["denominator"], rate=m["rate"],
@@ -90,4 +92,14 @@ def practice(session: Session, user_id: int) -> list[BossPractice]:
             responses=[PositionResponse(**_place(label), response=response, source=source, count=n)
                        for (label, response, source), n in m["responses"].items()]))
     return [BossPractice(boss_id=boss, rule=m7_rules.RULES, fights=b["fights"], failures_without_strike=b["dangling"],
-                         moves=moves[boss]) for boss, b in sorted(bosses.items())]
+                         moves=moves[boss], recommendations=[_recommendation(r) for r in m7_rules.recommend(summed[boss])])
+            for boss, b in sorted(bosses.items())]
+
+
+def _recommendation(r: dict) -> Recommendation:
+    return Recommendation(
+        **{k: r[k] for k in ("occurrences", "failed", "unhandled", "perfect", "guarded", "avoided", "out_of_reach",
+                             "success", "denominator", "rate")},
+        move_id=r["move"],
+        focus=StrikePosition(**_place(r["focus"]), count=r["focus_count"]) if r["focus"] else None,
+        focus_response=FocusResponse(**r["focus_response"]) if r["focus_response"] else None)

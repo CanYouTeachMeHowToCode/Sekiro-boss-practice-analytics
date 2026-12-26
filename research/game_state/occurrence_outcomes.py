@@ -16,7 +16,7 @@ import regress_hits as rh  # noqa: E402  (log_paths, content, SLUGS, REPO)
 
 sys.path.insert(0, str(rh.REPO / "analysis"))
 from sekiro_analysis.gamelog.m7_rules import (  # noqa: E402  (the rules m7-e-v1, shared with the site)
-    OUTCOMES, assess_met, classify, focus, label, outcome,
+    OUTCOMES, RULES, assess_met, classify, focus, label, outcome,
     rate_allowed, rate_counts, roles, summarize_moves, tally, unverified,
 )
 
@@ -249,7 +249,7 @@ def summary(occ, strikes):
                       "unknown_positions": m["unknown_positions"],
                       "focus": m["focus"], "focus_count": m["focus_count"], "responses": said})
     changed = sum(s["at"] is not None and s["at"] != min(c["at"] for c in s["causes"]) for s in strikes)
-    return {"rule": "m7-e-v1", "all": tally(occ), "moves": moves,
+    return {"rule": RULES, "all": tally(occ), "moves": moves,
             "first_changed": changed, "unknown_positions": sum(s["at"] is None for s in strikes),
             "multiple_causes": sum(len(s["causes"]) > 1 for s in strikes),
             "before_handled": sum(s["before_handled"] for s in strikes)}
@@ -294,19 +294,19 @@ def report(version, logs, rows, occ, strikes, guards, dangling, top=12):
     w("")
     fraction = f"{overall['success']}/{overall['denominator']}" if overall["denominator"] else "—"
     w(f"合计 {fraction}，化解率 {rate_text(c)}。成功含完美 {c['handled_perfect']}、格挡 {c['handled_guarded']}、"
-      f"躲开（推断）{c['avoided']}。分母另计失手 {c['failed']}、未化解 {c['unhandled']}。")
+      f"躲开（推断）{c['avoided']}、没碰到算化解 {c['out_of_reach']}。分母另计失手 {c['failed']}、未化解 {c['unhandled']}。")
     w(f"分母排除无代价接触 {c['neutral']}、接触证据不足 {c['met_unknown']}、没碰到 {c['not_reached']}、"
       f"连带 {c['punished']}、待核 {c['unverified']}、无逐击 {c['no_strike']}。")
     w("无判定接触按该击设计参数分类，实际躯干损失未知。成功加失手不足 5 次或招式不确定时不报该招化解率。")
     w("")
-    w("| Boss | 招式 | 来了 | M6 命中（率） | 完美 | 格挡 | 躲开（推断） | 失手 | 未化解 | 无代价 | 证据不足 | 没碰到 | 连带 | 待核 | 无逐击 | 化解率 |")
-    w("|" + "---|" * 16)
+    w("| Boss | 招式 | 来了 | M6 命中（率） | 完美 | 格挡 | 躲开（推断） | 没碰到算化解 | 失手 | 未化解 | 无代价 | 证据不足 | 没碰到 | 连带 | 待核 | 无逐击 | 化解率 |")
+    w("|" + "---|" * 17)
     for m in stats["moves"][:top]:
         c = m["counts"]
         rate = rate_text(c) if m["rate"] is not None else "—"
         w(f"| {m['boss']} | {m['name']} | {m['n']} | {m['m6']}（{pct(m['m6'], m['n']) if m['move'] else '—'}）| "
           f"{c['handled_perfect']} | {c['handled_guarded']} | "
-          f"{c['avoided']} | {c['failed']} | {c['unhandled']} | {c['neutral']} | {c['met_unknown']} | "
+          f"{c['avoided']} | {c['out_of_reach']} | {c['failed']} | {c['unhandled']} | {c['neutral']} | {c['met_unknown']} | "
           f"{c['not_reached']} | {c['punished']} | {c['unverified']} | {c['no_strike']} | {rate} |")
     w("")
     w("## 失手从哪一下开始")

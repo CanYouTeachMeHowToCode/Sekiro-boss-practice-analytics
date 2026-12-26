@@ -36,6 +36,7 @@ TABLES = {
     "non_physical_attacks.csv": "engine/non_physical_attacks.csv",
     "attack_posture.csv": "engine/attack_posture.csv",
     "m7_met_stam.csv": "semantic/m7_met_stam.csv",       # M7 option E: the reviewed contacts that cost posture
+    "m7_out_of_reach.csv": "semantic/m7_out_of_reach.csv",   # M7 m7-e-v2: handled when they never reach Wolf
 }
 LOG = Path(__file__).parent / "data" / "companion_phase3_lightning.csv.gz"
 # 76 s of the owner's second fight of 2026-12-02 (game numbers only): the first deathblow, the bird, a Mikiri Counter that
