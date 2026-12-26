@@ -78,8 +78,8 @@ The site runs as an invitation-only test until February 2027; the public launch 
 * ✅ **Every boss move (M5):** read from the game's memory instead of the video; the boss's animation agreed with the developer-menu overlay in 94.7% of the frames. Detecting every move from video alone is paused at 90% recall and 88% precision.
 * ✅ **Per-move counts (M6):** how often each move came, how often it hit and the hit rate, per fight and over all fights.
 * ✅ **More bosses:** Owl (Father), Genichiro, Way of Tomoe and Isshin, the Sword Saint, each through the same ground-truth pipeline as Genichiro (catalog from the battle AI, completeness review of every animation entry, moveset rebuilt and approved) and measured before the site takes their fights.
-* 🚧 **Player responses (M8, current):** the same log holds Wolf's own animations, so deflects, guards, Mikiri Counters, jumps, dodges and hits can be read rather than guessed ([plan](research/failure_attribution/plan_m8.md)).
-* ⬜ **Practice recommendations (M7):** explainable suggestions from the observed counts, once the responses are known.
+* ✅ **Player responses (M8):** the same log holds Wolf's own animations, so the response to every hit (deflect, guard, Mikiri Counter, Lightning Reversal, dodge, jump) is read rather than guessed ([plan](research/failure_attribution/plan_m8.md)). The fight report shows each move's strikes as one bar: caught, missed you, met with no HP lost, hit you. Responses inferred from Wolf's last action are shown to admins only for now.
+* 🚧 **Practice recommendations (M7, current):** explainable suggestions from the observed counts and responses ([plan draft](research/failure_attribution/plan_m7.md)).
 * ✅ **Moves rendered from the game files:** every catalog move as a clip, from the game's model and animation data, for reviewing and naming moves without recording them.
 
 ### Where It Is Going
@@ -96,7 +96,7 @@ V5    Can this work across games?          → multi-game platform
 ```
 
 * **V3.1** builds verified boss data from the game itself, through runtime instrumentation and targeted reverse engineering, starting with Genichiro.
-* **V4** analyzes each fight: the failures and the moves behind them, every boss move and how often each one hit. Next come the player's responses (M8) and practice recommendations (M7), then more bosses and the public launch. Knowing how often each move actually occurred, and how it was handled, makes true per-move success rates and explainable recommendations possible.
+* **V4** analyzes each fight: the failures and the moves behind them, every boss move and how often each one hit. It now also reads the player's response to every hit (M8). Next come practice recommendations (M7), then more bosses and the public launch. Knowing how often each move actually occurred, and how it was handled, makes true per-move success rates and explainable recommendations possible.
 * **V5** extends the platform beyond Sekiro, starting with Black Myth: Wukong.
 
 The long-term goal is to turn gameplay footage into trustworthy, explainable boss-practice analytics with as little manual input as possible.

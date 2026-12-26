@@ -1,6 +1,6 @@
 # Sekiro Agent
 
-**Research prototype · A0 offline replay (complete) · A1 shadow mode (offline checks pass, live run pending) · Genichiro, Way of Tomoe**
+**Research prototype · A0 offline replay (complete) · A1 shadow mode (complete: live run passed 2026-12-20) · A2 perfect deflects (started 2026-12-20: offline, tests and live dry runs only) · Genichiro, Way of Tomoe**
 
 Can we warn about an upcoming attack using only the frames seen so far, then cancel the pending response if the boss changes course?
 
@@ -125,12 +125,17 @@ The live run writes `session_<id>.csv` (the rows it read, companion format plus 
 | `valid_but_attack_not_covered` | the data is sound, but no hit of the attack was allowed and reached; the reason says why (never seen, all dropped, all blocked with their reasons, or allowed but withdrawn) |
 | `capture_or_replay_problem` | something above failed; the problems are listed in the order found. The exit code is 1 |
 
-**Shortest live run.** In PowerShell, from this checkout, with Sekiro 1.06: start the first command, fight one Way of Tomoe rematch as usual with him locked on, quit the game (or press Ctrl+C in the window), then run the second. Nothing needs labelling; the run stays outside the repository.
+**Shortest live run.** In PowerShell, from a checkout of `dev`, with Sekiro 1.06 running and the save loaded (Wolf on screen): the status line reads, for 5 s and read-only, whether Kuro's Charm is given back and the Demon Bell rung (run it again if it only says `no Wolf`); then the live command records. Fight one Way of Tomoe rematch as usual with him locked on, quit the game (or press Ctrl+C in the window), wait for the summary, then run the check in the same window. Only one reader at a time; nothing needs labelling; the run stays outside the repository.
 
 ```powershell
-$run = Join-Path $env:LOCALAPPDATA ("SekiroA1\" + (Get-Date -Format "yyyy-MM-dd_HHmmss"))
-python -m research.sekiro_agent.shadow live --out $run --sample-hz 120
-python -m research.sekiro_agent.shadow check --out $run
+$run = Join-Path $env:LOCALAPPDATA ("SekiroA1-" + (Get-Date -Format "yyyy-MM-dd_HHmmss"))
+New-Item -ItemType Directory -Path $run | Out-Null
+python -I research/game_state/game_status.py watch 5 "$run\status.jsonl"
+python -m research.sekiro_agent.shadow live --out "$run" --sample-hz 120 --attack 3004 --lead-ms 100
+```
+
+```powershell
+python -m research.sekiro_agent.shadow check --out "$run"
 ```
 
 ### Before the first live run (review of 2026-12-19)
@@ -147,7 +152,14 @@ Also from the review: `reached` now says how long after the warning and whether 
 
 On the owner's 2026-12-09 development log (local, not the M8 measurement): `3004` seen 18 times, 10 `would_press` and 10 `reached`, 8 dropped, none withdrawn or late; every press blocked by `focus`, which old logs do not have.
 
-**Not verified yet.** No live run against the game. Read and decision latency, sampling intervals and the share of unknown checks on the live game are unmeasured. The lead is still A0's 100 ms of animation time; when a press would actually have to be sent is A2's question.
+**Live run (2026-12-20): passed** (owner, after an independent review). One Way of Tomoe rematch at 120 Hz, lead 100 ms, commit `6bb2761`. Kuro's Charm given back and the Demon Bell rung: both player-confirmed, neither checked automatically (the status check ran at the title screen and read no Wolf); later sessions read them once Wolf has loaded and bind them to the session. `check`: `pass`. Three things stay apart: the agent's simulated permission (`would_press` with `press: true`; A1 sent no input at all), the attack reaching its window (`reached`: Tomoe's animation reached the hit's damage window), and what the owner's own response did.
+
+- **Reads.** 21,877 in 182.4 s, 119.94 Hz (119.95 while Tomoe was loaded). 11 skipped slots: 6 before Tomoe appeared, 5 in three places while she was loaded (0.5 s after she appeared, and twice in the wind-up of another attack), none near a `3004`. Observation age p50 0.35 ms, p99 1.04 ms, max 24.9 ms (one slow read); read to decision p50 0.39 ms, p99 1.18 ms, max 25.2 ms; CPU 5.5% of one core.
+- **Decisions.** Nothing sent. The replay gives the live run's 46 records one for one (`check`, and a separate `replay --decisions`). `3004` played four times: twice in full, where each of the 4 hits got its simulated permission 100 ms of animation time before its window, all four checks passing, and reached that window 99.9-100.6 ms later; twice cut by the owner's attacks at 0.233 s, before any warning (`dropped`). No warning blocked, withdrawn, late, duplicated or unresolved.
+- **Data.** The tracker counted one discontinuity, 0.8 s after Tomoe appeared and before any attack; no boss read was missing while she was loaded (the 65 reads without her record came after she died).
+- **The owner's responses to those four hits** (the owner's play, not the agent's): read from Wolf's animations and the game's settlement, with M8's per-hit reading agreeing to within 8 ms: a guard (raised 0.234 s before contact, past the 0.2 s window; 122 HP lost), then three perfect deflects.
+
+Not measured: game frame time, and a run at 60 Hz on the live game.
 
 ### Sampling rate: 60 and 120 Hz (2026-12-19)
 
@@ -163,26 +175,26 @@ A second read per game frame can see a new state sooner: on average 4.17 ms inst
 
 **Verified offline (2026-12-19).** 61 tests: the 47 above and 14 for sampling (76 since the review fixes: 15 more, and the synthetic A1 rows now carry the age a live run writes). On the ideal 120 Hz input the full and even streams warn at 100.00 ms and the odd stream at 108.33 ms, 8.33 ms later; the same odd slots replayed on a clock of their own would show 0 ms. A 60 Hz game read at 120 Hz repeats every state and still warns once per hit, the phase that reads the new state second warning 8.33 ms later. A play cut after its warning is cancelled, and a recording cut mid-play leaves its hits unresolved, in all three streams. Skipped slots keep their times. The same animation played twice pairs each play with its own; a play one stream missed does not shift the others. Every prefix of each stream gives its events. The fixture split into even and odd gives A0's sparse check again (shortest lead 83.0 and 82.1 ms). The schedule skips overdue slots, a fake 120 Hz session records every read's timing and replays to its own records, and the scan of the agent's sources (now including `sampling.py`) finds no input or memory-writing call. On the owner's two 60 Hz development logs, split into 30 Hz streams as a check of the tool, all 188 hits pair with none unmatched or renumbered.
 
-**Not measured yet.** No 120 Hz recording and no native run exist. CPU cost, game frame time, scheduling at 120 Hz and the leads it gives are unknown.
+**Measured on the live run (2026-12-20).** The same fight's three streams: 42 hits and 30 warnings, all paired in both 60 Hz phases, with no warning missed or added and no outcome changed. The 60 Hz phases warned 0-10 ms later (median 7.5 and 0 ms; 120 Hz was earlier on 18 and 12 of the 30 warnings, never later); shortest lead 98.8 ms at 120 Hz, 89.6 and 90.6 ms at 60 Hz. CPU 5.5% of one core. Not measured yet: game frame time, and the native runs.
 
 **Shortest live steps.** (1) The live run above at 120 Hz: `check` writes its same-fight comparison. (2) Later, during normal practice, sessions at 60, 120, 120 and 60 Hz, then `sampling runs` on their summaries. Nothing needs labelling.
 
-## A2: perfect deflects (not started)
+## A2: perfect deflects (started 2026-12-20, dry only)
 
-The goal (owner, 2026-12-19), on normal and hard difficulty alike: every melee hit that would touch Wolf and can be deflected with the sword gets a perfect deflect. A plain guard is a failure, even without HP lost. No holding the guard as a fallback and no mashing: one new press per hit, its release scheduled when it is pressed. The first version handles Tomoe's `3004` only, standing at close range, locked on. The design, the mechanics checked against the game files and the owner's logs, the interfaces and the verification plan are in [ARCHITECTURE.md](ARCHITECTURE.md) ("A2 完美弹开").
+The goal (owner, 2026-12-19), on normal and hard difficulty alike: every melee hit that would touch Wolf and can be deflected with the sword gets a perfect deflect. A plain guard is a failure, even without HP lost. No holding the guard as a fallback and no mashing: one new press per hit, its release scheduled when it is pressed. The first version handles Tomoe's `3004` only, standing at close range, locked on. A2 to A8 are developed and tested on the owner's double-hard save (Kuro's Charm given back, Demon Bell rung); normal mode is re-checked with a frozen version and reported apart, and a double-hard success never stands in for it. Each session records the charm and the bell (`game_status.py`: checked; otherwise the owner's word or unknown). The design, the mechanics checked against the game files and the owner's logs, the interfaces and the verification plan are in [ARCHITECTURE.md](ARCHITECTURE.md) ("A2 完美弹开").
 
-A2 starts only on the owner's go, after a live A1 run has been checked. Each step passes before the next:
+The owner started A2 on 2026-12-20, after the live A1 run was checked, for offline development, automated tests and live dry runs only: no real key is sent, no input driver installed and the physical keys are not read. The input device, reading the owner's guard key and every step that sends input each need the owner's separate authorisation. Each step passes before the next:
 
 1. **A separate local controller.** Not the companion, not this package's shadow. Dry by default; sending needs the owner's authorisation for that session.
 2. **Stopping first.** A manual stop, losing focus or the target, stale observations and the process ending cancel what is pending and release every input.
 3. **Input calibration.** The shortest hold the game always reads, the release-to-next-press gap and the delay from a press to Wolf's guard animation, as distributions.
 4. **`3004`'s first hit, then both hits of one play.** Every attempt is kept: missed, not sent, early, late, guard, hit, no contact, the owner stepping in. A first success and stability across fights are reported apart.
 
-Already shown by the game files and the owner's logs: a short press keeps the whole window (the guard cannot be let go before 0.3 s; 76 of 76 releases in the logs came at 0.299 s or later); pressing again during a raise that touched nothing is penalised, after a melee deflect it is not; and the owner deflected both hits of all 5 uncut `3004` plays the same way, the second press inside the first deflect's 0.3 s stretch (`299060`) and the guard raised again by the game at its end. Not known yet: the press-to-guard delay, the shortest hold and the re-press gap.
+Already shown by the game files and the owner's logs: a short press keeps the whole window (the guard cannot be let go before 0.3 s; 76 of 76 releases in the logs came at 0.299 s or later); pressing again during a raise that touched nothing is penalised, after a melee deflect it is not; and the owner deflected both hits of all 5 uncut `3004` plays the same way, the second press inside the first deflect's 0.3 s stretch (`299060`) and the guard raised again by the game at its end. The live A1 run (2026-12-20) added two full plays: the same sequence once more, the game raising the guard 0.317 s after the first deflect's reaction; and a first hit guarded (raised 0.234 s before contact), after which a press during the guard's reaction raised `50203002` directly, 0.216 s into it and without `299060`, and deflected the second. Not known yet: the press-to-guard delay, the shortest hold and the re-press gap.
 
 ## Where this goes
 
-1. **Observe.** Replay logs (A0, complete), then run in shadow mode (A1, offline checks pass, live run pending) with decisions recorded only. Player inputs are not read yet; Wolf's animations are.
+1. **Observe.** Replay logs (A0, complete), then run in shadow mode (A1, complete: one live run passed on 2026-12-20) with decisions recorded only. Player inputs are not read yet; Wolf's animations are.
 2. **Act.** Calibrate input with a separate local controller, then perfect-deflect one attack, `3004`: its first hit, then both (a guard counts as a failure). Evaluate melee defense, aiming for 95% on common attacks, with projectiles and rare moves as a separate task. Start conservative single attacks once basic defense and safe stopping hold up, then win the rematch independently. Keep all active controls outside the companion.
 3. **First no-damage win (A8, planned).** Beat the Way of Tomoe rematch once on its own, without Wolf losing HP. This follows the first independent win and runs in parallel with the post-fight evaluation (A7). It does not wait for the projectile and rare-move task (A4) or for automatic re-entry, which comes before unattended batches. A first no-damage win and consistent no-damage play are judged separately. [Test plan and modes](ARCHITECTURE.md)
 4. **Learn if useful.** Compare a learned tactical policy against a frozen rule policy with the same observations, controller and test protocol. Keep deterministic timing and arbitration in both versions.

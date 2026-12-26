@@ -11,13 +11,15 @@ import FailureBars from "../components/FailureBars";
 import FailureClip from "../components/FailureClip";
 import LoginPrompt from "../components/LoginPrompt";
 import MoveCountsTable from "../components/MoveCountsTable";
+import MoveHitsTable from "../components/MoveHitsTable";
 import MoveName from "../components/MoveName";
 import { bossName } from "../i18n/content";
 import { formatPhase, useLanguage } from "../i18n/language";
 import type { Language, MessageKey, Translate } from "../i18n/language";
-import type { AdminFightReport, Boss, Fight, FightFailure, FightOccurrence, FightReport } from "../types";
+import type { AdminFightReport, Boss, Fight, FightFailure, FightHit, FightOccurrence, FightReport } from "../types";
 import { clipMarks } from "../utils/clipMarks";
 import { fightChecks, fightName, fightRejectReason, isFightPending } from "../utils/fights";
+import { hitLabel, hitNumbers, outcomesText, responseText, someHidden, someInferred } from "../utils/hits";
 import { moveCounter, moveLabel } from "../utils/moves";
 import {
   REPORT_POLL_MS,
@@ -75,18 +77,21 @@ function FailureItem({
   bossId,
   boss,
   clipSrc,
+  from,
 }: {
   failure: FightFailure;
   failures: FightFailure[];
   bossId: string;
   boss: Boss | null;
   clipSrc: ClipSource;
+  /** The strikes it came from, as text (M8); null without the per-strike analysis. */
+  from: string | null;
 }) {
   const { language, t } = useLanguage();
   const [showClip, setShowClip] = useState(false);
   const counter = failure.sure && failure.move_id ? moveCounter(boss, failure.move_id, language) : null;
   return (
-    <li className={`failure-item ${failure.sure ? "sure" : "unsure"}`}>
+    <li id={`failure-${failure.id}`} className={`failure-item ${failure.sure ? "sure" : "unsure"}`}>
       <p className="failure-heading">
         <span className="failure-time">{formatClock(failure.time_s)}</span>
         <span>{formatPhase(failure.phase, language)}</span>
@@ -109,6 +114,7 @@ function FailureItem({
           })}
         </p>
       )}
+      {from && <p className="failure-from">{t("report.failure.fromHits", { hits: from })}</p>}
       {failure.has_clip && failure.clip_start_s !== null && (
         <>
           <button type="button" className="btn btn-small" onClick={() => setShowClip((v) => !v)}>
@@ -218,13 +224,51 @@ function RecordingSection({ fight, onUploaded }: { fight: Fight; onUploaded: (fi
   );
 }
 
+/** One strike under its move in the timeline: its place, the response when the viewer gets it, what happened, and the
+ * failure it led to. */
+function HitRow({ hit, n, failure }: { hit: FightHit; n: number; failure: { index: number; time_s: number } | null }) {
+  const { t } = useLanguage();
+  const response = responseText(hit, t);
+  return (
+    <li className={hit.failure_id ? "hit-cost" : undefined}>
+      <span className="hit-label">{hitLabel(hit, n, t)}</span>
+      {response && <span className={`hit-response hit-${hit.source}`}>{response}</span>}
+      <span className="hit-outcome">{outcomesText(hit.outcomes, t)}</span>
+      {failure && hit.failure_id && (
+        <a className="hit-failure" href={`#failure-${hit.failure_id}`}>
+          {t("hits.toFailure", { n: failure.index + 1, time: formatClock(failure.time_s) })}
+        </a>
+      )}
+    </li>
+  );
+}
+
 function Report({ report, boss, clipSrc }: { report: FightReport; boss: Boss | null; clipSrc: ClipSource }) {
   const { language, t } = useLanguage();
-  const { failures, occurrences, by_move: byMove } = report;
+  const { failures, occurrences, by_move: byMove, hits, by_move_hits: byMoveHits } = report;
   const bossId = report.fight.boss_id;
   const count = (type: string) => failures.filter((f) => f.type === type).length;
   const unsure = (type: string) => failures.filter((f) => !f.sure && f.type === type).length;
   const uncertainFailures = { damage: unsure("damage"), posture_break: unsure("posture_break"), death: unsure("death") };
+  // the strikes (M8): their place under their move, the failures they led to, and the moves they came in
+  const numbers = hitNumbers(hits);
+  const failureAt = new Map(failures.map((f, index) => [f.id, { index, time_s: f.time_s }]));
+  const occurrenceOf = new Map(occurrences.map((o) => [o.id, o]));
+  const hitsOf = (occurrenceId: string) => hits.filter((h) => h.occurrence_id === occurrenceId);
+  const fromText = (f: FightFailure) => {
+    const mine = hits.filter((h) => f.hit_ids.includes(h.id));
+    if (!report.hits_analyzed || mine.length === 0) return null;
+    return mine
+      .map((h) => {
+        const o = occurrenceOf.get(h.occurrence_id);
+        return t("report.failure.fromHit", {
+          move: o ? occurrenceMove(o, boss, language, t) : "—",
+          hit: hitLabel(h, numbers.get(h.id) ?? 1, t),
+          time: formatClock(h.contact_s ?? h.start_s),
+        });
+      })
+      .join(t("listSeparator"));
+  };
 
   return (
     <>
@@ -265,6 +309,22 @@ function Report({ report, boss, clipSrc }: { report: FightReport; boss: Boss | n
         )}
       </section>
 
+      <section className="hits-by-move">
+        <h2>{t("hits.heading")}</h2>
+        {!report.hits_analyzed ? (
+          <p>{t("hits.notAnalyzed")}</p>
+        ) : hits.length === 0 ? (
+          <p>{t("hits.none")}</p>
+        ) : (
+          <>
+            <p>{t("hits.intro")}</p>
+            {someInferred(hits, byMoveHits) && <p>{t("hits.inferred")}</p>}
+            <MoveHitsTable rows={byMoveHits} bossId={bossId} boss={boss} />
+            {someHidden(hits, byMoveHits) && <p className="notice">{t("hits.hidden")}</p>}
+          </>
+        )}
+      </section>
+
       <section className="failure-list">
         <h2>{t("report.failures")}</h2>
         {failures.length === 0 ? (
@@ -272,7 +332,15 @@ function Report({ report, boss, clipSrc }: { report: FightReport; boss: Boss | n
         ) : (
           <ol>
             {failures.map((f) => (
-              <FailureItem key={f.id} failure={f} failures={failures} bossId={bossId} boss={boss} clipSrc={clipSrc} />
+              <FailureItem
+                key={f.id}
+                failure={f}
+                failures={failures}
+                bossId={bossId}
+                boss={boss}
+                clipSrc={clipSrc}
+                from={fromText(f)}
+              />
             ))}
           </ol>
         )}
@@ -281,18 +349,34 @@ function Report({ report, boss, clipSrc }: { report: FightReport; boss: Boss | n
       <section className="fight-timeline">
         <h2>{t("fight.timeline")}</h2>
         <p>{t("fight.timeline.intro", { boss: boss ? bossName(boss, language) : t("fight.theBoss") })}</p>
+        {report.hits_analyzed && hits.length > 0 && <p>{t("fight.timeline.hits")}</p>}
         {occurrences.length === 0 ? (
           <p>{t("fight.timeline.none")}</p>
         ) : (
           <ol className="timeline-list">
-            {occurrences.map((o) => (
-              <li key={o.id} className={o.hit ? "timeline-hit" : undefined}>
-                <span className="failure-time">{formatClock(o.start_s)}</span>
-                <span className="timeline-phase">{formatPhase(o.phase, language)}</span>
-                <span className="timeline-move">{occurrenceMove(o, boss, language, t)}</span>
-                {o.hit && <span className="timeline-badge">{t("fight.timeline.hit")}</span>}
-              </li>
-            ))}
+            {occurrences.map((o) => {
+              const mine = hitsOf(o.id);
+              return (
+                <li key={o.id} className={o.hit ? "timeline-hit" : undefined}>
+                  <span className="failure-time">{formatClock(o.start_s)}</span>
+                  <span className="timeline-phase">{formatPhase(o.phase, language)}</span>
+                  <span className="timeline-move">{occurrenceMove(o, boss, language, t)}</span>
+                  {o.hit && <span className="timeline-badge">{t("fight.timeline.hit")}</span>}
+                  {mine.length > 0 && (
+                    <ol className="hit-list">
+                      {mine.map((h) => (
+                        <HitRow
+                          key={h.id}
+                          hit={h}
+                          n={numbers.get(h.id) ?? 1}
+                          failure={h.failure_id ? failureAt.get(h.failure_id) ?? null : null}
+                        />
+                      ))}
+                    </ol>
+                  )}
+                </li>
+              );
+            })}
           </ol>
         )}
       </section>

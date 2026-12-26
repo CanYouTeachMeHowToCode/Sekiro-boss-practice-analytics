@@ -4,13 +4,19 @@ Run: python -m pytest research/game_state/tests"""
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "research/game_state"))
 import regress_hits as rh  # noqa: E402
 
 
-def hit(t, anim, response="deflect", failure=None, number=1, outcomes=("contact",)):
-    return [t, anim, number, "attack", response, [], list(outcomes), t, None, None, failure]
+def hit(t, anim, response="deflect", failure=None, number=1, outcomes=("contact",), **more):
+    """A snapshot's hit row, in the order of rh.HIT; `more` sets any other field by its name."""
+    values = {"time_s": t, "animation": anim, "number": number, "kind": "attack", "response": response, "flags": [],
+              "outcomes": list(outcomes), "contact_s": t, "press_s": None, "repress": None, "failure": failure,
+              "move": "slash", "tool": None, "press": None, "press_window": None, **more}
+    return [values[k] for k in rh.HIT]
 
 
 def snap(*fights):
@@ -84,4 +90,45 @@ def test_a_snapshot_of_the_repositorys_excerpts_compares_equal_to_itself():
     s = rh.snapshot(rh.log_paths())
     assert len(s["logs"]) == len(list((REPO / "backend/tests/data").glob("*.csv.gz")))
     assert s["fights"] and all(f["hits"] for f in s["fights"])
+    assert all(len(h) == len(rh.HIT) and h[rh.HIT.index("move")] for f in s["fights"] for h in f["hits"])
     assert rh.changes(s, s) == []
+
+
+# --- every field of a hit (Codex's review of 2026-12-22; owner, 2026-12-25) -----------------------------------------
+
+@pytest.mark.parametrize("field,value", [
+    ("repress", "unsettled"),        # a verdict becomes unverified: what a tester sees and M7 counts
+    ("kind", "bullet"),              # Strike n becomes Shot n
+    ("contact_s", 1.4),              # M7's first cause, and the time the failure's "From" line shows
+    ("press_s", 0.2),
+    ("move", "other-move"),          # the hit moved to another move's occurrence: the per-move tables
+    ("tool", 704),
+    ("press", 50203005),
+    ("press_window", False),
+])
+def test_a_change_of_any_one_field_of_a_hit_is_reported(field, value):
+    base = {"press_s": 0.1, "press": 50203000, "press_window": True}
+    old = snap(fight([hit(1.0, 3000, **base)]))
+    new = snap(fight([hit(1.0, 3000, **{**base, field: value})]))
+    assert [c[0] for c in rh.changes(old, new)] == [f"{field} changed"]
+
+
+def test_a_time_within_a_frame_is_no_change():
+    old = snap(fight([hit(1.0, 3000, press_s=0.1)]))
+    new = snap(fight([hit(1.0, 3000, contact_s=1.01, press_s=0.11)]))
+    assert rh.changes(old, new) == []
+
+
+def test_an_old_snapshot_without_the_new_fields_is_compared_on_what_it_keeps():
+    row = hit(1.0, 3000, tool=704, press=50203000, press_window=True)
+    old = snap(fight([row[:11]]))        # taken before move, tool, press and press_window were kept
+    new = snap(fight([row]))
+    assert rh.changes(old, new) == []
+    assert "the old snapshot keeps no move, tool, press, press_window per hit: not compared" in \
+        rh.report(old, new, n_segments=0)
+
+
+def test_what_changes_the_evidence_comes_before_the_press_timing():
+    old = snap(fight([hit(1.0, 3000), hit(10.0, 3001, press_s=0.1)]))
+    new = snap(fight([hit(1.0, 3000, repress="unsettled"), hit(10.0, 3001, press_s=0.3)]))
+    assert [g[0] for g in rh.groups(rh.changes(old, new))] == ["repress changed", "press_s changed"]

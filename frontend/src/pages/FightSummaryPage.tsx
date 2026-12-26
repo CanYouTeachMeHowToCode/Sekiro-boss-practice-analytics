@@ -6,10 +6,12 @@ import { useAuth } from "../auth/authContext";
 import FailureBars from "../components/FailureBars";
 import LoginPrompt from "../components/LoginPrompt";
 import MoveCountsTable from "../components/MoveCountsTable";
+import MoveHitsTable from "../components/MoveHitsTable";
 import MoveName from "../components/MoveName";
 import { bossName } from "../i18n/content";
 import { useLanguage } from "../i18n/language";
 import type { Boss, FightSummary } from "../types";
+import { someInferred } from "../utils/hits";
 import { FAILURE_KINDS, cameHitText, failuresOf, sharePercent } from "../utils/moveCounts";
 import { moveCounter } from "../utils/moves";
 import { formatUploadTime } from "../utils/recordings";
@@ -96,6 +98,22 @@ export function BossSummary({ summary, boss }: { summary: FightSummary; boss: Bo
         <MoveCountsTable rows={summary.by_move} bossId={bossId} boss={boss} />
         {summary.uncertain_occurrences > 0 && (
           <p>{t("fight.byMove.uncertain", { count: summary.uncertain_occurrences })}</p>
+        )}
+      </section>
+
+      <section className="hits-by-move">
+        <h3>{t("hits.heading")}</h3>
+        {summary.hits_fights === 0 ? (
+          <p>{t("summary.hits.none")}</p>
+        ) : (
+          <>
+            <p>{t("summary.hits.intro")}</p>
+            {someInferred([], summary.by_move_hits) && <p>{t("summary.hits.inferred")}</p>}
+            {summary.hits_fights < summary.fights && (
+              <p className="recording-meta">{t("summary.hits.coverage", { n: summary.hits_fights, m: summary.fights })}</p>
+            )}
+            <MoveHitsTable rows={summary.by_move_hits} bossId={bossId} boss={boss} />
+          </>
         )}
       </section>
     </section>

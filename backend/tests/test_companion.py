@@ -4,6 +4,7 @@ A token is shown once and stored only as a hash; it can upload fights and list i
 revoked token stops at once. Fights, like recordings, are only ever seen or changed by their owner. The worker
 analyses a log with the real analysis (sekiro_analysis.gamelog), on a 57 s phase-3 stretch the owner recorded.
 """
+import dataclasses
 import gzip
 import io
 import zlib
@@ -312,7 +313,7 @@ def test_a_log_without_castle_genichiro_is_rejected(client, seeded_session):
     upload(app_client(new_token(client)), body=gz(wolf_only))
     row = jobs.process_next_fight(seeded_session, GameLogAnalyzer())
     assert row.status == "rejected" and row.reject_code == "not_genichiro"
-    assert row.failures == [] and row.occurrences == []
+    assert row.failures == [] and row.occurrences == [] and row.hits == [] and row.hits_version is None
 
 
 class BrokenAnalyzer:
@@ -326,7 +327,7 @@ def test_a_failed_analysis_keeps_nothing(client, seeded_session):
     upload(app_client(new_token(client)))
     row = jobs.process_next_fight(seeded_session, BrokenAnalyzer())
     assert row.status == "failed" and "boom" in row.error
-    assert row.failures == [] and row.occurrences == []
+    assert row.failures == [] and row.occurrences == [] and row.hits == [] and row.hits_version is None
 
 
 def test_a_move_the_boss_does_not_have_fails_the_fight(client, seeded_session):
@@ -364,9 +365,342 @@ def test_a_fight_left_half_done_goes_back_to_the_queue(client, seeded_session):
     row = seeded_session.scalar(select(db.Fight))
     row.status = "processing"
     row.failures.append(db.FightFailure(time_s=1.0, type="damage", phase=1, sure=False, candidates=[], events=[]))
+    row.hits_version = "log-v2"
     seeded_session.commit()
     jobs.recover_interrupted(seeded_session)
-    assert row.status == "queued" and row.failures == []
+    assert row.status == "queued" and row.failures == [] and row.hits == [] and row.hits_version is None
+
+
+# --- the hits of a fight (M8 on the site: research/failure_attribution/plan_m8_product.md, item 2) -------------------
+
+EXCERPTS = [(LOG, "genichiro-ashina", "0.1.0"), (OWL_LOG, "owl-father", "0.3.0"),
+            (ISSHIN_LOG, "isshin-sword-saint", "0.4.0"), (TOMOE_LOG, "genichiro-way-of-tomoe", "0.4.0")]
+
+
+def analysed(client, seeded_session, log=LOG, boss="genichiro-ashina", app_version="0.4.0", analyzer=None, **params):
+    """A fight the app uploaded and the worker analysed: its row."""
+    fight_id = upload(app_client(new_token(client)), body=log.read_bytes(), boss=boss, app_version=app_version,
+                      **params).json()["id"]
+    row = jobs.process_next_fight(seeded_session, analyzer or GameLogAnalyzer())
+    assert row is not None and row.id == int(fight_id)
+    return row
+
+
+def stored(row):
+    """Each stored hit, with the times of the occurrence and the failure rows it is linked to."""
+    return [(h.start_s, h.number, h.animation, h.kind, h.phase, h.response, h.outcomes, h.contact_s, h.press_s,
+             h.occurrence.start_s, h.failure.time_s if h.failure else None) for h in row.hits]
+
+
+def expected(fight):
+    """The same of the analysis's hits, through its own indexes."""
+    return [(h.time_s, h.number, h.animation, h.kind, h.phase, h.response, list(h.outcomes), h.contact_s, h.press_s,
+             fight.occurrences[h.occurrence].start_s, fight.failures[h.failure].time_s if h.failure is not None else None)
+            for h in fight.hits]
+
+
+@pytest.mark.parametrize("log,boss,app_version", EXCERPTS, ids=[b for _, b, _ in EXCERPTS])
+def test_the_worker_stores_every_hit_linked_to_its_own_occurrence_and_failure(client, seeded_session, log, boss,
+                                                                              app_version):
+    row = analysed(client, seeded_session, log, boss, app_version)
+    fight = GameLogAnalyzer().analyze(log, boss)[0]
+    assert row.status == "done" and row.hits_version == row.analysis_version == "log-v2", row.error
+    assert len(row.hits) == len(fight.hits) > 0 and stored(row) == expected(fight)
+    assert len(row.failures) == len(fight.failures) and len(row.occurrences) == len(fight.occurrences)
+    assert [f.unmatched for f in row.failures] == [[] for _ in fight.failures] and row.unmatched_responses == []
+
+
+def test_the_quad_shot_and_two_hits_of_one_failure_as_in_the_plan(client, seeded_session):
+    """The examples of plan_m8_product.md section 1: Isshin's quad shot, three shots deflected and the fourth guarded at
+    a cost, a failure; Owl's slash combo, two hits whose damage is one failure."""
+    isshin = analysed(client, seeded_session, ISSHIN_LOG, "isshin-sword-saint", client_fight_id="fight-isshin")
+    shots = [h for h in isshin.hits if h.animation == 100003018][:4]
+    assert [(h.number, h.kind, h.response, h.outcomes) for h in shots] == [
+        (1, "bullet", "deflect", ["contact"]), (2, "bullet", "deflect", ["contact"]),
+        (3, "bullet", "deflect", ["contact"]), (4, "bullet", "guard", ["damage"])]
+    assert len({h.occurrence_id for h in shots}) == 1 and [h.failure_id is not None for h in shots] == [False] * 3 + [True]
+    assert shots[3].failure.move.slug == "quad-shot" and shots[3].failure.time_s == pytest.approx(89.42, abs=0.01)
+    assert all(h.start_s < h.contact_s for h in shots)                  # a shot: fired, then it met Wolf
+
+    owl = analysed(client, seeded_session, OWL_LOG, "owl-father", "0.3.0", client_fight_id="fight-owl")
+    combo = [h for h in owl.hits if h.failure and h.failure.time_s == pytest.approx(65.72, abs=0.01)]
+    assert [(h.animation, h.response, h.outcomes) for h in combo] == [(3000, "none", ["damage"]),
+                                                                       (3001, "guard", ["damage"])]
+    assert len({h.failure_id for h in combo}) == 1 and len(combo[0].failure.events) == 2
+
+
+def test_hits_name_the_rows_made_for_them_whatever_order_those_are_stored_in(client, seeded_session):
+    """Review 1 of plan item 1: failures and occurrences are stored sorted by time, so a place among the stored ones is
+    not the analysis's index. Here the analysis lists its last failure and last occurrence first, and the hit names them."""
+    class LastFirst:
+        version = "log-v2"
+
+        def analyze(self, log, boss):
+            fight = GameLogAnalyzer().analyze(log, boss)[0]
+            hit = dataclasses.replace(fight.hits[0], occurrence=0, failure=0)
+            return [dataclasses.replace(fight, failures=fight.failures[::-1], occurrences=fight.occurrences[::-1],
+                                        hits=(hit,))]
+
+    row = analysed(client, seeded_session, analyzer=LastFirst())
+    assert row.status == "done", row.error
+    (hit,) = row.hits
+    assert len(row.failures) > 1 and hit.failure.time_s == max(f.time_s for f in row.failures)
+    assert len(row.occurrences) > 1 and hit.occurrence.start_s == max(o.start_s for o in row.occurrences)
+
+
+def test_a_fight_analysed_twice_is_stored_once(client, seeded_session):
+    row = analysed(client, seeded_session)
+    first = (stored(row), len(row.failures), len(row.occurrences))
+    row.status = "queued"                       # back in the queue without scripts/reanalyze.py, as a retry would be
+    seeded_session.commit()
+    assert jobs.process_next_fight(seeded_session, GameLogAnalyzer()).status == "done"
+    seeded_session.refresh(row)
+    assert (stored(row), len(row.failures), len(row.occurrences)) == first
+    assert seeded_session.scalar(select(func.count()).select_from(db.FightHit)) == len(row.hits) > 0
+
+
+def test_a_failed_analysis_keeps_nothing_of_an_earlier_one_either(client, seeded_session):
+    row = analysed(client, seeded_session)
+    assert row.hits and row.hits_version
+    row.status = "queued"
+    seeded_session.commit()
+    assert jobs.process_next_fight(seeded_session, BrokenAnalyzer()).status == "failed"
+    seeded_session.refresh(row)
+    assert (row.failures, row.occurrences, row.hits, row.hits_version, row.analysis_version) == ([], [], [], None, None)
+    assert seeded_session.scalar(select(func.count()).select_from(db.FightHit)) == 0
+
+
+def test_a_hit_naming_a_failure_that_is_not_there_fails_the_fight(client, seeded_session):
+    class Inconsistent:
+        version = "log-v2"
+
+        def analyze(self, log, boss):
+            fight = GameLogAnalyzer().analyze(log, boss)[0]
+            hit = dataclasses.replace(fight.hits[-1], failure=len(fight.failures))
+            return [dataclasses.replace(fight, hits=(*fight.hits[:-1], hit))]
+
+    row = analysed(client, seeded_session, analyzer=Inconsistent())
+    assert row.status == "failed" and "names failure 2 of 2" in row.error
+    assert (row.failures, row.occurrences, row.hits, row.hits_version) == ([], [], [], None)
+
+
+def test_deleting_an_analysed_fight_leaves_no_row_of_it(client, seeded_session):
+    row = analysed(client, seeded_session)
+    assert row.hits and client.delete(f"/api/fights/{row.id}").status_code == 204
+    for table in (db.FightHit, db.FightFailure, db.FightOccurrence):
+        assert seeded_session.scalar(select(func.count()).select_from(table)) == 0
+
+
+PER_HIT = ("hits_analyzed", "hits", "by_move_hits")
+
+
+def without_hits(report):
+    """A report without what the per-hit analysis adds to it."""
+    return {**{k: v for k, v in report.items() if k not in PER_HIT},
+            "failures": [{k: v for k, v in f.items() if k != "hit_ids"} for f in report["failures"]]}
+
+
+def as_before_the_hits(seeded_session, row):
+    """The fight as one analysed before the per-hit analysis is stored: no hits, NULL markers (the migration adds
+    nothing to existing fights)."""
+    row.hits.clear()
+    row.hits_version = row.unmatched_responses = None
+    for f in row.failures:
+        f.unmatched = None
+    seeded_session.commit()
+
+
+def test_a_fight_analysed_before_the_hits_reads_as_before(client, seeded_session):
+    """Its report is what it was, and says it has no per-hit analysis (plan section 1: "暂无逐击分析")."""
+    row = analysed(client, seeded_session)
+    report = client.get(f"/api/fights/{row.id}").json()
+    as_before_the_hits(seeded_session, row)
+    old = client.get(f"/api/fights/{row.id}").json()
+    assert without_hits(old) == without_hits(report)
+    assert (old["hits_analyzed"], old["hits"], old["by_move_hits"]) == (False, [], [])
+    assert all(f["hit_ids"] == [] for f in old["failures"])
+
+
+# --- the hits in the report and the summary (M8 on the site, item 3) -------------------------------------------------
+
+def by_move_hits(report):
+    return {m["move_id"]: m for m in report["by_move_hits"]}
+
+
+def test_the_report_lists_every_hit_and_keeps_the_inferences_from_a_tester(client, seeded_session):
+    """Plan section 3: each hit with its occurrence and its failure; the game's verdicts with their response; the
+    inferred and unverified responses for an administrator only (owner, 2026-12-21), the outcomes for everyone."""
+    row = analysed(client, seeded_session, ISSHIN_LOG, "isshin-sword-saint", client_fight_id="fight-isshin")
+    report = client.get(f"/api/fights/{row.id}").json()
+    hits = report["hits"]
+    assert report["hits_analyzed"] is True and len(hits) == len(row.hits) == 61
+    occurrences, failures = {o["id"] for o in report["occurrences"]}, {f["id"]: f for f in report["failures"]}
+    assert all(h["occurrence_id"] in occurrences and h["failure_id"] in (None, *failures) for h in hits)
+    for f in report["failures"]:                         # each failure lists the hits that point to it, and only those
+        assert f["hit_ids"] and set(f["hit_ids"]) == {h["id"] for h in hits if h["failure_id"] == f["id"]}
+    for h in hits:
+        if h["source"] == "verdict":
+            assert h["response"] in ("deflect", "guard", "mikiri", "lightning")
+        else:
+            assert (h["response"], h["tool"], h["press_s"], h["press_anim"], h["repress"], h["flags"]) == (
+                None, None, None, None, None, [])
+        assert h["outcomes"]
+    moves = by_move_hits(report)
+    assert moves["quad-shot"] == {"move_id": "quad-shot", "hits": 8, "responses": {"deflect": 6, "guard": 2},
+                                  "outcomes": {"contact": 6, "damage": 2}, "sources": {"verdict": 8}, "failures": 2,
+                                  "caught": 6, "touched": 0, "missed": 0, "struck": 2, "rows": []}
+    assert moves["counter-slash-sword-spear"] == {
+        "move_id": "counter-slash-sword-spear", "hits": 6, "responses": {"deflect": 2, "other": 4},
+        "outcomes": {"damage": 2, "no_contact": 2, "contact": 2}, "sources": {"verdict": 2, "other": 4}, "failures": 2,
+        "caught": 2, "touched": 0, "missed": 2, "struck": 2, "rows": []}
+    quad = next(m for m in report["by_move"] if m["move_id"] == "quad-shot")     # M6's counts, apart and unchanged
+    assert (quad["came"], quad["hit"], quad["damage"]) == (2, 2, 2)
+
+
+def test_an_administrator_gets_every_response_in_their_own_report_and_summary(client, seeded_session):
+    row = analysed(client, seeded_session, ISSHIN_LOG, "isshin-sword-saint", client_fight_id="fight-isshin")
+    row.user.is_admin = True
+    seeded_session.commit()
+    report = client.get(f"/api/fights/{row.id}").json()
+    assert all(h["response"] for h in report["hits"])
+    counter = by_move_hits(report)["counter-slash-sword-spear"]
+    assert counter["responses"] == {"none": 1, "dodge": 2, "deflect": 2, "attack": 1}
+    assert counter["sources"] == {"verdict": 2, "inferred": 4}
+    # each response with the results of its hits, the administrator's alone (owner, 2026-12-26)
+    assert {(r["response"], r["source"]): (r["caught"], r["touched"], r["missed"], r["struck"]) for r in counter["rows"]} \
+        == {("deflect", "verdict"): (2, 0, 0, 0), ("dodge", "inferred"): (0, 0, 2, 0),
+            ("attack", "inferred"): (0, 0, 0, 1), ("none", "inferred"): (0, 0, 0, 1)}
+    (summary,) = client.get("/api/fights/summary").json()
+    assert {m["move_id"]: m for m in summary["by_move_hits"]}["counter-slash-sword-spear"]["responses"] == \
+        counter["responses"]
+
+
+def test_each_hit_falls_to_one_result_of_the_bar():
+    """Owner, 2026-12-26: a tester's table shows each move's hits as one bar of four results. Caught: settled by the
+    game (deflect, guard, Mikiri, lightning) and no failure; touched: it met Wolf at no cost with no settled verdict;
+    missed: it never met him; struck: it fell to a failure. The rows of response by result are the administrator's."""
+    hits = [("m", "deflect", None, [], ["contact"], None),            # caught
+            ("m", "lightning", None, ["art"], ["damage"], None),      # caught: a reversal's own HP is no failure
+            ("m", "deflect", "unsettled", [], ["contact"], None),     # touched: no settled verdict
+            ("m", "none", None, [], ["contact"], None),               # touched: met at no cost, no verdict
+            ("m", "dodge", None, [], ["no_contact"], None),           # missed
+            ("m", "guard", None, [], ["damage"], 7),                  # struck: guarded, still lost HP
+            ("m", "none", None, [], ["damage", "death"], 8)]          # struck
+    [tester], [admin] = companion_service.count_hits(hits, False), companion_service.count_hits(hits, True)
+    for m in (tester, admin):
+        assert (m.caught, m.touched, m.missed, m.struck) == (2, 2, 1, 2)
+        assert m.caught + m.touched + m.missed + m.struck == m.hits
+    assert tester.rows == []
+    assert {(r.response, r.source): (r.caught, r.touched, r.missed, r.struck) for r in admin.rows} == {
+        ("deflect", "verdict"): (1, 0, 0, 0), ("lightning", "verdict"): (1, 0, 0, 0),
+        ("deflect", "unverified"): (0, 1, 0, 0), ("none", "inferred"): (0, 1, 0, 1),
+        ("dodge", "inferred"): (0, 0, 1, 0), ("guard", "verdict"): (0, 0, 0, 1)}
+
+
+EVIDENCE = ("tool", "press_anim", "press_s", "press_window", "repress")
+
+
+def test_a_tester_gets_only_the_games_verdict_and_the_outcomes_of_each_hit(client, seeded_session):
+    """Owner, 2026-12-21 and 2026-12-25: for a viewer who is not an administrator the server sends a hit's outcomes and,
+    when the game settled it, its response, and nothing of the evidence behind it. This log's Sakura Dance lightning at
+    42.816 s carries the combat art (tool 1103, flag art) and every guard its press; a tester gets none of them."""
+    row = analysed(client, seeded_session)
+    report = client.get(f"/api/fights/{row.id}").json()
+    art = next(h for h in report["hits"] if h["response"] == "lightning" and abs(h["start_s"] - 42.816) < 0.05)
+    assert art["source"] == "verdict" and art["outcomes"]
+    for h in report["hits"]:
+        assert all(h[k] is None for k in EVIDENCE) and h["flags"] == []
+        assert (h["response"] is not None) == (h["source"] == "verdict")
+    row.user.is_admin = True
+    seeded_session.commit()
+    full = {h["id"]: h for h in client.get(f"/api/fights/{row.id}").json()["hits"]}
+    assert (full[art["id"]]["tool"], full[art["id"]]["flags"]) == (1103, ["art"])
+    assert any(h["press_anim"] is not None for h in full.values())
+
+
+def test_a_response_a_death_hid_is_to_check(client, seeded_session):
+    """Owner, 2026-12-25: when Wolf's death hid his deflect or guard (flag died) the response comes from a rule, not
+    from the game's animation, so it is unverified: the administrator sees it marked so, a tester gets no response and
+    counts it under other."""
+    class DeathHid:
+        version = "log-v2"
+
+        def analyze(self, log, boss):
+            fight = GameLogAnalyzer().analyze(log, boss)[0]
+            k = next(i for i, h in enumerate(fight.hits) if h.response == "deflect" and not h.flags)
+            hit = dataclasses.replace(fight.hits[k], flags=("died",))
+            return [dataclasses.replace(fight, hits=(*fight.hits[:k], hit, *fight.hits[k + 1:]))]
+
+    assert companion_service.hit_source("deflect", None, ["died"]) is companion_service.HitSource.UNVERIFIED
+    row = analysed(client, seeded_session, analyzer=DeathHid())
+    died = next(h for h in row.hits if "died" in h.flags)
+    report = client.get(f"/api/fights/{row.id}").json()
+    hit = next(h for h in report["hits"] if h["id"] == str(died.id))
+    assert (hit["source"], hit["response"], hit["flags"]) == ("unverified", None, [])
+    move = died.occurrence.move.slug
+    counted = by_move_hits(report)[move]
+    assert counted["sources"].get("other", 0) >= 1 and counted["responses"].get("other", 0) >= 1
+    row.user.is_admin = True
+    seeded_session.commit()
+    full = next(h for h in client.get(f"/api/fights/{row.id}").json()["hits"] if h["id"] == str(died.id))
+    assert (full["source"], full["response"], full["flags"]) == ("unverified", "deflect", ["died"])
+
+
+def test_two_hits_of_one_failure_are_both_listed_and_the_failure_counted_once(client, seeded_session):
+    row = analysed(client, seeded_session, OWL_LOG, "owl-father", "0.3.0", client_fight_id="fight-owl")
+    report = client.get(f"/api/fights/{row.id}").json()
+    combo = next(f for f in report["failures"] if f["time_s"] == pytest.approx(65.72, abs=0.01))
+    assert len(combo["hit_ids"]) == 2 and len(combo["events"]) == 2
+    move_of = {o["id"]: o["move_id"] for o in report["occurrences"]}
+    mine = [h for h in report["hits"] if move_of[h["occurrence_id"]] == "slash-combo"]
+    slash = by_move_hits(report)["slash-combo"]
+    assert slash["failures"] == len({h["failure_id"] for h in mine if h["failure_id"]})
+    assert slash["outcomes"]["damage"] == sum("damage" in h["outcomes"] for h in mine) > slash["failures"]
+
+
+def test_a_fight_whose_hits_were_analysed_and_none_came_says_so(client, seeded_session):
+    """Plan section 1: "本场没有到达判定的攻击", only when the per-hit analysis was done."""
+    row = analysed(client, seeded_session)
+    row.hits.clear()
+    seeded_session.commit()
+    report = client.get(f"/api/fights/{row.id}").json()
+    assert (report["hits_analyzed"], report["hits"], report["by_move_hits"]) == (True, [], [])
+
+
+def test_the_hits_of_an_occurrence_whose_move_is_not_certain_are_counted_apart(client, seeded_session):
+    row = analysed(client, seeded_session, ISSHIN_LOG, "isshin-sword-saint", client_fight_id="fight-isshin")
+    shots = [h for h in row.hits if h.animation == 100003018][:4]
+    occurrence = shots[0].occurrence
+    occurrence.candidates, occurrence.move = [occurrence.move.slug, "counter-slash-sword-spear"], None
+    seeded_session.commit()
+    moves = by_move_hits(client.get(f"/api/fights/{row.id}").json())
+    assert moves[None]["hits"] == 4 and moves["quad-shot"]["hits"] == 4
+    assert list(moves)[-1] is None                       # the uncertain ones last
+
+
+def test_a_hit_with_two_outcomes_counts_under_both(client, seeded_session):
+    row = analysed(client, seeded_session, ISSHIN_LOG, "isshin-sword-saint", client_fight_id="fight-isshin")
+    shot = [h for h in row.hits if h.animation == 100003018][3]
+    shot.outcomes = ["damage", "death"]
+    seeded_session.commit()
+    quad = by_move_hits(client.get(f"/api/fights/{row.id}").json())["quad-shot"]
+    assert quad["hits"] == 8 and quad["outcomes"] == {"contact": 6, "damage": 2, "death": 1}
+
+
+def test_the_summary_counts_hits_only_from_fights_that_had_the_per_hit_analysis(client, other_client, seeded_session):
+    """Plan section 3.4: the per-hit part counts the fights that had it and says how many; the occurrence counts are
+    M6's, over every analysed fight; nothing is filled in for the others."""
+    first = analysed(client, seeded_session)
+    second = analysed(client, seeded_session, client_fight_id="fight-0002")
+    as_before_the_hits(seeded_session, second)
+    (summary,) = client.get("/api/fights/summary").json()
+    assert (summary["fights"], summary["hits_fights"]) == (2, 1)
+    assert sum(m["hits"] for m in summary["by_move_hits"]) == len(first.hits) > 0
+    assert sum(m["came"] for m in summary["by_move"]) + summary["uncertain_occurrences"] == 2 * len(first.occurrences)
+    report = client.get(f"/api/fights/{first.id}").json()
+    assert summary["by_move_hits"] == report["by_move_hits"]              # one fight with hits: the same counts
+    assert other_client.get("/api/fights/summary").json() == []
+    assert other_client.get(f"/api/fights/{first.id}").status_code == 404
 
 
 # --- a recording attached to a fight for clips ------------------------------------------------------------------------

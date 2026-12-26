@@ -24,13 +24,14 @@ def list_fights(user: models.User = Depends(get_current_user), db: Session = Dep
 
 @router.get("/summary", response_model=list[FightSummary])
 def summary(user: models.User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """All of the user's analysed fights added up, one entry per boss (declared before /{fight_id})."""
-    return companion_service.summarize_fights(db, user.id)
+    """All of the user's analysed fights added up, one entry per boss (declared before /{fight_id}). Only an
+    administrator gets the inferred and unverified responses of the hits (owner, 2026-12-21)."""
+    return companion_service.summarize_fights(db, user.id, full=user.is_admin)
 
 
 @router.get("/{fight_id}", response_model=FightReport)
 def get_report(fight_id: str, user: models.User = Depends(get_current_user), db: Session = Depends(get_db)):
-    report = companion_service.get_report(db, user.id, fight_id)
+    report = companion_service.get_report(db, user.id, fight_id, full=user.is_admin)
     if report is None:
         raise _not_found()
     return report
