@@ -181,6 +181,7 @@ Delivered:
 - the handover to Milestone 7: how each move occurrence went, from its strikes (research tool, rules `m7-e-v1`)
 - the everyday regression compares every field of a hit
 - a rehearsed rollback of the test server (`deploy/README.md`)
+- from v4.1.0 on, a product release carries the companion app's exe and SHA-256, copied from its companion release and never rebuilt (owner decision, 2026-12-26; `companion/app/README.md`, Releasing)
 
 Released as:
 
