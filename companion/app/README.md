@@ -94,7 +94,11 @@ Testers get a build CI made from a tagged commit, never one made on a personal c
 2. On GitHub, draft a release with the tag `companion-v<version>` (for example `companion-v0.1.0`) on the branch to ship,
    tick **Set as a pre-release** so it does not take the place of the product's latest release, and publish it.
 3. The workflow checks that the tag matches `AppVersion.Current`, runs the tests, publishes the exe, and attaches
-   `SekiroCompanion-<version>.exe` and `SekiroCompanion-<version>.exe.sha256` to the release (about 5 minutes).
+   `SekiroCompanion-<version>.exe` and `SekiroCompanion-<version>.exe.sha256` to the release (about 5 minutes). It
+   stops if the release already holds either file and never overwrites one (owner decision, 2026-12-26): a second
+   build is a different file, so it needs a new version. Keep **Set as a pre-release** as it is when editing a
+   published companion release: GitHub picks the latest release by version number when it is not set, and its
+   documentation does not say which events turning a pre-release into a release fires.
 4. Point the server's `COMPANION_DOWNLOAD_URL` at the new exe (`deploy/README.md`). To make older apps ask for the
    update, also set `COMPANION_MIN_VERSION`.
 5. A product release (a tag starting with `v`, such as `v4.1.0`) needs no build. The same workflow reads

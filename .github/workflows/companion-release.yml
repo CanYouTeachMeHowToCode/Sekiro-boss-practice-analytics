@@ -3,7 +3,8 @@ name: Companion app release
 # Builds the companion app from the commit a GitHub release points at and attaches the exe and its SHA-256, so testers
 # download a build CI made from the tagged source, never one made on a personal computer (companion/app/README.md,
 # Releasing). The tag names the version: companion-v0.1.0 for AppVersion.Current 0.1.0; the build stops if they differ,
-# since the site's minimum-version check relies on the number.
+# since the site's minimum-version check relies on the number. It also stops when the release already holds an exe of
+# that version and never overwrites one: a second build would be a different file under the same number.
 # A product release (v4.1.0) gets no build: the product job copies the exe and SHA-256 of the companion release its
 # commit names (AppVersion.Current), so one version number always names one file, the one the site links to.
 on:
@@ -39,6 +40,16 @@ jobs:
             || { echo "::error::$TAG does not match AppVersion.Current in src/SekiroCompanion.Core/Checks.cs"; exit 1; }
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
+      - name: No exe of this version yet
+        run: |
+          exe="SekiroCompanion-$VERSION.exe"
+          names=$(gh release view "$TAG" --json assets --jq '.assets[].name') \
+            || { echo "::error::cannot read the assets of $TAG"; exit 1; }
+          if grep -qxF -e "$exe" -e "$exe.sha256" <<< "$names"; then
+            echo "::error::$TAG already holds $exe or its SHA-256. One version number names one file: for a new build, raise AppVersion.Current and publish a new release; to redo this one, delete both assets by hand first"
+            exit 1
+          fi
+
       - name: Build and test
         run: dotnet test SekiroCompanion.slnx -c Release
 
@@ -51,7 +62,7 @@ jobs:
           cp publish/SekiroCompanion.exe "$exe"
           sha256sum "$exe" > "$exe.sha256"
           cat "$exe.sha256"
-          gh release upload "$TAG" "$exe" "$exe.sha256" --clobber
+          gh release upload "$TAG" "$exe" "$exe.sha256"
 
   product:
     # A product release carries the companion app of its commit: the exe and SHA-256 the build job attached to
