@@ -100,7 +100,9 @@ async function waitForHealth(timeoutMs: number): Promise<void> {
 
 beforeAll(async () => {
   recordingsDir = mkdtempSync(join(tmpdir(), "sekiro-recordings-"));
-  const env = { ...process.env, DATABASE_URL: integrationDatabaseUrl(), RECORDINGS_DIR: recordingsDir };
+  // the analysis package on the path, as in the backend image: M7 runs its rules (research/failure_attribution/plan_m7.md)
+  const env = { ...process.env, DATABASE_URL: integrationDatabaseUrl(), RECORDINGS_DIR: recordingsDir,
+               PYTHONPATH: join(REPO_DIR, "analysis") };
 
   const reset = spawnSync(resolvePython(), ["-m", "scripts.reset_test_database"], {
     cwd: BACKEND_DIR,

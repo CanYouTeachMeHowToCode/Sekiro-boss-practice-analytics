@@ -6,7 +6,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.db.models import User
-from app.db.session import get_db
+from app.db.session import get_db, get_read_db
 from app.main import app
 from app.seed import load_boss_data, sync_reference_data
 from scripts.reset_test_database import reset_schema
@@ -66,6 +66,7 @@ def make_user(seeded_session):
 def anon_client(seeded_session):
     """A client that is not logged in."""
     app.dependency_overrides[get_db] = lambda: seeded_session
+    app.dependency_overrides[get_read_db] = lambda: seeded_session     # one session: the test's transaction
     yield TestClient(app)
     app.dependency_overrides.clear()
 

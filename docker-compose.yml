@@ -17,7 +17,11 @@ services:
     restart: unless-stopped
 
   backend:
-    build: ./backend
+    # built from the repository root: the API carries the analysis package's gamelog (standard library only), whose
+    # M7 rules it runs when asked (research/failure_attribution/plan_m7.md, D1)
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-sekiro}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-sekiro}
       # uploaded recordings and their clips (V4 M3); never in the database

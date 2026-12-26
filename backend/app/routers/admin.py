@@ -6,8 +6,9 @@ from sqlalchemy.orm import Session
 
 from app.auth import get_admin_user, not_found
 from app.db import models
-from app.db.session import get_db
+from app.db.session import get_db, get_read_db
 from app.models.fight import AdminCompanionLog, AdminFight, AdminFightReport, AdminUser, AdminUserSummary
+from app.models.practice import BossPractice
 from app.models.recording import AdminRecording, AdminRecordingReport
 from app.services import admin_service
 
@@ -49,7 +50,7 @@ def list_fights(admin: models.User = Depends(get_admin_user), db: Session = Depe
 
 
 @router.get("/fights/{fight_id}", response_model=AdminFightReport)
-def get_fight_report(fight_id: str, admin: models.User = Depends(get_admin_user), db: Session = Depends(get_db)):
+def get_fight_report(fight_id: str, admin: models.User = Depends(get_admin_user), db: Session = Depends(get_read_db)):
     report = admin_service.get_fight_report(db, fight_id)
     if report is None:
         raise not_found()
@@ -89,10 +90,21 @@ def list_users(admin: models.User = Depends(get_admin_user), db: Session = Depen
 
 
 @router.get("/users/{user_id}/summary", response_model=AdminUserSummary)
-def user_summary(user_id: str, admin: models.User = Depends(get_admin_user), db: Session = Depends(get_db)):
+def user_summary(user_id: str, admin: models.User = Depends(get_admin_user), db: Session = Depends(get_read_db)):
     """One user's fights and recordings summed up, read-only (owner, 2026-12-01)."""
     summary = admin_service.summarize_user(db, user_id)
     if summary is None:
         raise not_found()
     log.info("admin %s viewed the summary of user %s (%s)", admin.username, user_id, summary.username)
     return summary
+
+
+@router.get("/users/{user_id}/practice", response_model=list[BossPractice])
+def user_practice(user_id: str, admin: models.User = Depends(get_admin_user), db: Session = Depends(get_read_db)):
+    """M7 of one user's fights, read-only (plan_m7.md step 2; owner, 2026-12-25, D6)."""
+    found = admin_service.user_practice(db, user_id)
+    if found is None:
+        raise not_found()
+    username, practice = found
+    log.info("admin %s viewed the practice counts of user %s (%s)", admin.username, user_id, username)
+    return practice

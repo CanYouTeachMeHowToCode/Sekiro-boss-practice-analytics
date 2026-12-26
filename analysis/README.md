@@ -35,7 +35,7 @@ it with `gamelog.fights.analyze(log, boss)`. It needs only the standard library 
 | `gamelog/attribution.py` | which attack hit Wolf, which product move it was, the owner's merge rules, how sure |
 | `gamelog/fights.py` | reading a log, splitting it into fights, Wolf's events (damage, death, posture break, lightning reversal), the move occurrences; `analyze()` |
 | `gamelog/align.py` | whether a video is the recording of a logged fight, and where the fight is in it: one offset must line up Wolf's HP drops from the log with the HP bar's (for the clips of a fight report; owner decision, 2026-11-30) |
-| `gamelog/m7_rules.py` | M7's evaluation rules `m7-e-v1` on M8's per-hit facts: how each move occurrence went, the failures' causes, the rate and where failures gather (`research/failure_attribution/m7_handover.md`, `plan_m7.md`); the reviewed contacts that cost posture are `tables/m7_met_stam.csv` |
+| `gamelog/m7_rules.py` | M7's evaluation rules `m7-e-v1` on M8's per-hit facts: how each move occurrence went, the failures' causes, the rate and where failures gather (`research/failure_attribution/m7_handover.md`, `plan_m7.md`); the reviewed contacts that cost posture are `tables/m7_met_stam.csv`. `classify()` and `summarize_moves()` are what both the research tool and the site's M7 run, and the backend image carries this package's `gamelog` for it |
 | `gamelog/tables/` | copies of the owner-approved research tables (identifiers and timings); the backend's tests check they equal `research/ground_truth` |
 
 The rules are the dev-menu overlay answers' (`research/failure_attribution/scripts/failure_answers.py` and

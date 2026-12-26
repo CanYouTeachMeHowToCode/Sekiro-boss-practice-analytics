@@ -5,7 +5,7 @@ fields. Keep contact order for reasoning and opening order for labels. No log I/
 standard library, like the rest of gamelog.
 """
 import csv
-from collections import Counter
+from collections import Counter, defaultdict
 from math import isfinite
 from pathlib import Path
 
@@ -188,3 +188,66 @@ def focus(positions, failures):
 
 def position_counts(strikes):
     return Counter(s["label"] for s in strikes if s["label"] is not None)
+
+
+# ---- one fight's occurrences and the per-move counts: research/game_state/occurrence_outcomes.py and the site's M7
+# (plan_m7.md step 2) call these, so both count the same way
+
+
+def classify(boss, fight, break_with):
+    """Each move occurrence of one fight, in order. fight: a fights.Fight, or anything with its hits (in the order they
+    began, each with its occurrence's index and its failure's), failures (each with its events and hits) and occurrences
+    (each with its moves and its M6 hit). Returns ([{occurrence, move (None when not certain), m6_hit, outcome, m7,
+    met_hits, hits: [(index, hit)] in opening order, failure: failure_detail() of a failed one or None}], dangling: the
+    failures with no strike that caused them)."""
+    role = roles(fight, break_with)
+    caused = {i for i, r in role.items() if r == "cause"}
+    dangling = sum(1 for x in fight.failures if not set(x.hits) & caused)
+    by_occ = defaultdict(list)
+    for i, h in enumerate(fight.hits):
+        by_occ[h.occurrence].append((i, h))
+    out = []
+    for k, o in enumerate(fight.occurrences):
+        hits = sorted(by_occ.get(k, []), key=lambda ih: ih[1].time_s)
+        move = o.moves[0] if len(o.moves) == 1 else None
+        res = outcome(hits, role)
+        evaluation, evidence = assess_met(boss, move, hits) if res == "met" else (res, [])
+        out.append({"occurrence": k, "move": move, "m6_hit": o.hit, "outcome": res, "m7": evaluation,
+                    "met_hits": evidence, "hits": hits, "failure": failure_detail(hits, role) if res == "failed" else None})
+    return out, dangling
+
+
+def tally(items):
+    """The M7 counts of some occurrences (dicts with m7 and m6_hit): how many, how many M6 counted hit, each evaluation,
+    the successes, the rate's denominator and the rate when rate_allowed()."""
+    c = Counter(o["m7"] for o in items)
+    a, b = rate_counts(c)
+    return {"n": len(items), "m6": sum(o["m6_hit"] for o in items), "counts": c,
+            "success": a, "denominator": b, "rate": a / b if rate_allowed(c) else None}
+
+
+def summarize_moves(occurrences, failed):
+    """Per (boss, move), most occurrences first: tally(); the positions of its failures (label() keys) and how many have
+    none; the focus (a strict majority of all its failures, MIN_FAILURES at least, only for a known move whose failed
+    occurrences had more than one strike) and its count; each (position, response, source) of the failures' first causes.
+    An unknown move (None) gets no rate and no focus. occurrences: dicts with boss, move, m7 and m6_hit; failed: one per
+    failed occurrence, with boss, move, strikes (its number of strikes) and failure_detail()'s label, response and
+    source."""
+    groups, fails = defaultdict(list), defaultdict(list)
+    for o in occurrences:
+        groups[o["boss"], o["move"]].append(o)
+    for s in failed:
+        fails[s["boss"], s["move"]].append(s)
+    out = []
+    for (boss, move), items in groups.items():
+        ss = fails[boss, move]
+        stats = tally(items)
+        if not move:
+            stats["rate"] = None
+        positions = position_counts(ss)
+        chosen = focus(positions, len(ss)) if move and any(s["strikes"] > 1 for s in ss) else None
+        out.append({"boss": boss, "move": move, **stats, "positions": positions,
+                    "unknown_positions": len(ss) - sum(positions.values()),
+                    "focus": chosen, "focus_count": positions[chosen] if chosen else 0,
+                    "responses": Counter((s["label"], s["response"], s["source"]) for s in ss)})
+    return sorted(out, key=lambda x: -x["n"])

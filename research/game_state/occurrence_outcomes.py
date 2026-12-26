@@ -16,8 +16,8 @@ import regress_hits as rh  # noqa: E402  (log_paths, content, SLUGS, REPO)
 
 sys.path.insert(0, str(rh.REPO / "analysis"))
 from sekiro_analysis.gamelog.m7_rules import (  # noqa: E402  (the rules m7-e-v1, shared with the site)
-    OUTCOMES, assess_met, failure_detail, focus, label, outcome, position_counts,
-    rate_allowed, rate_counts, roles, unverified,
+    OUTCOMES, assess_met, classify, focus, label, outcome,
+    rate_allowed, rate_counts, roles, summarize_moves, tally, unverified,
 )
 
 # The guard raise behind a deflect or a guard (Hit.press: an animation of responses.PRESSES, wolf_presses.csv, as
@@ -187,25 +187,20 @@ def study(rows, break_with, names):
     guards = []        # the press behind every verdict strike
     dangling = 0       # failures with no strike that caused them
     for log, slug, n, f in rows:
+        found, lost = classify(slug, f, break_with)          # m7_rules: the same code the site's M7 runs
+        dangling += lost
         role = roles(f, break_with)
-        caused = {i for i, r in role.items() if r == "cause"}
-        dangling += sum(1 for x in f.failures if not set(x.hits) & caused)
-        by_occ = defaultdict(list)
-        for i, h in enumerate(f.hits):
-            by_occ[h.occurrence].append((i, h))
-        for k, o in enumerate(f.occurrences):
-            hits = sorted(by_occ.get(k, []), key=lambda ih: ih[1].time_s)
-            move = o.moves[0] if len(o.moves) == 1 else None
+        for c in found:
+            o, hits, move = f.occurrences[c["occurrence"]], c["hits"], c["move"]
             name = names.get((slug, move), move) if move else "（招式不确定）"
-            res = outcome(hits, role)
-            evaluation, evidence = assess_met(slug, move, hits) if res == "met" else (res, [])
             d = {"log": log, "boss": slug, "fight": n, "start_s": round(o.start_s, 2), "move": move, "name": name,
-                 "m6_hit": o.hit, "outcome": res, "m7": evaluation, "met_hits": evidence, "strikes": len(hits),
+                 "m6_hit": c["m6_hit"], "outcome": c["outcome"], "m7": c["m7"], "met_hits": c["met_hits"],
+                 "strikes": len(hits),
                  "detail": [[round(h.time_s, 2), h.animation, h.response, list(h.outcomes), role.get(i), h.repress,
                              list(h.flags)] for i, h in hits]}
             occ.append(d)
-            if res == "failed":
-                strikes.append({**d, **failure_detail(hits, role)})
+            if c["failure"] is not None:
+                strikes.append({**d, **c["failure"]})
         guards += presses(f.hits)
     return occ, strikes, guards, dangling
 
@@ -240,34 +235,21 @@ def breakdown(counter):
 def summary(occ, strikes):
     """Machine-readable counts. A display name need not be unique, and an
     unidentified move cannot receive a rate or a position recommendation."""
-    groups, failed = defaultdict(list), defaultdict(list)
+    first = {}
     for o in occ:
-        groups[o["boss"], o["move"]].append(o)
-    for s in strikes:
-        failed[s["boss"], s["move"]].append(s)
-
-    def tally(items):
-        c = Counter(o["m7"] for o in items)
-        a, b = rate_counts(c)
-        return {"n": len(items), "m6": sum(o["m6_hit"] for o in items), "counts": c,
-                "success": a, "denominator": b, "rate": a / b if rate_allowed(c) else None}
-
+        first.setdefault((o["boss"], o["move"]), o["name"])
     moves = []
-    for key, items in groups.items():
-        boss, move = key
-        ss = failed[key]
-        stats = tally(items)
-        if not move:
-            stats["rate"] = None
-        positions = position_counts(ss)
-        chosen = focus(positions, len(ss)) if move and any(s["strikes"] > 1 for s in ss) else None
-        moves.append({"boss": boss, "move": move, "name": items[0]["name"], **stats,
-                      "positions": [{"label": label, "count": count} for label, count in positions.most_common()],
-                      "unknown_positions": len(ss) - sum(positions.values()),
-                      "focus": chosen, "focus_count": positions[chosen] if chosen else 0,
-                      "responses": Counter(f"{where(s['label'])} {response_text(s)}" for s in ss)})
+    for m in summarize_moves(occ, strikes):                 # m7_rules: the same code the site's M7 runs
+        said = Counter()
+        for (key, response, source), count in m["responses"].items():
+            said[f"{where(key)} {response_text({'response': response, 'source': source})}"] += count
+        moves.append({"boss": m["boss"], "move": m["move"], "name": first[m["boss"], m["move"]],
+                      **{k: m[k] for k in ("n", "m6", "counts", "success", "denominator", "rate")},
+                      "positions": [{"label": label, "count": count} for label, count in m["positions"].most_common()],
+                      "unknown_positions": m["unknown_positions"],
+                      "focus": m["focus"], "focus_count": m["focus_count"], "responses": said})
     changed = sum(s["at"] is not None and s["at"] != min(c["at"] for c in s["causes"]) for s in strikes)
-    return {"rule": "m7-e-v1", "all": tally(occ), "moves": sorted(moves, key=lambda x: -x["n"]),
+    return {"rule": "m7-e-v1", "all": tally(occ), "moves": moves,
             "first_changed": changed, "unknown_positions": sum(s["at"] is None for s in strikes),
             "multiple_causes": sum(len(s["causes"]) > 1 for s in strikes),
             "before_handled": sum(s["before_handled"] for s in strikes)}

@@ -2,14 +2,18 @@ FROM python:3.10-slim
 
 WORKDIR /app
 
-COPY requirements.txt ./
+# Built from the repository root (docker-compose.yml), like the worker: the API also carries the analysis package's
+# gamelog, which needs only the standard library and no data folder, for M7's rules (plan_m7.md, D1).
+COPY backend/requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY alembic.ini ./
-COPY alembic ./alembic
-COPY app ./app
-COPY scripts ./scripts
-COPY seed ./seed
+COPY backend/alembic.ini ./
+COPY backend/alembic ./alembic
+COPY backend/app ./app
+COPY backend/scripts ./scripts
+COPY backend/seed ./seed
+COPY analysis/sekiro_analysis/__init__.py ./sekiro_analysis/__init__.py
+COPY analysis/sekiro_analysis/gamelog ./sekiro_analysis/gamelog
 
 EXPOSE 8000
 
