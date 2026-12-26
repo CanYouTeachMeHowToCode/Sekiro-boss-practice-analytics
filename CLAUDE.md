@@ -189,7 +189,7 @@ Released as:
 v4.1.0
 ```
 
-The test server has run dev 072592c since 2026-12-26; the rollback to b329e58 and back was rehearsed the same day (the site down 44 s).
+Tagged on `main` at 2083601 (PR #95, dev → main) and published on 2026-12-26, with the companion app 0.4.0 attached by the release workflow (PR #94). At the release the test server ran 072592c, which differs from the tag only in documentation and the release workflow; the rollback to b329e58 and back was rehearsed the same day (the site down 44 s).
 
 ---
 
