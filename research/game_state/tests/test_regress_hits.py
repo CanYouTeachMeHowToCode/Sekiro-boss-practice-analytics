@@ -15,7 +15,7 @@ def hit(t, anim, response="deflect", failure=None, number=1, outcomes=("contact"
     """A snapshot's hit row, in the order of rh.HIT; `more` sets any other field by its name."""
     values = {"time_s": t, "animation": anim, "number": number, "kind": "attack", "response": response, "flags": [],
               "outcomes": list(outcomes), "contact_s": t, "press_s": None, "repress": None, "failure": failure,
-              "move": "slash", "tool": None, "press": None, "press_window": None, **more}
+              "move": "slash", "tool": None, "press": None, "press_window": None, "phase": 1, "end_s": t + 0.2, **more}
     return [values[k] for k in rh.HIT]
 
 
@@ -72,6 +72,13 @@ def test_hits_missing_added_and_duplicated():
     assert sorted(k for k, _, _ in rh.changes(old, new)) == ["hit added", "hit duplicated", "hit missing"]
 
 
+def test_a_key_with_fewer_hits_is_reported_too_and_every_hit_under_it_is_compared():
+    two = snap(fight([hit(2.0, 3001), hit(2.0, 3001)]))
+    assert [c[0] for c in rh.changes(two, snap(fight([hit(2.0, 3001)])))] == ["duplicate removed"]
+    second = snap(fight([hit(2.0, 3001), hit(2.0, 3001, "guard")]))
+    assert [c[0] for c in rh.changes(two, second)] == ["response changed"]
+
+
 def test_the_budget_leaves_the_rest_open():
     old = snap(fight([hit(1.0, 3000), hit(10.0, 3001), hit(20.0, 3002)]))
     new = snap(fight([hit(1.0, 3000, "guard"), hit(10.0, 3001, "mikiri"), hit(20.0, 3002, "jump")]))
@@ -105,6 +112,8 @@ def test_a_snapshot_of_the_repositorys_excerpts_compares_equal_to_itself():
     ("tool", 704),
     ("press", 50203005),
     ("press_window", False),
+    ("phase", 2),                    # M7's option E is keyed by the phase
+    ("end_s", 1.5),                  # M7's account of what came before a failure uses a missed window's end
 ])
 def test_a_change_of_any_one_field_of_a_hit_is_reported(field, value):
     base = {"press_s": 0.1, "press": 50203000, "press_window": True}
@@ -124,8 +133,16 @@ def test_an_old_snapshot_without_the_new_fields_is_compared_on_what_it_keeps():
     old = snap(fight([row[:11]]))        # taken before move, tool, press and press_window were kept
     new = snap(fight([row]))
     assert rh.changes(old, new) == []
-    assert "the old snapshot keeps no move, tool, press, press_window per hit: not compared" in \
+    assert "the old snapshot keeps no move, tool, press, press_window, phase, end_s per hit: not compared" in \
         rh.report(old, new, n_segments=0)
+
+
+def test_a_snapshot_of_2026_12_25_is_compared_without_phase_and_end():
+    row = hit(1.0, 3000)
+    old = snap(fight([row[:15]]))        # taken before phase and end_s were kept
+    new = snap(fight([hit(1.0, 3000, phase=2, end_s=1.9)]))
+    assert rh.changes(old, new) == []
+    assert "the old snapshot keeps no phase, end_s per hit: not compared" in rh.report(old, new, n_segments=0)
 
 
 def test_what_changes_the_evidence_comes_before_the_press_timing():
