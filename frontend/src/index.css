@@ -224,6 +224,9 @@ a:hover {
 
 .table-scroll {
   overflow-x: auto;
+  /* the containing block of what it holds, so a visually hidden header cell stays inside the scroll and cannot widen
+     the page (Codex's verification, 2026-12-26: 694 px on a 390 px phone for an administrator) */
+  position: relative;
 }
 
 /* numbers stay on one line; a long name may wrap, so a table fits a phone's width where it can */
@@ -642,6 +645,11 @@ a:hover {
   display: flex;
   align-items: center;
   gap: 1rem;
+}
+
+/* an administrator's links wrap on a phone rather than widen the page */
+.nav-bar nav {
+  flex-wrap: wrap;
 }
 
 .nav-bar a:not(.btn) {
