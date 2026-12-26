@@ -24,6 +24,12 @@ once by its earliest incident. The groups that change failures or what is counte
 are put forward for a look, the rest are listed as left open (not looked at, not right). --segments draws that many stretches of 20 s at random (seeded) from the new snapshot's
 fights, for a look for hits the program missed, which no comparison can show; --segments-from keeps them to logs whose
 name holds one of the texts (the logs with a recording).
+
+Every field of a hit is compared (Codex's review of 2026-12-22; owner, 2026-12-25): response, outcomes, flags, re-press
+basis (a verdict that becomes unverified changes what a tester sees), kind (Strike n or Shot n), the move of its
+occurrence, prosthetic tool or combat art, the press and its window, and the contact and press times within TIME_TOL.
+Snapshots taken before the move, tool, press and window were kept are compared on what they keep, and the report says
+so.
 """
 import argparse
 import glob
@@ -40,8 +46,12 @@ REPO = HERE.parents[1]
 SLUGS = ("genichiro-ashina", "genichiro-way-of-tomoe", "isshin-sword-saint", "owl-father")
 SEGMENT_S = 20.0
 INCIDENT_S = 3.0            # changes in one fight closer than this are one incident
-# hit fields kept by snapshot, in this order
-HIT = ("time_s", "animation", "number", "kind", "response", "flags", "outcomes", "contact_s", "press_s", "repress", "failure")
+# hit fields kept by snapshot, in this order; the last four since 2026-12-25 (older snapshots lack them)
+HIT = ("time_s", "animation", "number", "kind", "response", "flags", "outcomes", "contact_s", "press_s", "repress", "failure",
+       "move", "tool", "press", "press_window")
+EXACT = ("response", "outcomes", "flags", "repress", "kind", "move", "tool", "press", "press_window")
+TIMED = ("contact_s", "press_s")
+TIME_TOL = 1 / 60 + 0.005     # a frame and 5 ms: two readings of one moment
 
 
 def log_paths(listing=None, exclude=()):
@@ -90,9 +100,21 @@ def snapshot(paths, analysis=None):
                     "log": name, "boss": slug, "fight": n, "duration_s": round(f.duration_s, 3),
                     "failures": [[x.type, x.time_s, x.move, list(x.hits)] for x in f.failures],
                     "own_costs": [list(c) for c in f.own_costs],
-                    "hits": [[getattr(h, k, None) if k not in ("flags", "outcomes") else list(getattr(h, k))
-                              for k in HIT] for h in f.hits]})
+                    "hits": [_hit_row(f, h) for h in f.hits]})
     return out
+
+
+def _hit_row(fight, h):
+    """A hit's values in the order of HIT; its move is its occurrence's (several slugs when the move is not certain)."""
+    row = []
+    for k in HIT:
+        if k == "move":
+            row.append("/".join(fight.occurrences[h.occurrence].moves))
+        elif k in ("flags", "outcomes"):
+            row.append(list(getattr(h, k)))
+        else:
+            row.append(getattr(h, k, None))
+    return row
 
 
 # ------------------------------------------------------------------------------------------------------------ diff
@@ -142,9 +164,17 @@ def changes(old, new):
             if len(hb[hk]) > len(ha[hk]):
                 out.append(("hit duplicated", (k[1], hk[1]), (*k, hk[0])))
             x, y = ha[hk][0], hb[hk][0]
-            for field in ("response", "outcomes", "flags", "failure"):
-                if x[field] != y[field]:
-                    vals = (x[field], y[field]) if field != "failure" else (x[field] is not None, y[field] is not None)
+            for field in ("response", "outcomes", "flags", "failure", *[f for f in (*EXACT, *TIMED)
+                                                                         if f not in ("response", "outcomes", "flags")]):
+                if field not in x or field not in y:
+                    continue                                    # an older snapshot did not keep it
+                a, b = x[field], y[field]
+                if field in TIMED:
+                    if (a is None) == (b is None) and (a is None or abs(a - b) <= TIME_TOL):
+                        continue
+                    out.append((f"{field} changed", (k[1], hk[1]), (*k, hk[0])))   # grouped by animation, not times
+                elif a != b:
+                    vals = (a, b) if field != "failure" else (a is not None, b is not None)
                     out.append((f"{field} changed" if field != "failure" else "failure link changed",
                                 (k[1], hk[1], *map(str, vals)), (*k, hk[0])))
     return out
@@ -152,10 +182,14 @@ def changes(old, new):
 
 # the most upstream first: an incident is named by the first of these it holds
 UPSTREAM = ("fight added", "fight removed", "item cost removed", "item cost added", "hit missing", "hit added",
-            "hit duplicated", "response changed", "flags changed", "outcomes changed", "failure link changed",
-            "failure added", "failure removed", "failure move changed")
+            "hit duplicated", "move changed", "kind changed", "response changed", "repress changed", "flags changed",
+            "tool changed", "outcomes changed", "contact_s changed", "failure link changed", "failure added",
+            "failure removed", "failure move changed", "press changed", "press_window changed", "press_s changed")
+# the changes of failures or of what is counted and shown: what a tester sees (a re-press basis can make a verdict
+# unverified), the per-move tables (the move, Strike or Shot) and the time a failure's "From" line shows (contact)
 FIRST = {"fight added", "fight removed", "item cost removed", "item cost added", "hit missing", "hit added",
-         "hit duplicated", "failure link changed", "failure added", "failure removed", "failure move changed"}
+         "hit duplicated", "failure link changed", "failure added", "failure removed", "failure move changed",
+         "move changed", "kind changed", "repress changed", "contact_s changed"}
 
 
 def incidents(found):
@@ -203,6 +237,10 @@ def report(old, new, budget=10, n_segments=3, seed=20261219, only=()):
              "a comparison of two versions, not an accuracy: what both read the same way is not checked here",
              f"changes {len(found)} in {n_inc} incidents, {len(gs)} groups: "
              + ", ".join(f"{k} {v}" for k, v in Counter(c[0] for c in found).most_common())]
+    kept = {len(h) for f in old["fights"] for h in f["hits"]}
+    if kept and min(kept) < len(HIT):
+        lines.append(f"the old snapshot keeps no {', '.join(HIT[min(kept):])} per hit: not compared; take a new baseline "
+                     "with this version")
     if found:
         first = min(found, key=lambda c: c[2])
         lines.append(f"first change: {first[0]} {first[1]} at {first[2][0]} {first[2][1]} fight {first[2][2]} {first[2][3]:.3f} s")
