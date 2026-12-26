@@ -166,7 +166,29 @@ Released as:
 v4.0.0
 ```
 
-Tagged on `main` at d5669bd (PR #85, dev → main) and published on 2026-12-20. At the release the test server ran 4e91f00, which differs from the tag only in documentation. Since 2026-12-22 it runs dev b329e58, which adds M8's per-hit storage, API and pages; these are not released yet.
+Tagged on `main` at d5669bd (PR #85, dev → main) and published on 2026-12-20. At the release the test server ran 4e91f00, which differs from the tag only in documentation. From 2026-12-22 it ran dev b329e58, which added M8's per-hit storage, API and pages; they are released in v4.1.0.
+
+## V4.1 — Player Responses on the Site
+
+The second V4 release brings Milestone 8 to the product without waiting for Milestone 7 (owner decision, 2026-12-25).
+
+Delivered:
+
+- every hit of a companion fight stored in `fight_hits` (migration `7c2e5a9d4b16`), written by the worker with each analysis
+- the fight report and the summary show each move's strikes as one result bar: caught, missed you, met with no HP lost, hit you (owner decision, 2026-12-26); each failure names the strike or strikes behind it, and the timeline lists every strike
+- a tester gets each strike's outcomes, and its response only when the game settled it (deflect, guard, Mikiri Counter, Lightning Reversal); the inferred responses, the responses by result and the evidence behind them go to admins only, decided by the API
+- a response that Wolf's death hid is marked to check (owner decision, 2026-12-25)
+- the handover to Milestone 7: how each move occurrence went, from its strikes (research tool, rules `m7-e-v1`)
+- the everyday regression compares every field of a hit
+- a rehearsed rollback of the test server (`deploy/README.md`)
+
+Released as:
+
+```text
+v4.1.0
+```
+
+The test server has run dev 072592c since 2026-12-26; the rollback to b329e58 and back was rehearsed the same day (the site down 44 s).
 
 ---
 
@@ -1393,7 +1415,7 @@ Milestone 8 is done (owner confirmed, 2026-12-22; `research/failure_attribution/
   - round 3 (frozen 97490cd) failed its automatic check on two conflicts that were bugs of the check; the inferred cards agreed 27/30.
 
   Round 3 is the last routine blind validation (owner decision, 2026-12-19); changes are checked by the everyday regression (section 3).
-- **On the site since 2026-12-22** (`research/failure_attribution/plan_m8_product.md`): the hits are stored (`fight_hits`) and shown. The inferred and unverified responses go to admins only until the owner decides otherwise.
+- **On the site since 2026-12-22** (`research/failure_attribution/plan_m8_product.md`): the hits are stored (`fight_hits`) and shown, since 2026-12-26 as one result bar per move; released in v4.1.0. The inferred and unverified responses go to admins only until the owner decides otherwise.
 - **The handover to M7** (`research/failure_attribution/m7_handover.md`) fixes the evaluation rules `m7-e-v1`:
   - success is a perfect deflect, a guard or an inferred dodge;
   - the rate's denominator adds the failures and the unhandled contacts;
@@ -1749,8 +1771,8 @@ V3 and V3.1 are released. V4 order (section 38):
 6. Whole-fight move detection (V4 Milestone 5) — done for castle Genichiro from the game state through the companion app (owner confirmed, 2026-12-01; section 38; companion/plan.md); the video-based detection is paused (research/failure_attribution/plan_m5.md); skeleton comparison was tried and stopped (2026-11-29)
 7. Per-move counts in the report (V4 Milestone 6) — done (owner confirmed, 2026-12-01): came, hit and hit rate per move, in each fight report and in the summary of all fights
 8. Boss expansion: Owl (Father), the Way of Tomoe Genichiro and Sword Saint Isshin — done (deployed 2026-12-04 and 2026-12-10; section 34)
-9. Player-response detection (V4 Milestone 8) — done (owner confirmed, 2026-12-22): per-hit responses in the analysis (log-v2), stored and shown on the test server (2026-12-22), handed over to M7 (research/failure_attribution/plan_m8.md, plan_m8_product.md, m7_handover.md)
-10. Recommendations (V4 Milestone 7) — current; plan draft research/failure_attribution/plan_m7.md, its decisions await the owner
+9. Player-response detection (V4 Milestone 8) — done (owner confirmed, 2026-12-22): per-hit responses in the analysis (log-v2), stored and shown on the test server (2026-12-22), released in v4.1.0, handed over to M7 (research/failure_attribution/plan_m8.md, plan_m8_product.md, m7_handover.md)
+10. Recommendations (V4 Milestone 7) — current; plan research/failure_attribution/plan_m7.md, its decisions D1–D7 made by the owner (2026-12-25)
 11. More bosses (section 34)
 ```
 

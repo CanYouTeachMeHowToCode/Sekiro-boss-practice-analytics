@@ -874,6 +874,8 @@ Resurrection is not part of `v3.1.0` (see "Deferred — Resurrection Mapping").
 
 **First release: `v4.0.0` (2026-12-20).** It holds Milestones 1–3, 5 and 6, the private test of Milestone 4, and three more bosses: Owl (Father), Genichiro, Way of Tomoe and Isshin, the Sword Saint. Milestones 7 and 8 come in later 4.x releases (owner decision).
 
+**Second release: `v4.1.0` (2026-12-26).** It brings Milestone 8 to the site: every strike of a companion fight is stored and shown, one result bar per move (caught, missed you, met with no HP lost, hit you); the responses inferred from Wolf's last action go to admins only. The test server's rollback was rehearsed before it. Milestone 7 comes in a later 4.x release.
+
 ## Core Question
 
 > **What actually happened during this fight without asking the player to manually record everything?**
@@ -1078,7 +1080,7 @@ This is fundamentally different from V1–V3 failure-count analytics.
 
 ## V4 Milestone 7 — Practice Recommendations (current)
 
-Current (2026-12-22). The plan draft is `research/failure_attribution/plan_m7.md`. The evaluation rules come from the M8 handover (`research/failure_attribution/m7_handover.md`, rules `m7-e-v1`), and the first version is for admins only.
+Current (2026-12-22). The plan is `research/failure_attribution/plan_m7.md`; the owner made its decisions D1–D7 on 2026-12-25. The evaluation rules come from the M8 handover (`research/failure_attribution/m7_handover.md`, rules `m7-e-v1`), and the first version is for admins only.
 
 Comes after Milestone 8 (owner decisions, 2026-11-30 and 2026-12-10): recommendations need how each move was handled, not only how often it hit.
 
@@ -1107,7 +1109,7 @@ Do not introduce LLM-generated or opaque skill scores unless a real product need
 
 ## V4 Milestone 8 — Player Response Detection ✅
 
-Done (owner confirmed, 2026-12-22). Every hit of a companion fight is stored with the player's response and its outcome, and shown in each fight report and the summary (deployed to the test server 2026-12-22). Responses inferred from Wolf's last action go to admins only for now. The formal measurement never passed its bar: in round 3, the last routine blind validation, the inferred responses agreed 27/30. Changes are checked by the everyday regression. Plans: `research/failure_attribution/plan_m8.md`, `plan_m8_product.md`; results: `results_m8.md`.
+Done (owner confirmed, 2026-12-22). Every hit of a companion fight is stored with the player's response and its outcome, and shown in each fight report and the summary (deployed to the test server 2026-12-22; since 2026-12-26 as one result bar per move; released in v4.1.0). Responses inferred from Wolf's last action go to admins only for now. The formal measurement never passed its bar: in round 3, the last routine blind validation, the inferred responses agreed 27/30. Changes are checked by the everyday regression. Plans: `research/failure_attribution/plan_m8.md`, `plan_m8_product.md`; results: `results_m8.md`.
 
 Detect or infer responses such as:
 
