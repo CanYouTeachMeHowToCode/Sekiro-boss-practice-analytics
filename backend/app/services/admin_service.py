@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.db import models as db
 from app.models.fight import AdminCompanionLog, AdminFight, AdminFightReport, AdminUser, AdminUserSummary
 from app.models.recording import AdminRecording, AdminRecordingReport
-from app.services import companion_service, recording_service
+from app.services import companion_service, practice_service, recording_service
 
 # statuses the worker has not finished with, listed first in the order the worker takes them
 ACTIVE = ("uploaded", "checking", "queued", "processing")
@@ -133,6 +133,17 @@ def list_users(session: Session) -> list[AdminUser]:
                        fights=fights.get(u.id, 0)) for u in session.scalars(select(db.User))]
     users.sort(key=lambda u: (-(u.recordings + u.fights), u.username))
     return users
+
+
+def user_practice(session: Session, user_id: str):
+    """(username, M7 of one user's fights: practice_service.practice()), only ever that user's; None when there is no
+    such user."""
+    if not user_id.isdigit():
+        return None
+    user = session.get(db.User, int(user_id))
+    if user is None:
+        return None
+    return user.username, practice_service.practice(session, user.id)
 
 
 def summarize_user(session: Session, user_id: str) -> AdminUserSummary | None:

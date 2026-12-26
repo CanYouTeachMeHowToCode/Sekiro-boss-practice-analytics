@@ -2,11 +2,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
-from app.auth import get_current_user
+from app.auth import get_current_user, not_found
 from app.db import models
-from app.db.session import get_db
+from app.db.session import get_db, get_read_db
 from app.models.fight import Fight, FightReport, FightSummary
-from app.services import companion_service
+from app.models.practice import BossPractice
+from app.services import companion_service, practice_service
 
 # The fights the companion app uploaded, on the site (V4 M5). Every endpoint requires login and only ever covers the
 # current user's fights; another user's fight is a 404.
@@ -23,14 +24,23 @@ def list_fights(user: models.User = Depends(get_current_user), db: Session = Dep
 
 
 @router.get("/summary", response_model=list[FightSummary])
-def summary(user: models.User = Depends(get_current_user), db: Session = Depends(get_db)):
+def summary(user: models.User = Depends(get_current_user), db: Session = Depends(get_read_db)):
     """All of the user's analysed fights added up, one entry per boss (declared before /{fight_id}). Only an
     administrator gets the inferred and unverified responses of the hits (owner, 2026-12-21)."""
     return companion_service.summarize_fights(db, user.id, full=user.is_admin)
 
 
+@router.get("/practice", response_model=list[BossPractice])
+def practice(user: models.User = Depends(get_current_user), db: Session = Depends(get_read_db)):
+    """M7 of the user's own fights (research/failure_attribution/plan_m7.md step 2), declared before /{fight_id}. Only
+    an administrator's for now (owner, 2026-12-25, D6): for anyone else a 404, as for a path that does not exist."""
+    if not user.is_admin:
+        raise not_found()
+    return practice_service.practice(db, user.id)
+
+
 @router.get("/{fight_id}", response_model=FightReport)
-def get_report(fight_id: str, user: models.User = Depends(get_current_user), db: Session = Depends(get_db)):
+def get_report(fight_id: str, user: models.User = Depends(get_current_user), db: Session = Depends(get_read_db)):
     report = companion_service.get_report(db, user.id, fight_id, full=user.is_admin)
     if report is None:
         raise _not_found()

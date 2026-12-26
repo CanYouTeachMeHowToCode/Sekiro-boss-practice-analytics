@@ -246,6 +246,12 @@ jobs:
           docker compose exec -T worker python -c "from sekiro_analysis import pipeline; print('pipeline', pipeline.VERSION)"
           docker compose exec -T worker python -m sekiro_analysis.decode
 
+      # The API runs M7's rules from the analysis package's gamelog when an administrator asks (plan_m7.md, D1): the
+      # backend image must carry it, with its tables.
+      - name: Import M7's rules in the backend image
+        run: |
+          docker compose exec -T backend python -c "from sekiro_analysis.gamelog import m7_rules; print(m7_rules.RULES, len(m7_rules.MET_STAM))"
+
       # The companion app's fight logs need no data folder: the log analysis and its tables are in the image, so the
       # worker analyses a log right away (V4 M5).
       - name: Analyse a fight log in the worker image
