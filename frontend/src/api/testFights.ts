@@ -91,9 +91,14 @@ export function makeHitsReport(admin = false): FightReport {
     ],
     by_move_hits: [
       { move_id: "hawk-shot", hits: 1, responses: admin ? { jump: 1 } : { other: 1 }, outcomes: { damage: 1, death: 1 },
-        sources: admin ? { inferred: 1 } : { other: 1 }, failures: 1 },
+        sources: admin ? { inferred: 1 } : { other: 1 }, failures: 1, caught: 0, touched: 0, missed: 0, struck: 1,
+        rows: admin ? [{ response: "jump", source: "inferred", caught: 0, touched: 0, missed: 0, struck: 1 }] : [] },
       { move_id: "floating-passage", hits: 2, responses: { deflect: 1, guard: 1 }, outcomes: { contact: 1, damage: 1 },
-        sources: { verdict: 2 }, failures: 1 },
+        sources: { verdict: 2 }, failures: 1, caught: 1, touched: 0, missed: 0, struck: 1,
+        rows: admin
+          ? [{ response: "deflect", source: "verdict", caught: 1, touched: 0, missed: 0, struck: 0 },
+             { response: "guard", source: "verdict", caught: 0, touched: 0, missed: 0, struck: 1 }]
+          : [] },
     ],
   };
 }

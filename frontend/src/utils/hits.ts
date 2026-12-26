@@ -9,6 +9,9 @@ export const RESPONSES = [
   "unclear", "other",
 ] as const;
 
+/** A strike's results on the bar of the strikes table, from good to bad (owner, 2026-12-26). */
+export const RESULTS = ["caught", "missed", "touched", "struck"] as const;
+
 /** A hit's outcomes in the order the pages list them. */
 export const OUTCOMES = ["damage", "posture_break", "death", "both_recoil", "contact", "no_contact"] as const;
 

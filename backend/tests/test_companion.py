@@ -547,10 +547,12 @@ def test_the_report_lists_every_hit_and_keeps_the_inferences_from_a_tester(clien
         assert h["outcomes"]
     moves = by_move_hits(report)
     assert moves["quad-shot"] == {"move_id": "quad-shot", "hits": 8, "responses": {"deflect": 6, "guard": 2},
-                                  "outcomes": {"contact": 6, "damage": 2}, "sources": {"verdict": 8}, "failures": 2}
+                                  "outcomes": {"contact": 6, "damage": 2}, "sources": {"verdict": 8}, "failures": 2,
+                                  "caught": 6, "touched": 0, "missed": 0, "struck": 2, "rows": []}
     assert moves["counter-slash-sword-spear"] == {
         "move_id": "counter-slash-sword-spear", "hits": 6, "responses": {"deflect": 2, "other": 4},
-        "outcomes": {"damage": 2, "no_contact": 2, "contact": 2}, "sources": {"verdict": 2, "other": 4}, "failures": 2}
+        "outcomes": {"damage": 2, "no_contact": 2, "contact": 2}, "sources": {"verdict": 2, "other": 4}, "failures": 2,
+        "caught": 2, "touched": 0, "missed": 2, "struck": 2, "rows": []}
     quad = next(m for m in report["by_move"] if m["move_id"] == "quad-shot")     # M6's counts, apart and unchanged
     assert (quad["came"], quad["hit"], quad["damage"]) == (2, 2, 2)
 
@@ -564,9 +566,35 @@ def test_an_administrator_gets_every_response_in_their_own_report_and_summary(cl
     counter = by_move_hits(report)["counter-slash-sword-spear"]
     assert counter["responses"] == {"none": 1, "dodge": 2, "deflect": 2, "attack": 1}
     assert counter["sources"] == {"verdict": 2, "inferred": 4}
+    # each response with the results of its hits, the administrator's alone (owner, 2026-12-26)
+    assert {(r["response"], r["source"]): (r["caught"], r["touched"], r["missed"], r["struck"]) for r in counter["rows"]} \
+        == {("deflect", "verdict"): (2, 0, 0, 0), ("dodge", "inferred"): (0, 0, 2, 0),
+            ("attack", "inferred"): (0, 0, 0, 1), ("none", "inferred"): (0, 0, 0, 1)}
     (summary,) = client.get("/api/fights/summary").json()
     assert {m["move_id"]: m for m in summary["by_move_hits"]}["counter-slash-sword-spear"]["responses"] == \
         counter["responses"]
+
+
+def test_each_hit_falls_to_one_result_of_the_bar():
+    """Owner, 2026-12-26: a tester's table shows each move's hits as one bar of four results. Caught: settled by the
+    game (deflect, guard, Mikiri, lightning) and no failure; touched: it met Wolf at no cost with no settled verdict;
+    missed: it never met him; struck: it fell to a failure. The rows of response by result are the administrator's."""
+    hits = [("m", "deflect", None, [], ["contact"], None),            # caught
+            ("m", "lightning", None, ["art"], ["damage"], None),      # caught: a reversal's own HP is no failure
+            ("m", "deflect", "unsettled", [], ["contact"], None),     # touched: no settled verdict
+            ("m", "none", None, [], ["contact"], None),               # touched: met at no cost, no verdict
+            ("m", "dodge", None, [], ["no_contact"], None),           # missed
+            ("m", "guard", None, [], ["damage"], 7),                  # struck: guarded, still lost HP
+            ("m", "none", None, [], ["damage", "death"], 8)]          # struck
+    [tester], [admin] = companion_service.count_hits(hits, False), companion_service.count_hits(hits, True)
+    for m in (tester, admin):
+        assert (m.caught, m.touched, m.missed, m.struck) == (2, 2, 1, 2)
+        assert m.caught + m.touched + m.missed + m.struck == m.hits
+    assert tester.rows == []
+    assert {(r.response, r.source): (r.caught, r.touched, r.missed, r.struck) for r in admin.rows} == {
+        ("deflect", "verdict"): (1, 0, 0, 0), ("lightning", "verdict"): (1, 0, 0, 0),
+        ("deflect", "unverified"): (0, 1, 0, 0), ("none", "inferred"): (0, 1, 0, 1),
+        ("dodge", "inferred"): (0, 0, 1, 0), ("guard", "verdict"): (0, 0, 0, 1)}
 
 
 EVIDENCE = ("tool", "press_anim", "press_s", "press_window", "repress")

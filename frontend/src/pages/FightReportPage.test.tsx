@@ -125,17 +125,25 @@ describe("FightReportPage", () => {
     expect(screen.getByText("From: Floating Passage, Strike 2 (0:31.4)")).toBeInTheDocument();
     expect(screen.getByText("From: Hawk Shot, Shot 1 (1:35.2)")).toBeInTheDocument();
     expect(document.getElementById("failure-1")).toHaveClass("failure-item");
+    // the strikes table: each move's strikes as one bar of four results, from good to bad (owner, 2026-12-26)
     const strikes = screen.getByRole("heading", { name: "Every Strike" }).parentElement!;
     const rows = within(strikes)
       .getAllByRole("row")
-      .map((r) => Array.from(r.querySelectorAll("th, td")).map((c) => c.textContent!.replace(/\u00a0/g, " ")));
+      .map((r) => Array.from(r.querySelectorAll("th, td")).map((c) => c.textContent));
     expect(rows).toEqual([
-      ["Move", "Strikes", "Failures", "Your responses", "Outcomes"],
-      ["Hawk Shot", "1", "1", "Other 1", "HP lost 1, Death 1"],
-      ["Floating Passage", "2", "1", "Deflect 1, Guard 1", "HP lost 1, Met (no HP lost) 1"],
+      ["Move", "How each strike went", "Caught", "Missed you", "Met, no HP lost", "Hit you", "Failures caused"],
+      ["Hawk Shot", "", "0", "0", "0", "1", "1"],
+      ["Floating Passage", "", "1", "0", "0", "1", "1"],
     ]);
-    expect(screen.getByText("Responses the program infers are not shown yet; they are counted as Other.")).toBeInTheDocument();
-    expect(screen.queryByText(/marked so in the timeline/)).toBeNull();
+    expect(
+      within(strikes).getByRole("img", { name: "Of 2 strikes: 1 caught, 0 missed you, 0 met with no HP lost, 1 hit you" })
+    ).toBeInTheDocument();
+    expect(within(strikes).getByText("Hit you: HP lost, posture broken or death, a failure")).toBeInTheDocument();
+    expect(within(strikes).queryByRole("button", { name: "Details" })).toBeNull();      // a tester gets no responses
+    expect(
+      screen.getByText("Responses the program infers are shown to administrators only for now: for those strikes the timeline gives only what happened.")
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/marked inferred/)).toBeNull();
   });
 
   it("shows an administrator the inferred responses, marked as inferred", async () => {
@@ -147,9 +155,18 @@ describe("FightReportPage", () => {
     renderAdminReport();
 
     expect(await screen.findByText("Jump (inferred)")).toBeInTheDocument();
-    expect(screen.getByText("Jump 1")).toBeInTheDocument();
-    expect(screen.getByText("The other responses are inferred from what you began last and marked so in the timeline; to check marks a response the program could not settle.")).toBeInTheDocument();
-    expect(screen.queryByText("Responses the program infers are not shown yet; they are counted as Other.")).toBeNull();
+    expect(
+      screen.getByText("Responses marked inferred, in each move's details and in the timeline, are read from what you began last; to check marks a response the program could not settle.")
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/shown to administrators only for now/)).toBeNull();
+    // each move's details: every response with the results of its strikes
+    const strikes = screen.getByRole("heading", { name: "Every Strike" }).parentElement!;
+    const hawk = (await within(strikes).findByText("Hawk Shot")).closest("tr")!;
+    await userEvent.setup().click(within(hawk).getByRole("button", { name: "Details" }));
+    const detail = within(strikes).getByRole("table", { name: "Each response with the results of its strikes (administrators only)" });
+    expect(
+      within(detail).getAllByRole("row").map((r) => Array.from(r.querySelectorAll("th, td")).map((c) => c.textContent))
+    ).toEqual([["Your response", "Caught", "Missed you", "Met, no HP lost", "Hit you"], ["Jump (inferred)", "", "", "", "1"]]);
   });
 
   it("says when a fight has no per-strike analysis, and when no strike reached the player", async () => {
@@ -194,8 +211,11 @@ describe("FightReportPage", () => {
     expect(screen.getByText("第 1 发")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "→ 第 1 次失败（0:31.4）" })).toHaveAttribute("href", "#failure-1");
     expect(await screen.findByText("来自：绝技·飞渡浮舟 第 2 下（0:31.4）")).toBeInTheDocument();
-    expect(screen.getByText("弹开 1、格挡 1")).toBeInTheDocument();
-    expect(screen.getByText("程序推断的应对暂时不显示，统计里算作“其他”。")).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "接住" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "造成失败" })).toBeInTheDocument();
+    expect(screen.getByText("打中你：掉血、被打崩或死亡，算失败")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "2 下里：接住 1、没碰到你 0、碰到没掉血 0、打中你 1" })).toBeInTheDocument();
+    expect(screen.getByText("程序推断的应对暂时只给管理员看：时间线里这些下只写结果。")).toBeInTheDocument();
   });
 
   it("shows the report in Chinese", async () => {

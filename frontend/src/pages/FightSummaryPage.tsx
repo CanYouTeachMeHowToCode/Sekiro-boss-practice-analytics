@@ -11,7 +11,7 @@ import MoveName from "../components/MoveName";
 import { bossName } from "../i18n/content";
 import { useLanguage } from "../i18n/language";
 import type { Boss, FightSummary } from "../types";
-import { someHidden, someInferred } from "../utils/hits";
+import { someInferred } from "../utils/hits";
 import { FAILURE_KINDS, cameHitText, failuresOf, sharePercent } from "../utils/moveCounts";
 import { moveCounter } from "../utils/moves";
 import { formatUploadTime } from "../utils/recordings";
@@ -113,7 +113,6 @@ export function BossSummary({ summary, boss }: { summary: FightSummary; boss: Bo
               <p className="recording-meta">{t("summary.hits.coverage", { n: summary.hits_fights, m: summary.fights })}</p>
             )}
             <MoveHitsTable rows={summary.by_move_hits} bossId={bossId} boss={boss} />
-            {someHidden([], summary.by_move_hits) && <p className="notice">{t("hits.hidden")}</p>}
           </>
         )}
       </section>

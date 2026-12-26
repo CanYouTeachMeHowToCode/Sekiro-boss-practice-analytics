@@ -49,6 +49,7 @@ from app.models.fight import (
     HitSource,
     MoveCount,
     MoveHitCount,
+    MoveHitRow,
     NewCompanionToken,
     SentLog,
     UploadedFight,
@@ -334,6 +335,21 @@ def _hit_schema(h: db.FightHit, full: bool) -> FightHit:
                     contact_s=h.contact_s, source=source, outcomes=list(h.outcomes), **shown)
 
 
+RESULTS = ("caught", "touched", "missed", "struck")
+SOURCES = ("verdict", "inferred", "unverified")
+
+
+def hit_result(response: str, repress: str | None, flags, outcomes, failure) -> str:
+    """A hit's result on the bar of a tester's table (owner, 2026-12-26): struck when it fell to a failure; missed when it
+    never met Wolf; caught when the game settled it (hit_source() is a verdict); touched otherwise. Built from what
+    everyone may see: the outcomes, the failure and whether the game settled it, never an inferred response."""
+    if failure is not None:
+        return "struck"
+    if "no_contact" in (outcomes or ()):
+        return "missed"
+    return "caught" if hit_source(response, repress, flags) is HitSource.VERDICT else "touched"
+
+
 def count_hits(hits, full: bool) -> list[MoveHitCount]:
     """The hits of each move's occurrences (MoveHitCount), the moves that are not certain together under None; counted
     apart from count_moves(), never joined to the occurrences or failures, so neither is counted once per hit
@@ -342,19 +358,31 @@ def count_hits(hits, full: bool) -> list[MoveHitCount]:
     hits: (move slug or None, response, repress, flags, outcomes, failure id or None). full: the viewer is an
     administrator; otherwise the inferred and unverified responses are counted as OTHER."""
     counts = defaultdict(lambda: {"hits": 0, "responses": Counter(), "outcomes": Counter(), "sources": Counter(),
-                                  "failures": set()})
+                                  "failures": set(), "results": Counter(), "rows": defaultdict(Counter)})
     for slug, response, repress, flags, outcomes, failure in hits:
         c = counts[slug]
         source = hit_source(response, repress, flags)
         shown = full or source is HitSource.VERDICT
+        result = hit_result(response, repress, flags, outcomes, failure)
         c["hits"] += 1
         c["responses"][response if shown else OTHER] += 1
         c["sources"][source.value if shown else OTHER] += 1
         c["outcomes"].update(outcomes)
+        c["results"][result] += 1
+        if full:
+            c["rows"][(response, source.value)][result] += 1
         if failure is not None:
             c["failures"].add(failure)
+
+    def rows_of(c):
+        order = lambda kv: (SOURCES.index(kv[0][1]), -sum(kv[1].values()), kv[0][0])  # noqa: E731
+        return [MoveHitRow(response=r, source=s, **{k: n[k] for k in RESULTS})
+                for (r, s), n in sorted(c["rows"].items(), key=order)]
+
     rows = [MoveHitCount(move_id=slug, hits=c["hits"], responses=dict(c["responses"]), outcomes=dict(c["outcomes"]),
-                         sources=dict(c["sources"]), failures=len(c["failures"])) for slug, c in counts.items()]
+                         sources=dict(c["sources"]), failures=len(c["failures"]),
+                         **{k: c["results"][k] for k in RESULTS}, rows=rows_of(c))
+            for slug, c in counts.items()]
     return sorted(rows, key=lambda m: (m.move_id is None, -m.failures, -m.hits, m.move_id or ""))
 
 

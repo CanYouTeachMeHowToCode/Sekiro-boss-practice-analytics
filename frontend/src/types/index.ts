@@ -370,6 +370,16 @@ export interface FightHit {
 
 /** The hits of a move's occurrences (M8), apart from MoveCount; move_id null: occurrences whose move is not certain.
  * responses and sources lump the inferred and unverified ones as "other" for a viewer who is not an administrator. */
+/** One response among a move's hits with the results of those hits (owner, 2026-12-26): an administrator's only. */
+export interface MoveHitRow {
+  response: string;
+  source: HitSource;
+  caught: number;
+  touched: number;
+  missed: number;
+  struck: number;
+}
+
 export interface MoveHitCount {
   move_id: string | null;
   hits: number;
@@ -378,6 +388,15 @@ export interface MoveHitCount {
   sources: Record<string, number>;
   /** The failures these hits fall to, each counted once. */
   failures: number;
+  /** Each hit's result, the bar of the strikes table (owner, 2026-12-26); they add up to hits. caught: the game settled
+   * it and it fell to no failure; touched: it met Wolf at no cost with no settled verdict; missed: it never met him;
+   * struck: it fell to a failure. */
+  caught: number;
+  touched: number;
+  missed: number;
+  struck: number;
+  /** Each response with the results of its hits; an administrator's only, empty for anyone else. */
+  rows: MoveHitRow[];
 }
 
 export interface FightReport {

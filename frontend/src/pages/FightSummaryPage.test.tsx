@@ -1,4 +1,5 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import FightSummaryPage from "./FightSummaryPage";
@@ -112,8 +113,9 @@ describe("FightSummaryPage", () => {
         hits_fights: 2,
         by_move_hits: [
           { move_id: "floating-passage", hits: 5, responses: { deflect: 3, other: 2 }, outcomes: { contact: 3, damage: 2 },
-            sources: { verdict: 3, other: 2 }, failures: 2 },
-          { move_id: null, hits: 1, responses: { guard: 1 }, outcomes: { damage: 1 }, sources: { verdict: 1 }, failures: 1 },
+            sources: { verdict: 3, other: 2 }, failures: 2, caught: 3, touched: 0, missed: 0, struck: 2, rows: [] },
+          { move_id: null, hits: 1, responses: { guard: 1 }, outcomes: { damage: 1 }, sources: { verdict: 1 }, failures: 1,
+            caught: 0, touched: 0, missed: 0, struck: 1, rows: [] },
         ],
       }),
     ]);
@@ -127,13 +129,14 @@ describe("FightSummaryPage", () => {
     const strikes = screen.getByRole("heading", { name: "Every Strike" }).parentElement!;
     const rows = within(strikes)
       .getAllByRole("row")
-      .map((r) => Array.from(r.querySelectorAll("th, td")).map((c) => c.textContent!.replace(/\u00a0/g, " ")));
+      .map((r) => Array.from(r.querySelectorAll("th, td")).map((c) => c.textContent));
     expect(rows).toEqual([
-      ["Move", "Strikes", "Failures", "Your responses", "Outcomes"],
-      ["Floating Passage", "5", "2", "Deflect 3, Other 2", "HP lost 2, Met (no HP lost) 3"],
-      ["Move not certain", "1", "1", "Guard 1", "HP lost 1"],
+      ["Move", "How each strike went", "Caught", "Missed you", "Met, no HP lost", "Hit you", "Failures caused"],
+      ["Floating Passage", "", "3", "0", "0", "2", "2"],
+      ["Move not certain", "", "0", "0", "0", "1", "1"],
     ]);
-    expect(screen.getByText("Responses the program infers are not shown yet; they are counted as Other.")).toBeInTheDocument();
+    // the bar shows no responses, so there is nothing a tester is told is hidden
+    expect(screen.queryByText(/shown to administrators only/)).toBeNull();
     expect(screen.queryByText(/the program's inference/)).toBeNull();
   });
 
@@ -143,14 +146,25 @@ describe("FightSummaryPage", () => {
         hits_fights: 3,
         by_move_hits: [
           { move_id: "floating-passage", hits: 5, responses: { deflect: 3, dodge: 2 }, outcomes: { contact: 3, no_contact: 2 },
-            sources: { verdict: 3, inferred: 2 }, failures: 0 },
+            sources: { verdict: 3, inferred: 2 }, failures: 0, caught: 3, touched: 0, missed: 2, struck: 0,
+            rows: [{ response: "deflect", source: "verdict", caught: 3, touched: 0, missed: 0, struck: 0 },
+                   { response: "dodge", source: "inferred", caught: 0, touched: 0, missed: 2, struck: 0 }] },
         ],
       }),
     ]);
 
     renderSummary();
 
-    expect(await screen.findByText("Deflect 3, Step dodge 2")).toBeInTheDocument();
+    const strikes = (await screen.findByRole("heading", { name: "Every Strike" })).parentElement!;
+    await userEvent.setup().click(within(strikes).getByRole("button", { name: "Details" }));
+    const detail = within(strikes).getByRole("table", { name: "Each response with the results of its strikes (administrators only)" });
+    expect(
+      within(detail).getAllByRole("row").map((r) => Array.from(r.querySelectorAll("th, td")).map((c) => c.textContent))
+    ).toEqual([
+      ["Your response", "Caught", "Missed you", "Met, no HP lost", "Hit you"],
+      ["Deflect", "3", "", "", ""],
+      ["Step dodge (inferred)", "", "2", "", ""],
+    ]);
     expect(
       screen.getByText(
         "Responses other than deflect, guard, Mikiri Counter and Lightning Reversal are the program's inference from what you began last."
