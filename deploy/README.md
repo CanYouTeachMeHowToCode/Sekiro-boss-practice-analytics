@@ -123,6 +123,11 @@ counts, latest times and upload folder above are unchanged (a new login session 
 in again). Otherwise do not overwrite: restore the dump into a separate database and reconcile by hand. Never delete the
 worker's data folder or uploaded files.
 
+Restoring also puts the id sequences back to the dump's values, so the user and fight ids used after the dump are handed
+out again, and uploads are stored by those ids (`fights/<user id>/`, `<fight id>-clips/`, `<fight id>-video-*`,
+`companion-logs/<user id>/`). Before restoring, every file written after the dump must be gone with its data (as with a
+test upload deleted afterwards) or moved out of the upload folder; otherwise a new upload could land in an old folder.
+
 1. Check the dump restores, while the site is still up:
 
    ```bash
