@@ -581,6 +581,7 @@ def test_each_hit_falls_to_one_result_of_the_bar():
     missed: it never met him; struck: it fell to a failure. The rows of response by result are the administrator's."""
     hits = [("m", "deflect", None, [], ["contact"], None),            # caught
             ("m", "lightning", None, ["art"], ["damage"], None),      # caught: a reversal's own HP is no failure
+            ("m", "lightning", None, ["unknown"], ["damage"], None),  # caught: HP lost, no failure, though unverified
             ("m", "deflect", "unsettled", [], ["contact"], None),     # touched: no settled verdict
             ("m", "none", None, [], ["contact"], None),               # touched: met at no cost, no verdict
             ("m", "dodge", None, [], ["no_contact"], None),           # missed
@@ -588,11 +589,11 @@ def test_each_hit_falls_to_one_result_of_the_bar():
             ("m", "none", None, [], ["damage", "death"], 8)]          # struck
     [tester], [admin] = companion_service.count_hits(hits, False), companion_service.count_hits(hits, True)
     for m in (tester, admin):
-        assert (m.caught, m.touched, m.missed, m.struck) == (2, 2, 1, 2)
+        assert (m.caught, m.touched, m.missed, m.struck) == (3, 2, 1, 2)
         assert m.caught + m.touched + m.missed + m.struck == m.hits
     assert tester.rows == []
     assert {(r.response, r.source): (r.caught, r.touched, r.missed, r.struck) for r in admin.rows} == {
-        ("deflect", "verdict"): (1, 0, 0, 0), ("lightning", "verdict"): (1, 0, 0, 0),
+        ("deflect", "verdict"): (1, 0, 0, 0), ("lightning", "verdict"): (1, 0, 0, 0), ("lightning", "unverified"): (1, 0, 0, 0),
         ("deflect", "unverified"): (0, 1, 0, 0), ("none", "inferred"): (0, 1, 0, 1),
         ("dodge", "inferred"): (0, 0, 1, 0), ("guard", "verdict"): (0, 0, 0, 1)}
 

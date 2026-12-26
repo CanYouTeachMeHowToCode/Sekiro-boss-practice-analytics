@@ -341,13 +341,20 @@ SOURCES = ("verdict", "inferred", "unverified")
 
 def hit_result(response: str, repress: str | None, flags, outcomes, failure) -> str:
     """A hit's result on the bar of a tester's table (owner, 2026-12-26): struck when it fell to a failure; missed when it
-    never met Wolf; caught when the game settled it (hit_source() is a verdict); touched otherwise. Built from what
-    everyone may see: the outcomes, the failure and whether the game settled it, never an inferred response."""
+    never met Wolf; caught when the game settled it (hit_source() is a verdict) or when it cost HP and still fell to no
+    failure; touched otherwise. Built from what everyone may see: the outcomes, the failure and whether the game settled
+    it, never an inferred response.
+    HP lost with no failure is a Lightning Reversal's cost alone: the analysis reads it from Wolf's own charge and send of
+    the lightning, the game's verdict of a reversal, whatever else marks the hit unverified (an unknown animation of his
+    nearby). It counts as caught, so "met, no HP lost" never holds a hit that lost HP (owner, 2026-12-26, option C after
+    Codex's verification; all 49 such hits of the 80 local fights were reversals)."""
     if failure is not None:
         return "struck"
     if "no_contact" in (outcomes or ()):
         return "missed"
-    return "caught" if hit_source(response, repress, flags) is HitSource.VERDICT else "touched"
+    if "damage" in (outcomes or ()) or hit_source(response, repress, flags) is HitSource.VERDICT:
+        return "caught"
+    return "touched"
 
 
 def count_hits(hits, full: bool) -> list[MoveHitCount]:
