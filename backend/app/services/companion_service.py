@@ -309,18 +309,25 @@ OTHER = "other"
 
 def hit_source(response: str, repress: str | None, flags) -> HitSource:
     """What a hit's response rests on (plan section 3.2): unverified when it is unclear, a deflect pressed again in the
-    frame of the hit that nothing settled, or an animation of Wolf's the class table lacks; else the game's verdict or
+    frame of the hit that nothing settled, an animation of Wolf's the class table lacks, or a deflect or guard his death
+    hid (flag died: a rule gave the response, not the game's animation; owner, 2026-12-25); else the game's verdict or
     an inference."""
-    if response == "unclear" or repress == "unsettled" or "unknown" in (flags or ()):
+    flags = flags or ()
+    if response == "unclear" or repress == "unsettled" or "unknown" in flags or "died" in flags:
         return HitSource.UNVERIFIED
     return HitSource.VERDICT if response in VERDICTS else HitSource.INFERRED
 
 
 def _hit_schema(h: db.FightHit, full: bool) -> FightHit:
+    """A hit for the report. An administrator gets all of it; anyone else its outcomes and, when the game settled it,
+    its response, and nothing of the evidence behind it: no prosthetic tool or combat art, press, re-press basis or
+    flags (owner, 2026-12-21 and 2026-12-25: decided here, not only hidden by the page)."""
     source = hit_source(h.response, h.repress, h.flags)
-    shown = {"response": h.response, "tool": h.tool, "press_anim": h.press_anim, "press_s": h.press_s,
-             "press_window": h.press_window, "repress": h.repress, "flags": list(h.flags)} \
-        if full or source is HitSource.VERDICT else {}
+    if full:
+        shown = {"response": h.response, "tool": h.tool, "press_anim": h.press_anim, "press_s": h.press_s,
+                 "press_window": h.press_window, "repress": h.repress, "flags": list(h.flags)}
+    else:
+        shown = {"response": h.response} if source is HitSource.VERDICT else {}
     return FightHit(id=str(h.id), occurrence_id=str(h.occurrence_id),
                     failure_id=str(h.failure_id) if h.failure_id is not None else None, number=h.number,
                     animation=h.animation, kind=h.kind, phase=h.phase, start_s=h.start_s, end_s=h.end_s,

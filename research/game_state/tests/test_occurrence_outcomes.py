@@ -49,6 +49,9 @@ def test_the_outcome_of_an_occurrence_follows_its_strikes_in_order():
     assert of(hit(1, "none", ("damage",)), role={0: "punish"}) == "punished"
     # a re-press nothing settled leaves it open, even after deflects
     assert of(hit(1, "deflect"), hit(2, "deflect", repress="unsettled")) == "unverified"
+    # a deflect or guard Wolf's death hid comes from a rule, not the game's animation (owner, 2026-12-25)
+    assert of(hit(1, "deflect"), hit(2, "guard", flags=("died",))) == "unverified"
+    assert oo.unverified(hit(1, "deflect", flags=("died",)))
     assert of(hit(1, "unclear", ("no_contact",))) == "unverified"
     # every strike that met Wolf settled by the game: handled; a strike that did not meet him does not matter
     assert of(hit(1, "deflect"), hit(2, "mikiri"), hit(3, "dodge", ("no_contact",))) == "handled_perfect"
