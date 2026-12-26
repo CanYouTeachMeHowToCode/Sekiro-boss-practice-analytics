@@ -898,6 +898,8 @@ def test_r3_b6_d_a_call_in_flight_at_the_stop_file_is_bound_from_the_stop():
 
 def test_r3_b7_a_the_silent_bound_is_checked_when_a_cleanup_shares_the_instant_of_a_kill():
     w = one_press(executor_fault=dict(point="after_down", action="hang"))
+    # Deliberate audit violation. R5's independent timer would otherwise rescue this hold.
+    w.at(W.T0 + 0.060, lambda: w.pause("guardian", W.T0 + 0.111))
     w.at(W.T0 + 0.060, lambda: w.pause("supervisor", W.T0 + 0.110))
     w.at(W.T0 + 0.109, lambda: w.kill("executor"))
     result = a2_1.verify(w.run(0.4))
@@ -912,6 +914,7 @@ def silent_frozen():
         w.driver.silent_at = w.clock.t
         w.note("agent_silent")
     w.at(W.T0 + 0.060, silent)
+    w.at(W.T0 + 0.0601, lambda: w.pause("guardian", W.T0 + 0.099))
     w.at(W.T0 + 0.0601, lambda: (w.pause("supervisor", W.T0 + 0.098), w.pause("executor", W.T0 + 0.098)))
     return w.run(0.4)
 

@@ -317,7 +317,14 @@ class World:
             self.device.publish(P.message("eof", session=self.auth.session))
         proc.state = "dead"
         if not quiet:
-            self.note(note or ("kill_" + name))
+            fid = self.note(note or ("kill_" + name))
+            if note is None and name != "agent":
+                # The virtual handle is already signalled at this exact clock tick.
+                # A standalone w.note("kill_...") emits none of these effects.
+                self.faults.append(dict(kind="terminate_call", id=fid, role=name, started=self.clock(),
+                                        t=self.clock(), error=None))
+                self.device._record(name, "disconnect")
+                self.device.call("harness", "fault", kind="death_observed", id=fid)
         peers = {"agent": ["supervisor"], "executor": ["supervisor"], "guardian": ["supervisor"],
                  "supervisor": ["executor", "guardian", "agent"]}[name]
         for peer in peers:

@@ -87,12 +87,32 @@ def created(pid):
     except OSError:
         return None
     try:
-        times = [wintypes.FILETIME() for _ in range(4)]
-        if not _kernel32.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
-            return None
-        return (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
+        return created_handle(handle)
     finally:
         _winapi.CloseHandle(handle)
+
+
+def created_handle(handle):
+    times = [wintypes.FILETIME() for _ in range(4)]
+    if not _kernel32.GetProcessTimes(int(handle), *(ctypes.byref(t) for t in times)):
+        return None
+    return (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
+
+
+def process_identity(pid, handle):
+    stamp = created_handle(handle)
+    if not stamp or not alive(handle):
+        raise OSError("unverified or exited simulation process")
+    return dict(pid=pid, created=stamp)
+
+
+def read_config():
+    """A launcher or redirect must fail before a child can use any role capability."""
+    cfg = json.loads(sys.stdin.read())
+    who = cfg["spawn_identity"]
+    if who["pid"] != os.getpid() or not who["created"] or who["created"] != created(os.getpid()):
+        raise OSError("simulation child is not the spawned interpreter")
+    return cfg
 
 
 class Job:
@@ -164,7 +184,7 @@ def terminate(handle):
         return f"{type(exc).__name__}:{getattr(exc, 'winerror', None)}:{'exited' if not alive(handle) else 'alive'}"
 
 
-def open_process(pid, access=SYNCHRONIZE | PROCESS_TERMINATE):
+def open_process(pid, access=SYNCHRONIZE | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION):
     return _winapi.OpenProcess(access, False, pid)
 
 
@@ -174,8 +194,13 @@ def spawn(module, config, inherit=(), stderr_path=None):
     info = subprocess.STARTUPINFO(lpAttributeList={"handle_list": [int(h) for h in inherit]})
     err = open(stderr_path, "x", encoding="utf-8") if stderr_path else subprocess.DEVNULL
     try:
-        proc = subprocess.Popen([sys.executable, "-m", module], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                                stderr=err, cwd=REPO, close_fds=True, startupinfo=info,
+        # On Windows the venv Scripts executable can be a redirector. These modules need
+        # only the standard library and the repo root (cwd). Ignore venv/site startup hooks.
+        interpreter = sys._base_executable if WINDOWS else sys.executable
+        if not interpreter or not os.path.isabs(interpreter):
+            raise OSError("absolute base interpreter required")
+        proc = subprocess.Popen([interpreter, "-E", "-S", "-m", module], stdin=subprocess.PIPE,
+                                stdout=subprocess.DEVNULL, stderr=err, cwd=REPO, close_fds=True, startupinfo=info,
                                 creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
     finally:
         if stderr_path:
@@ -186,6 +211,7 @@ def spawn(module, config, inherit=(), stderr_path=None):
 
 def feed(proc):
     """Send the child its configuration. Kept apart from spawn() so a job can be assigned first."""
+    proc.config["spawn_identity"] = process_identity(proc.pid, proc._handle)
     proc.stdin.write(json.dumps(proc.config).encode("utf-8"))
     proc.stdin.close()
 

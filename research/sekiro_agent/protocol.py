@@ -13,7 +13,7 @@ import secrets
 import sys
 import time
 
-FORMAT = "a2.1-sim-v4"
+FORMAT = "a2.1-sim-v5"
 
 # Proposals from A2_NEXT_DESIGN.md sections 4-5, the review and the owner's decisions. None of them is calibrated.
 SLOT_S = 1 / 120                     # S, one 120 Hz read
@@ -34,12 +34,15 @@ MAX_AGE_S = 0.050                    # an observation older than this when its h
 SKEW_S = 0.002                       # how far another process's time may run ahead when ordering a heartbeat
 QUERY_DOWN = 0x8000                  # the high bit of a key-state reading: the key is down
 # A held key must be up one slot after its timed release, whoever releases it (owner, 2026-12-22). The supervisor
-# takes over this long before that local deadline: one poll to notice, one for the fence and the release call.
-TAKEOVER_S = 2 * POLL_S
+# and the independent guardian use different leads. R4 consumed 5.099 ms on a short loaded miss.
+# Round up, leave the normal executor a chance to release, and measure both paths again (R5 handoff).
+GUARD_LEAD_S = .006
+TAKEOVER_S = GUARD_LEAD_S + .0005
+ALARM_RETRY_S = 2.0
 STORE_WAIT_S = 2.0                   # a start, release or recovery waits this long for the store's mutex
 MARK_WAIT_S = 0.050                  # a cleaner's lockout write waits at most this long; a failure never stops it
 assert SILENT_BOUND_S <= 3 * FRAME_S + 1e-12 and ACK_S + TERMINATE_WAIT_S + 2 * POLL_S < STOP_BOUND_S
-assert TAKEOVER_S < SLOT_S
+assert POLL_S < GUARD_LEAD_S < TAKEOVER_S < SLOT_S
 
 WITNESS_MODES = ("query", "manual", "both")
 BRANCHES = ("standing", "protected", "direct_repress", "guard_reverse")
@@ -266,6 +269,10 @@ class MemoryJournal:
                                         **data}, allow_nan=False))
         self.records.append(record)
         return record
+
+    @property
+    def seq(self):
+        return len(self.records)
 
     def __iter__(self):
         return iter(self.records)
@@ -649,13 +656,27 @@ class Cleaner:
     def provisional(self):
         return self.sent_provisional or None
 
-    def start(self, reason, now, terminate):
+    def rescue(self, press_seq, terminate, seen=None):
+        """Guardian timer. Compare, fence and send the provisional up in one receiver transaction.
+        No process wait, tail read or local journal flush on the critical path to the first up.
+        An already-neutral or different press is a no-op, even if we woke late.
+        """
+        now = self.clock()
+        attempt = f"{self.auth.session}:{self.who}:provisional:timer-{press_seq}"
+        answer = self.device.rescue(press_seq, attempt, seen)
+        if answer is None:
+            return False
+        self._witness(False, attempt, now, self.clock(), answer["result"])
+        self.start("guardian_deadline", now, terminate, rescue=answer)
+        return True
+
+    def start(self, reason, now, terminate, *, rescue=None):
         if self.t0 is not None:
             return
         self.reason, self.t0 = reason, now
         answer = None
         try:
-            answer = self.device.fence()
+            answer = self.device.fence() if rescue is None else rescue
             proof = gate_proof(self.device, answer, self.auth.session, self.who, "fence")
             self.fenced = bool(proof)
             self.receiver_held = bool(proof and proof.get("may_hold"))
@@ -671,7 +692,8 @@ class Cleaner:
         except Exception as exc:
             error = "error:" + type(exc).__name__
         self.j.write("terminate", reason=reason, error=error)
-        self._release(final=False)
+        if rescue is None or not self.fenced:
+            self._release(final=False)
 
     def progress(self, now, dead):
         """One look at the executor's handle. Returns "done", "waiting" or "alarm" (once)."""
@@ -723,7 +745,9 @@ class Cleaner:
             result = self.device.up(tag="cleanup", attempt=attempt)
         except Exception as exc:
             result = "error:" + type(exc).__name__
-        t1 = self.clock()
+        self._witness(final, attempt, t0, self.clock(), result)
+
+    def _witness(self, final, attempt, t0, t1, result):
         ev = witness(self.device, self.auth.witness, self.who, "cleanup", attempt, result)
         status = "confirmed" if ev["ok"] else "unconfirmed"
         # A cleanup never saw the hold: its continuity is unknown, and only the target's receipt confirms.

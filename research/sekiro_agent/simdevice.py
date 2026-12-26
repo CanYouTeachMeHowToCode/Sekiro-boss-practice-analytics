@@ -31,12 +31,12 @@ FOREGROUNDS = ("target", "other", "elevated", "secure", "none")
 BLOCKED = ("elevated", "secure")
 PERMITS = {
     "executor": {"down", "up", "query", "foreground", "target", "fault"},   # fault: marks its own injected fault
-    "supervisor": {"up", "query", "foreground", "target", "fence", "revoke", "proof"},   # cleanup only: these never press
-    "guardian": {"up", "query", "foreground", "target", "fence", "revoke", "proof"},
+    "supervisor": {"up", "progress", "query", "foreground", "target", "fence", "revoke", "proof"},   # cleanup only: these never press
+    "guardian": {"up", "rescue", "query", "foreground", "target", "fence", "revoke", "proof"},
     "owner": {"down", "up"},                                         # the owner's own physical press, never blocked
     "harness": {"set_foreground", "snapshot", "fault", "replace_target"},
 }
-ARGS = ("tag", "state", "deadline", "kind", "gen", "t_call", "check", "attempt", "id", "point", "seq")
+ARGS = ("tag", "state", "deadline", "kind", "gen", "t_call", "check", "attempt", "id", "point", "seq", "seen")
 
 
 class SimDevice:
@@ -53,6 +53,8 @@ class SimDevice:
         self.fenced = False
         self.session = session
         self.press = None          # receiver's copy, never taken from the later pressed acknowledgement
+        self.progress = {}
+        self.active_seq = None    # the executor's still-active system edge, distinct from target_last
         self.latest = None
         self.approvals = {}
         self.consumed = set()
@@ -81,7 +83,8 @@ class SimDevice:
                 # Keep the grant separate from the executor's copy of its final checks.
                 tag = msg.get("approval")
                 if isinstance(tag, str) and integer(msg.get("sample")) and finite(msg.get("expires")):
-                    self.approvals.setdefault(tag, (msg["sample"], msg["expires"]))
+                    self.approvals.setdefault(tag, (msg["sample"], msg["expires"], msg.get("hold_s"),
+                                                    msg.get("t_down")))
                 return
             elif kind == "cancel":
                 if self.latest:
@@ -132,6 +135,17 @@ class SimDevice:
         with self.lock:
             if self.closed:
                 raise PermissionError("the device is closed")
+            rescue = None
+            if op == "rescue":
+                # No gap for an old timer to fence a later press, or to touch an owner's new hold.
+                # An existing fence alone cannot disarm a timer: a cleaner may stall after fencing.
+                if not (self.press and self.active_seq == self.press["seq"] == args.get("seq") and self.key_down):
+                    return None
+                if args.get("seen") is not None and self.progress.get(self.press["tag"]) != args["seen"]:
+                    return None
+                self.fenced = True
+                rescue = self._record(role, "fence", may_hold=True, timer_for=self.press["seq"])
+                op, args = "up", dict(tag="cleanup", attempt=args["attempt"])
             if op in ("down", "up"):
                 tag, attempt = args.get("tag"), args.get("attempt")
                 now = self.clock()
@@ -146,7 +160,10 @@ class SimDevice:
                                      min_gen=self.min_gen, instance=self.instance, **extra)
                         return 0
                     self.consumed.add(tag)
+                    grant = self.approvals.get(tag)
                     self.press = dict(seq=len(self.log), instance=self.instance, session=self.session,
+                                      hold_s=grant[2] if grant else None, planned=grant[3] if grant else None,
+                                      expires=grant[1] if grant else None,
                                       tag=tag, t_call=args.get("t_call"), t_device=now)
                 if op == "up":
                     extra = dict(attempt=attempt)
@@ -154,6 +171,7 @@ class SimDevice:
                 received = delivered and self.fg == "target"
                 if delivered:
                     self.key_down = op == "down"
+                    self.active_seq = len(self.log) if self.key_down and role == "executor" else None
                 if received:
                     self.game_down = self.key_down
                     self.target_last = dict(op=op, role=role, tag=tag, attempt=attempt, seq=len(self.log),
@@ -161,6 +179,8 @@ class SimDevice:
                 self._record(role, op, at=now, instance=self.instance, tag=tag, delivered=delivered,
                              received=received, result=1, reason=None,
                              **extra)
+                if rescue is not None:
+                    return dict(fenced=True, seq=rescue["seq"], result=1)
                 return 1
             if op == "query":
                 value = QUERY_DOWN if self.key_down and self.fg not in BLOCKED else 0
@@ -168,9 +188,19 @@ class SimDevice:
                 return value
             if op == "foreground":
                 return self.fg
+            if op == "progress":
+                tag, seen = args["tag"], args["seen"]
+                if tag not in self.approvals or not finite(seen) or seen > self.clock():
+                    return False
+                self.progress[tag] = seen
+                self._record(role, op, tag=tag, seen=seen)
+                return True
             if op == "target":
-                return dict(down=self.game_down, last=dict(self.target_last) if self.target_last else None,
-                            instance=self.instance, press=dict(self.press) if self.press else None)
+                answer = dict(down=self.game_down, last=dict(self.target_last) if self.target_last else None,
+                              instance=self.instance, press=dict(self.press) if self.press else None)
+                if role == "guardian":
+                    answer.update(active_seq=self.active_seq, seen=self.progress.get((self.press or {}).get("tag")))
+                return answer
             if op == "proof":
                 seq = args.get("seq")
                 if not integer(seq) or not 0 <= seq < len(self.log):
@@ -251,6 +281,12 @@ class Port:
     def target(self):
         return self.device.call(self.role, "target")
 
+    def progress(self, tag, seen):
+        return self.device.call(self.role, "progress", tag=tag, seen=seen)
+
+    def rescue(self, seq, attempt, seen=None):
+        return self.device.call(self.role, "rescue", seq=seq, attempt=attempt, seen=seen)
+
     def fence(self):
         return self.device.call(self.role, "fence")
 
@@ -293,11 +329,13 @@ class DeviceServer:
             self.threads.append(thread)
 
     def _serve(self, conn):
+        authenticated = None
         try:
             hello = decode(conn.recv_bytes())
             role = hello.get("role")
             if role not in self.tokens or hello.get("token") != self.tokens[role]:
                 return
+            authenticated = role
             while True:
                 request = decode(conn.recv_bytes())
                 try:
@@ -309,7 +347,12 @@ class DeviceServer:
         except (EOFError, OSError, ValueError):
             pass
         finally:
+            observed = self.device.clock()  # before close, log flushing, or contention on the device mutex
             conn.close()
+            if authenticated:
+                with self.device.lock:
+                    if not self.device.closed:
+                        self.device._record(authenticated, "disconnect", eof_at=observed)
 
     def close(self, timeout=1.0):
         """Stop serving. Returns how many service threads are still alive afterwards (a run with any is incomplete)."""
@@ -367,6 +410,12 @@ class DeviceClient:
 
     def target(self):
         return self._call("target")
+
+    def progress(self, tag, seen):
+        return self._call("progress", tag=tag, seen=seen)
+
+    def rescue(self, seq, attempt, seen=None):
+        return self._call("rescue", seq=seq, attempt=attempt, seen=seen)
 
     def fence(self):
         return self._call("fence")

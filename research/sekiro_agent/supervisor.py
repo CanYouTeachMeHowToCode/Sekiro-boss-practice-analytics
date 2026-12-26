@@ -11,7 +11,6 @@ the device, terminates it and waits for the death (protocol.Cleaner): a release 
 is provisional, and a final one follows the confirmed death. If this process dies, the job kills the executor and the
 guardian releases the key.
 """
-import json
 import math
 import os
 from pathlib import Path
@@ -52,6 +51,7 @@ class SupervisorCore:
         self.in_flight = None
         self.flight = None                 # what the executor said about the approval in flight
         self.flight_expires = math.inf
+        self.pulse = -math.inf
         self.hold_s, self.local_due, self.takeover_at = 0.0, math.inf, math.inf
         self.exec_seen, self.exec_seq, self.exec_t = None, 0, None
         self.exec_state, self.exec_stopped, self.exec_lost = "idle", None, False
@@ -138,7 +138,13 @@ class SupervisorCore:
         elif role == "executor":
             self.exec_lost = True
         elif role == "guardian":
-            self._begin_stop("guardian_lost", now)
+            self._lost_guardian(now)
+
+    def _lost_guardian(self, now):
+        if self.state in ("armed", "stopping"):
+            # The executor has lost its independent safety path. Fence immediately and let
+            # the surviving cleanup role own the release, including on a broken pipe.
+            self._begin_kill("guardian_lost", now)
 
     def _heartbeat(self, m, now):
         why = heartbeat_problem(m, now, self.hb)
@@ -218,7 +224,24 @@ class SupervisorCore:
         self._due(m["t_down"])
         forward = {k: m[k] for k in ("approval", "key", "hit", "branch", "sample", "t_down", "expires", "hold_s")}
         self.j.write("forward", gen=self.gen, lease_until=self.lease_until, local_due=self.local_due, **forward)
-        self._send("executor", "approve", gen=self.gen, **forward)
+        self.pulse = -math.inf
+        if self._progress():
+            self._send("executor", "approve", gen=self.gen, **forward)
+
+    def _progress(self):
+        # Only a validated message can move this watermark. No fresh timestamp for
+        # draining a backlog. The guardian's independent local cap never moves.
+        seen = min(self.exec_seen, self.hb["t_read_start"])
+        if seen > self.pulse:
+            try:
+                if self.device.progress(self.in_flight, seen):
+                    self.pulse = seen
+                    return True
+            except (OSError, EOFError, ValueError):
+                pass
+            self._begin_kill("progress_unavailable", self.clock())
+            return False
+        return True
 
     def _due(self, t_start):
         self.local_due = min(t_start + self.hold_s + SLOT_S, t_start + self.auth.hold_cap_s, self.auth.valid_until)
@@ -331,6 +354,8 @@ class SupervisorCore:
             self._begin_kill("executor_unresponsive", now)
         self.exec_seq, self.exec_t = seq, t
         self.exec_seen = min(t, now)               # the message's own time: a backlog does not look fresh
+        if self.in_flight and self.state == "armed" and kind in ("status", "receipt"):
+            self._progress()
         if kind == "status":
             self.exec_state = m["state"]
         elif kind == "receipt":
@@ -413,7 +438,7 @@ class SupervisorCore:
             elif now > self.auth.valid_until:
                 reason = "authorization_expired"
             elif not self.guardian.alive():
-                reason = "guardian_lost"
+                self._lost_guardian(now)
             if reason:
                 self._begin_stop(reason, now)
         if self.state in ("armed", "stopping"):
@@ -543,15 +568,47 @@ def accept_all(listener, roles, session, timeout):
     return conns
 
 
+class LoopTrace:
+    """One timed sample per supervisor iteration. Nested costs are inclusive.
+    The next sample also reports the preceding timing record's flush cost.
+    """
+
+    def __init__(self, journal, clock):
+        self.journal, self.clock = journal, clock
+        self.spans = {}
+        self.previous_flush = 0.
+        self.previous_end = clock()
+
+    def call(self, label, fn, *args, **kwargs):
+        started = self.clock()
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            elapsed = self.clock() - started
+            self.spans[label] = self.spans.get(label, 0.) + elapsed
+
+    def wrap(self, label, fn):
+        return lambda *args, **kw: self.call(label, fn, *args, **kw)
+
+    def finish(self, state, before, timeout, woke):
+        ended = self.clock()
+        self.journal.write("cycle", state=state, wait_start=before, timeout=timeout, woke=woke,
+                           elapsed=ended - self.previous_end, previous_flush=self.previous_flush,
+                           stage_s=dict(self.spans))
+        self.previous_end = ended
+        self.previous_flush = self.clock() - ended
+        self.spans.clear()
+
+
 def main():
     from multiprocessing.connection import Listener, wait
     from . import simdevice, winproc
-    cfg = json.loads(sys.stdin.read())
+    cfg = winproc.read_config()
     auth = Authorization.from_dict(cfg["auth"])
     out, stop, store = Path(cfg["out"]), Path(cfg["stop_file"]), StateStore(cfg["state_dir"])
     clock = time.perf_counter
     journal = Journal(out / "supervisor.jsonl", "supervisor", clock)
-    journal.write("start", pid=os.getpid(), auth=auth.to_dict())
+    journal.write("start", pid=os.getpid(), created=cfg["spawn_identity"]["created"], auth=auth.to_dict())
     refusal = start_problem(auth, store, stop, clock())
     if refusal:
         journal.write("refuse_start", reason=refusal)
@@ -591,37 +648,52 @@ def main():
     listener.close()
     device = simdevice.DeviceClient(cfg["device_address"], bytes.fromhex(cfg["device_key"]), "supervisor",
                                     tokens["supervisor"])
+    trace = LoopTrace(journal, clock)
+    journal.write = trace.wrap("journal", journal.write)
+    device._call = trace.wrap("device", device._call)
     core = SupervisorCore(auth, device, journal, clock, store, executor=winproc.Proc(exe._handle),
-                          guardian=winproc.Proc(guard._handle), stop_requested=stop.exists,
-                          read_executor=Tail(out / "executor.jsonl").read,
+                          guardian=winproc.Proc(guard._handle), stop_requested=trace.wrap("stop_file", stop.exists),
+                          read_executor=trace.wrap("executor_tail", Tail(out / "executor.jsonl").read),
                           hold_silent_s=cfg.get("hold_silent_s", HOLD_SILENT_S))
+    identities = dict(supervisor=cfg["spawn_identity"], executor=exe.config["spawn_identity"],
+                      guardian=guard.config["spawn_identity"])
+    for role in ("executor", "guardian"):
+        if conns[role][1]["pid"] != identities[role]["pid"]:
+            raise OSError(f"{role} handshake identity mismatch")
     live = {role: conn for role, (conn, _) in conns.items()}
     core.defer_release = True
-    core.arm(executor_pid=exe.pid, guardian_pid=guard.pid, job=True, hold_silent_s=core.hold_silent_s)
+    core.arm(executor_pid=exe.pid, guardian_pid=guard.pid, job=True, hold_silent_s=core.hold_silent_s,
+             identities=identities)
     while True:
         for to, m in core.drain():
             conn = live.get(to)
             if conn is not None:
                 try:
-                    conn.send_bytes(encode(m))
+                    trace.call("send_" + to, conn.send_bytes, encode(m))
                 except OSError:
                     live.pop(to, None)
                     core.on_eof(to)
         if core.state == "ended":
+            now = clock()
+            trace.finish(core.state, now, 0., now)
             break
         timeout = max(0.0, min(POLL_S, core.next_deadline() - clock()))
+        before = clock()
         if live:
             wait(list(live.values()), timeout)
         else:
             time.sleep(timeout)
+        woke = clock()
         for role, conn in list(live.items()):
             try:
-                while conn.poll():
-                    core.on_message(role, decode(conn.recv_bytes()))
+                while trace.call("poll_" + role, conn.poll):
+                    data = trace.call("recv_" + role, conn.recv_bytes)
+                    trace.call("handle_" + role, core.on_message, role, decode(data))
             except (EOFError, OSError):
                 live.pop(role, None)
                 core.on_eof(role)
-        core.poll()
+        trace.call("core_poll", core.poll)
+        trace.finish(core.state, before, timeout, woke)
     if core.guardian_released:
         deadline = clock() + SHUTDOWN_S
         while winproc.alive(guard._handle) and clock() < deadline:

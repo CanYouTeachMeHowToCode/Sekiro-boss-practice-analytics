@@ -230,6 +230,8 @@ def test_a_bad_pressed_time_cannot_move_the_takeover(fake):
 def test_late_recovery_before_kill_does_not_erase_the_silence():
     w = one_press()
     at(w, 56, lambda: w.pause("executor", W.T0 + .103))
+    # Force a real overrun even with R5's second timer. Keep the original audit assertions.
+    at(w, 60, lambda: w.pause("guardian", W.T0 + .105))
     at(w, 60, lambda: w.pause("supervisor", W.T0 + .104))
     result = A.verify(w.run(.4))
     assert "release_bound" in codes(result)
@@ -243,6 +245,8 @@ def inject(w, ms, seq, kind="status", session=None, **data):
 
 def test_triggering_message_is_not_its_own_liveness_baseline():
     w = hung()
+    # Force a real overrun even with R5's second timer. Keep the original audit assertions.
+    at(w, 60, lambda: w.pause("guardian", W.T0 + .105))
     at(w, 60, lambda: w.pause("supervisor", W.T0 + .104))
     inject(w, 100, 900, state="holding", gen=0)
     result = A.verify(w.run(.4))
@@ -530,6 +534,8 @@ def test_auditor_requires_real_device_operations_for_successful_gates(event):
 def test_bound_failure_is_never_a_verified_safe_release():
     w = one_press()
     at(w, 56, lambda: w.pause("executor", W.T0 + .103))
+    # Force a real overrun even with R5's second timer. Keep the original audit assertions.
+    at(w, 60, lambda: w.pause("guardian", W.T0 + .105))
     at(w, 60, lambda: w.pause("supervisor", W.T0 + .104))
     result = A.verify(w.run(.4))
     assert "release_bound" in codes(result)
@@ -551,7 +557,8 @@ def test_a_sealed_normal_cell_without_a_press_is_incomplete():
     assert A.verify(b)["verdict"] == "pass"
     b["meta"].update(expect=["normal", None], landed="hit", process_run=True)
     result = A.verify(b)
-    assert result["verdict"] == "incomplete" and result["gaps"] == ["normal_press_missing"]
+    assert result["verdict"] == "incomplete" and set(result["gaps"]) == {
+        "normal_press_missing", "role_identity_unverified"}
 
 
 def test_a_missing_evidence_field_does_not_break_the_offline_check():

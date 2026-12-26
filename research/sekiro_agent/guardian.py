@@ -1,31 +1,76 @@
-"""A2.1 guardian: releases the key when the supervisor dies. It cannot press.
+"""Release-only guardian outside the executor Job.
 
-When the supervisor dies, however it dies, its kill-on-close job ends the executor, possibly in the middle of a hold,
-and nobody else is left to release. The guardian is outside that job and does nothing while the supervisor lives. Once
-the supervisor's handle signals, or its pipe closes without a shutdown, it queues the lockout that blocks
-later sessions (the supervisor's death is never a normal end) after cleanup. It fences the executor,
-terminates it too, in case the job did not, and releases. Then
-it waits for the executor's death, through any alarm, and releases once more. Its device role has no press
-(simdevice.PERMITS, checked by the role's own token), and this module never asks for one.
+Watch the simulated receiver directly, even while the supervisor is alive. The receiver provides
+the original grant and the call start. The guardian does not depend on a pressed acknowledgement,
+progress in the supervisor loop, or either peer's filesystem writes to arm its own timer.
+Loss of the supervisor always triggers cleanup and a persistent lockout.
 """
-import json
 import os
 from pathlib import Path
 import sys
 import time
 
-from .protocol import POLL_S, STOP_BOUND_S, Authorization, Cleaner, Journal, StateStore, Tail, by_time, decode, encode, message
+from .protocol import (ALARM_RETRY_S, GUARD_LEAD_S, POLL_S, SILENT_BOUND_S, SLOT_S, STOP_BOUND_S,
+                       Authorization, Cleaner, Journal,
+                       StateStore, Tail, by_time, decode, encode, finite, message)
 
 
 class GuardianCore:
     def __init__(self, auth, device, journal, clock, store, *, supervisor, executor, read_records):
         self.auth, self.j, self.clock = auth, journal, clock
         self.supervisor, self.executor = supervisor, executor
-        self.read_records = read_records
+        self.device = device
         self.cleaner = Cleaner("guardian", auth, device, journal, clock, store, read_records)
         self.state = "watching"
         self.lost = False
-        self.read_failed = False
+        self.timer = None
+        self.retry_at = self.retry_until = None
+        self.backoff = POLL_S
+
+    def timeout(self):
+        if self.state == "watching" and self.timer:
+            return min(POLL_S, max(0., self.timer[1] - self.clock()))
+        return POLL_S
+
+    def _watch(self):
+        target = self.device.target()
+        p = target["press"]
+        if not p or p["seq"] != target["active_seq"]:
+            self.timer = None
+            return
+        planned, call, end, held = p["planned"], p["t_call"], p["expires"], p["hold_s"]
+        if (p["session"] == self.auth.session and finite(planned, call, end, held, p["t_device"])
+                and planned <= call <= p["t_device"] <= end and held > 0):
+            due = min(call + held + SLOT_S, call + self.auth.hold_cap_s, self.auth.valid_until)
+        else:
+            due = self.clock()  # unknown clock or grant: do not extend the hold
+        seen = target["seen"]
+        budget = SILENT_BOUND_S if self.executor.alive() else STOP_BOUND_S
+        bound = min(due, seen + budget) if finite(seen) else self.clock()
+        seq, wake = p["seq"], bound - GUARD_LEAD_S
+        self.timer = (seq, wake)
+        now = self.clock()
+        if now >= wake:
+            # Refreshing the watermark can cancel a silence timer, never a local deadline.
+            acted = self.cleaner.rescue(seq, self.executor.terminate, seen if now < due - GUARD_LEAD_S else None)
+            self.timer = None
+            if acted:
+                self.state = "acting"
+            self.j.write("deadline", press_seq=seq, wake=wake, woke=now, local_due=due, seen=seen,
+                         budget=budget, intervened=acted)
+
+    def _flush_alarm(self, now):
+        # progress() already attempted the first nonblocking write after the final release.
+        if not self.cleaner.unsaved:
+            return True
+        if self.retry_until is None:
+            self.retry_at, self.retry_until = now, now + ALARM_RETRY_S
+            return False
+        if now >= self.retry_at or now >= self.retry_until:
+            self.cleaner.retry_marks()
+            self.retry_at = now + self.backoff
+            self.backoff = min(.1, self.backoff * 2)
+        return not self.cleaner.unsaved or now >= self.retry_until
 
     def lost_supervisor(self):
         """The supervisor's end of the pipe closed without a shutdown: it is dying, whatever its handle says yet."""
@@ -46,19 +91,12 @@ class GuardianCore:
                 self.cleaner.mark("supervisor_died", None)
                 self.cleaner.start("supervisor_died", now, self.executor.terminate)
             else:
-                try:
-                    self.read_records()  # keep the journals current, so acting needs only their tails
-                except (OSError, ValueError, KeyError, TypeError) as exc:
-                    if not self.read_failed:
-                        self.j.write("cleanup_read_failed", error=type(exc).__name__)
-                    self.read_failed = True
+                self._watch()
         if self.state == "acting":
             # An alarm does not end it: only the executor's confirmed death and the final release do.
-            if self.cleaner.progress(now, not self.executor.alive()) == "done":
-                if self.cleaner.unsaved:
-                    self.cleaner.retry_marks()
-                    if self.cleaner.unsaved and now < self.cleaner.dead_at + STOP_BOUND_S:
-                        return
+            if self.cleaner.progress(self.clock(), not self.executor.alive()) == "done":
+                if not self._flush_alarm(self.clock()):
+                    return
                 self.j.write("acted", final=self.cleaner.final_status, unsaved=list(self.cleaner.unsaved))
                 self.state = "done"
 
@@ -76,12 +114,12 @@ def records_of(out):
 def main():
     from multiprocessing.connection import Client, wait
     from . import simdevice, winproc
-    cfg = json.loads(sys.stdin.read())
+    cfg = winproc.read_config()
     auth = Authorization.from_dict(cfg["auth"])
     winproc.timer_resolution()
     out = Path(cfg["out"])
     journal = Journal(out / "guardian.jsonl", "guardian", time.perf_counter)
-    journal.write("start", pid=os.getpid())
+    journal.write("start", pid=os.getpid(), created=cfg["spawn_identity"]["created"])
     device = simdevice.DeviceClient(cfg["device_address"], bytes.fromhex(cfg["device_key"]), "guardian",
                                     cfg["device_token"])
     core = GuardianCore(auth, device, journal, time.perf_counter, StateStore(cfg["state_dir"]),
@@ -91,10 +129,13 @@ def main():
     conn.send_bytes(encode(message("hello", role="guardian", pid=os.getpid(), session=auth.session)))
     connected = True
     while core.state != "done":
+        timeout = core.timeout()
+        before = time.perf_counter()
         if connected:
-            wait([conn], POLL_S)
+            wait([conn], timeout)
         else:
-            time.sleep(POLL_S)
+            time.sleep(timeout)
+        woke = time.perf_counter()
         messages = []
         if connected:
             try:
@@ -105,6 +146,8 @@ def main():
                 core.lost_supervisor()       # a shutdown read before the end of the pipe still wins in tick()
         try:
             core.tick(messages)
+            journal.write("cycle", wait_start=before, timeout=timeout, woke=woke,
+                          elapsed=time.perf_counter() - before, armed=core.timer is not None)
         except Exception as exc:             # keep watching: the cleanup is resumed on the next tick
             journal.write("error", error=repr(exc)[:200])
     journal.write("exit", markers=list(core.cleaner.markers))

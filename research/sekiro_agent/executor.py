@@ -16,7 +16,6 @@ device, fences this executor and terminates it before cleaning up (A2_1_HANDOFF.
 explicit steps so that a test can freeze this core at any boundary and resume it exactly as a stalled thread would.
 """
 from collections import deque
-import json
 import math
 import os
 from pathlib import Path
@@ -339,7 +338,8 @@ class ExecutorCore:
             fg = self._foreground()                # may block: first, and everything that arrived meanwhile next
             self._refresh()
             failed, deadline = self._final_checks(fg)
-            self._check = dict(t_check=self.clock(), failed=failed, gen=self.gen, lease_until=self.lease_until,
+            self._check = dict(t_check=self.clock(), check_seq=self.j.seq, failed=failed, gen=self.gen,
+                               lease_until=self.lease_until,
                                lease_sample=self.lease_sample, expires=p["expires"], deadline=deadline)
             if failed:
                 self.j.write("check", approval=p["approval"], **self._check)
@@ -358,6 +358,7 @@ class ExecutorCore:
         if self.step == "down":
             self.fault("after_final_check")
             if self._t0 is None:
+                self._check["call_seq"] = self.j.seq
                 self._t0 = self.clock()          # a call that blocks keeps its own start
             try:                                  # the checks travel with the call: the device keeps them
                 result = self.device.down(tag=p["approval"], deadline=self._deadline, gen=p["gen"], t_call=self._t0,
@@ -503,12 +504,12 @@ def run(core, conn, alive):
 def main():
     from multiprocessing.connection import Client
     from . import simdevice, winproc
-    cfg = json.loads(sys.stdin.read())
+    cfg = winproc.read_config()
     auth = Authorization.from_dict(cfg["auth"])     # refuses anything but the simulated stage and backend
     winproc.timer_resolution()
     out, stop = Path(cfg["out"]), Path(cfg["stop_file"])
     journal = Journal(out / "executor.jsonl", "executor", time.perf_counter)
-    journal.write("start", pid=os.getpid(), fault=cfg.get("fault"))
+    journal.write("start", pid=os.getpid(), created=cfg["spawn_identity"]["created"], fault=cfg.get("fault"))
     if stop.exists():
         journal.write("refuse_start", reason="stop_file")
         return 3

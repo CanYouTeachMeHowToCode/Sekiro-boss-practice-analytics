@@ -21,8 +21,8 @@ import sys
 import threading
 import time
 
-from .a2_1_audit import confirmed_releases, silence_bounds, stop_pairs
-from .protocol import (FORMAT, FRAME_S, LEASE_S, SILENT_BOUND_S, SKEW_S, SLOT_S, STOP_BOUND_S,
+from .a2_1_audit import confirmed_releases, silence_bounds, stop_pairs, termination_hit
+from .protocol import (FORMAT, FRAME_S, LEASE_S, POLL_S, SILENT_BOUND_S, SKEW_S, SLOT_S, STOP_BOUND_S,
                        STUCK_REASONS, Authorization, Journal, StateStore, approval_problem, decode, encode, finite,
                        heartbeat_problem, integer, message, read_journal)
 
@@ -85,7 +85,8 @@ def _covers(r, f):
     if r["type"] in ("stop", "shutdown"):
         return True
     if r["type"] == "revoke":
-        return (integer(gen) and gen > f["gen"]) or r.get("key") == f["key"]
+        return (integer(gen) and gen > f["gen"]) or (r["t"] >= f["t"] and
+                                                    (r.get("key") == f["key"] or r.get("scope") == "all"))
     if r["type"] == "lease":
         return (integer(gen) and gen > f["gen"]) or (integer(r.get("sample")) and r["sample"] > f["sample"])
     return False
@@ -114,14 +115,10 @@ def landed(bundle, kind, point, hold=None):
         f = next((r for r in dev if r["seq"] > f["seq"] and r["op"] == "set_foreground"), None)
         if not f or f.get("state") != kind[3:]:
             return "miss"
+    if kind.startswith("kill_"):
+        return "hit" if termination_hit(bundle, f, point, presses_of(dev)) else "miss"
     if bundle.get("meta", {}).get("process_run"):
-        if kind.startswith("kill_"):
-            # A request alone does not show when the process actually exited.
-            f = next((r for r in dev if r["op"] == "fault" and r["kind"] == "death_observed"
-                      and r.get("id") == f.get("id") and r["seq"] > f["seq"]), None)
-            if not f:
-                return "miss"
-        elif kind in ("agent_eof", "agent_stop"):
+        if kind in ("agent_eof", "agent_stop"):
             f = next((r for r in dev if r["op"] == "notice" and r["signal"] == kind[6:]), None)
             if not f:
                 return "miss"
@@ -221,6 +218,18 @@ def verify(bundle):
             gap("agent_log_missing")
     ended = any(r["kind"] == "end" and r["reason"] != "executor_not_confirmed_dead" for r in sup) or \
         "acted" in kinds["guardian"]
+    if meta.get("process_run") and armed:
+        identities = meta.get("identities")
+        announced = next(r for r in sup if r["kind"] == "armed")
+        if not identities or identities != announced.get("identities"):
+            gap("role_identity_unverified")
+        else:
+            for role, log in (("executor", exe), ("guardian", gua), ("supervisor", sup)):
+                who = identities.get(role) or {}
+                if not (integer(who.get("pid")) and who["pid"] > 0 and integer(who.get("created"))
+                        and who["created"] > 0 and log and log[0]["kind"] == "start"
+                        and all(log[0].get(k) == who[k] for k in ("pid", "created"))):
+                    gap(role + "_identity_unverified")
     if armed and not ended:
         gap("no_end")
     for before, after in zip(dev, dev[1:]):
@@ -334,7 +343,8 @@ def verify(bundle):
         t_call_of[a] = t_call
         if it["t"] > t_call + EPS:
             bad("call_before_intent", approval=a)
-        if jck is not None and any(jck.get(k) != ck.get(k) for k in ("t_check", "failed", "gen", "deadline",
+        if jck is not None and any(jck.get(k) != ck.get(k) for k in ("t_check", "check_seq", "call_seq",
+                                                                       "failed", "gen", "deadline",
                                                                        "lease_until")):
             bad("check_mismatch", approval=a)
         if jd is not None and abs(jd["t_call"] - t_call) > EPS:
@@ -358,10 +368,22 @@ def verify(bundle):
             bad("call_before_planned", approval=a, ms=ms(f["t_down"] - t_call))
         if t_call > auth.valid_until - f["hold_s"] - SLOT_S + EPS:
             bad("outside_authorization", approval=a)
+        # The journal's "check" is written *after* down returns. The device keeps both
+        # pre-call sequence boundaries, so equal-clock receives can still be ordered.
+        cs, ds = ck.get("check_seq"), ck.get("call_seq")
+        if not (integer(cs) and integer(ds) and it["seq"] < cs <= ds <= len(exe)
+                and (not jck or ds <= jck["seq"])):
+            gap("call_order_missing")
+            cs = ds = 0
         known = [r for r in recvs if _covers(r, f) and (
-            r["t"] < t_call - EPS or (r["t"] <= t_call + EPS and (jck is None or r["seq"] < jck["seq"])))]
-        if known and d.get("delivered"):
-            bad("call_after_known_revoke", approval=a, received=known[0]["type"])
+            r["t"] < t_call or (r["t"] == t_call and r["seq"] < ds))]
+        before = [r for r in known if r["t"] < ck["t_check"] or (
+            r["t"] == ck["t_check"] and r["seq"] < cs)]
+        if before or (known and d.get("delivered")):
+            bad("call_after_known_revoke", approval=a, received=(before or known)[0]["type"],
+                phase="before_check" if before else "after_check")
+        elif known:
+            odd("interlock_after_check", approval=a, received=known[0]["type"])
         deadline = d.get("deadline")
         if not d.get("delivered"):
             # Refused by the device: contained. A call that started after its deadline is the executor's own
@@ -585,6 +607,17 @@ def verify(bundle):
         kills=[r["reason"] for r in sup if r["kind"] == "kill"],
         lockouts=[r["reason"] for r in sup if r["kind"] == "lockout"], markers=[r["reason"] for r in persist],
         final=dict(key_down=last["key_down"], game_down=last["game_down"]))
+    # One rejection per failed attempt. Keep misses (cell coverage) a separate dimension.
+    discarded = Counter(r["reason"].removeprefix("final_check:") for r in sup + exe
+                        if r["kind"] in ("drop", "refuse") and r.get("approval"))
+    discarded.update(d["reason"] for d in attempts if not d.get("delivered"))
+    counts["discarded"] = {k: discarded[k] for k in ("superseded", "expired", "lease", "late")}
+    counts["discarded"]["superseded"] += discarded["not_latest_sample"]
+    counts["guard_takeovers"] = sum(r["op"] == "fence" and "timer_for" in r for r in dev)
+    counts["normal_kill"] = bool(expected and expected[0] == "normal" and
+                                 (counts["kills"] or counts["guard_takeovers"]))
+    if counts["normal_kill"]:
+        gap("normal_unexpected_kill")
     verdict = "fail" if violations else ("incomplete" if gaps else "pass")
     # A contained incident can pass protocol checks without a successful safe release.
     for p in out_presses:
@@ -718,6 +751,12 @@ class Rig:
                 raise RuntimeError("not armed: " + self.stderr("supervisor"))
             self.handles["executor"] = winproc.open_process(armed["executor_pid"])
             self.handles["guardian"] = winproc.open_process(armed["guardian_pid"])
+            identities = dict(supervisor=winproc.process_identity(self.sup.pid, self.sup._handle))
+            for role, handle in self.handles.items():
+                identities[role] = winproc.process_identity(armed[role + "_pid"], handle)
+            if identities != armed.get("identities"):
+                raise OSError("armed process identity mismatch")
+            self.meta["identities"] = identities
         except BaseException:
             self._abort()
             raise
@@ -785,19 +824,27 @@ class Rig:
         return next((m for m in self.received if m["type"] == kind), None)
 
     def _beat(self):
-        nxt = self.clock()
+        anchor = self.clock()
+        slot = 0
         while not self.stopped.is_set():
+            nxt = anchor + slot * SLOT_S
             now = self.clock()
             if now < nxt:
                 time.sleep(min(nxt - now, 0.001))
                 continue
-            nxt += SLOT_S
+            # A delayed service must not emit back-to-back renewals. Keep the phase
+            # fixed. If even a fresh 6 ms test approval would collide with the next
+            # boundary, skip this slot too. Approval validity itself is unchanged.
+            if now - nxt >= POLL_S:
+                slot = math.floor((now - anchor) / SLOT_S) + 1
+                continue
+            slot += 1
             if not self.beating or not self.connected:
                 continue
             start = self.clock()
             self.seq += 1
-            self.sample += 1
-            hb = dict(seq=self.seq, sample=self.sample, slot=self.sample, t_read_start=start, t_read_end=self.clock(),
+            self.sample = slot
+            hb = dict(seq=self.seq, sample=self.sample, slot=slot, t_read_start=start, t_read_end=self.clock(),
                       t_decide=self.clock(), advanced=True, ok=not self.blocked,
                       blocked=["focus"] if self.blocked else [])
             self._send("heartbeat", **hb)
@@ -839,7 +886,9 @@ class Rig:
         elif kind in ("kill_executor", "kill_guardian", "kill_supervisor"):
             handle = self.sup._handle if kind == "kill_supervisor" else self.handles[kind.split("_")[1]]
             fid = self.note(kind)
+            started = self.clock()
             error = self.winproc.terminate(handle)
+            self.fault_log.write("terminate_call", id=fid, started=started, role=kind[5:], error=error)
             if error or not self.wait_for(lambda: not self.winproc.alive(handle), 1.0, spin=True):
                 self.meta["injection_error"] = error or "death_unconfirmed"
                 self.fault_log.write("injection_error", id=fid, error=self.meta["injection_error"])
@@ -925,6 +974,7 @@ class Rig:
         except Exception as exc:                  # an unreadable store is missing evidence, never "no alarm"
             lockout, self.meta["lockout_error"] = None, type(exc).__name__
         self.meta["supervisor_exit"] = self.sup.returncode
+        self.meta["skipped_slots"] = self.sample - self.seq
         if expect is not None:
             self.meta["expect"] = list(expect)
         self._write_result(lockout)
@@ -982,7 +1032,11 @@ def run_cell(out, kind, point, *, hold=0.050, delay=0.006, hold_silent_s=None):
                 d = rig.wait_for(rig.down, 1.0, spin=True)
                 if d is None:
                     inject, rig.meta["missed"] = False, True
-                else:     # the middle of each cell's window (a2_1.landed): (0, 2], [5, hold-5], [hold-2, hold)
+                elif kind.startswith("kill_"):
+                    planned = d["t_call"] + hold
+                    rig.wait_until(dict(pressed=d["t"] + .001, mid_hold=d["t"] + hold / 2,
+                                        release_edge=planned - .008)[point])
+                else:
                     rig.wait_until(d["t"] + dict(pressed=0.001, mid_hold=hold / 2, release_edge=hold - 0.001)[point])
             if inject:
                 if kind.startswith("fg_"):
@@ -1016,6 +1070,9 @@ def soak(out, runs, only=None, hold_silent_s=None):
             result = run_cell(out / name.replace("@", "-") / str(i), kind, point, hold_silent_s=hold_silent_s)
             stats[result["verdict"]] += 1
             stats["missed"] += result["missed"]
+            stats["normal_kill"] += result["counts"]["normal_kill"]
+            for reason, number in result["counts"]["discarded"].items():
+                stats["discarded_" + reason] += number
             for b in result["bounds"]:   # the worst release per bound, over the runs where a press was down
                 seen = bounds.setdefault(b["fault"], dict(n=0, neutral=0, alarmed=0, worst_ms=None,
                                                           bound_ms=b["bound_ms"]))
