@@ -569,6 +569,55 @@ def test_an_administrator_gets_every_response_in_their_own_report_and_summary(cl
         counter["responses"]
 
 
+EVIDENCE = ("tool", "press_anim", "press_s", "press_window", "repress")
+
+
+def test_a_tester_gets_only_the_games_verdict_and_the_outcomes_of_each_hit(client, seeded_session):
+    """Owner, 2026-12-21 and 2026-12-25: for a viewer who is not an administrator the server sends a hit's outcomes and,
+    when the game settled it, its response, and nothing of the evidence behind it. This log's Sakura Dance lightning at
+    42.816 s carries the combat art (tool 1103, flag art) and every guard its press; a tester gets none of them."""
+    row = analysed(client, seeded_session)
+    report = client.get(f"/api/fights/{row.id}").json()
+    art = next(h for h in report["hits"] if h["response"] == "lightning" and abs(h["start_s"] - 42.816) < 0.05)
+    assert art["source"] == "verdict" and art["outcomes"]
+    for h in report["hits"]:
+        assert all(h[k] is None for k in EVIDENCE) and h["flags"] == []
+        assert (h["response"] is not None) == (h["source"] == "verdict")
+    row.user.is_admin = True
+    seeded_session.commit()
+    full = {h["id"]: h for h in client.get(f"/api/fights/{row.id}").json()["hits"]}
+    assert (full[art["id"]]["tool"], full[art["id"]]["flags"]) == (1103, ["art"])
+    assert any(h["press_anim"] is not None for h in full.values())
+
+
+def test_a_response_a_death_hid_is_to_check(client, seeded_session):
+    """Owner, 2026-12-25: when Wolf's death hid his deflect or guard (flag died) the response comes from a rule, not
+    from the game's animation, so it is unverified: the administrator sees it marked so, a tester gets no response and
+    counts it under other."""
+    class DeathHid:
+        version = "log-v2"
+
+        def analyze(self, log, boss):
+            fight = GameLogAnalyzer().analyze(log, boss)[0]
+            k = next(i for i, h in enumerate(fight.hits) if h.response == "deflect" and not h.flags)
+            hit = dataclasses.replace(fight.hits[k], flags=("died",))
+            return [dataclasses.replace(fight, hits=(*fight.hits[:k], hit, *fight.hits[k + 1:]))]
+
+    assert companion_service.hit_source("deflect", None, ["died"]) is companion_service.HitSource.UNVERIFIED
+    row = analysed(client, seeded_session, analyzer=DeathHid())
+    died = next(h for h in row.hits if "died" in h.flags)
+    report = client.get(f"/api/fights/{row.id}").json()
+    hit = next(h for h in report["hits"] if h["id"] == str(died.id))
+    assert (hit["source"], hit["response"], hit["flags"]) == ("unverified", None, [])
+    move = died.occurrence.move.slug
+    counted = by_move_hits(report)[move]
+    assert counted["sources"].get("other", 0) >= 1 and counted["responses"].get("other", 0) >= 1
+    row.user.is_admin = True
+    seeded_session.commit()
+    full = next(h for h in client.get(f"/api/fights/{row.id}").json()["hits"] if h["id"] == str(died.id))
+    assert (full["source"], full["response"], full["flags"]) == ("unverified", "deflect", ["died"])
+
+
 def test_two_hits_of_one_failure_are_both_listed_and_the_failure_counted_once(client, seeded_session):
     row = analysed(client, seeded_session, OWL_LOG, "owl-father", "0.3.0", client_fight_id="fight-owl")
     report = client.get(f"/api/fights/{row.id}").json()

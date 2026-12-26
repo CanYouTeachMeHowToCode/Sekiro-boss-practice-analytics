@@ -31,7 +31,9 @@ MET_STAM = {
 
 
 def unverified(h):
-    return h.response == "unclear" or h.repress == "unsettled" or "unknown" in h.flags
+    """As the site's hit_source(): unclear, a re-press nothing settled, an animation the class table lacks, or a deflect
+    or guard Wolf's death hid (flag died; owner, 2026-12-25)."""
+    return h.response == "unclear" or h.repress == "unsettled" or "unknown" in h.flags or "died" in h.flags
 
 
 def source(h):

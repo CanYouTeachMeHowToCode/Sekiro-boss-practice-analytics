@@ -337,8 +337,9 @@ export interface MoveCount {
 export type HitSource = "verdict" | "inferred" | "unverified";
 
 /** One hit of a companion-app fight (M8): a damage window a move occurrence reached, Wolf's response and its outcomes.
- * For a viewer who is not an administrator, an inferred or unverified hit has no response, tool, press, re-press basis
- * or flags (the owner's decision of 2026-12-21); its outcomes always come. */
+ * For a viewer who is not an administrator, no hit has a tool, press, re-press basis or flags, and an inferred or
+ * unverified hit has no response either (the owner's decisions of 2026-12-21 and 2026-12-25); its outcomes always
+ * come. */
 export interface FightHit {
   id: string;
   occurrence_id: string;
