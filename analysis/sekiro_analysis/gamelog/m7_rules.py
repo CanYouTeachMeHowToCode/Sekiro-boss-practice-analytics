@@ -1,9 +1,15 @@
-"""M7 rules on M8 facts. Inputs are the strikes of ONE occurrence, in opening order,
-as (index, hit) pairs. Keep contact order for reasoning and opening order for labels.
-No log I/O or timing advice here.
+"""M7 rules on M8 facts (rules m7-e-v1: research/failure_attribution/m7_handover.md, decided by the owner 2026-12-22;
+plan_m7.md step 1 moved them here from research/game_state so the research tools and the site share one copy).
+Inputs are the strikes of ONE occurrence, in opening order, as (index, hit) pairs: fights.Hit or anything with its
+fields. Keep contact order for reasoning and opening order for labels. No log I/O or timing advice here; only the
+standard library, like the rest of gamelog.
 """
+import csv
 from collections import Counter
 from math import isfinite
+from pathlib import Path
+
+RULES = "m7-e-v1"
 
 VERDICTS = {"deflect", "guard", "mikiri", "lightning"}
 AVOIDS = {"dodge", "jump"}
@@ -13,21 +19,22 @@ SUCCESS = ("handled_perfect", "handled_guarded", "avoided")
 MIN_OBSERVATIONS = 5
 MIN_FAILURES = 5
 
-# Option E. Only reviewed non-HP hits, indexed by exact product move, phase, animation,
-# kind and number in that animation (not the position in the whole occurrence).
-# atk_stam is a design parameter, never the player's actual loss. The tests check the
-# character and judge against attack_posture.csv and the extracted behavior tables.
-# c7110 3009 is the catch. Damage from 4110 already has priority via the failure link.
-MET_STAM = {
-    ("isshin-sword-saint", "spear-retrieval-spin", 2, 3015, "attack", 1): 0,
-    ("isshin-sword-saint", "perilous-thrust", 1, 3003, "attack", 1): 15,
-    ("owl-father", "backflip", 1, 3005, "attack", 1): 15,
-    ("owl-father", "backflip", 2, 3005, "attack", 1): 15,
-    ("genichiro-ashina", "perilous-grab-phase-3", 3, 3009, "attack", 1): 6,
-    # the Way of Tomoe's catch: the same c7110 3009 judge 170 as castle phase 3, the same move by the owner's 2026-12-07
-    # decision; counted unhandled like it (owner, 2026-12-22)
-    ("genichiro-way-of-tomoe", "perilous-grab", 1, 3009, "attack", 1): 6,
-}
+# Option E. Only reviewed non-HP hits, indexed by exact product move, phase, animation, kind and number in that
+# animation (not the position in the whole occurrence): tables/m7_met_stam.csv (a copy of research/ground_truth/semantic/
+# m7_met_stam.csv), with the character, judge, AtkPhys and
+# AtkStam the research tests check against attack_posture.csv and the extracted behavior tables. atk_stam is a design
+# parameter, never the player's actual loss (0: a contact that costs nothing). c7110 3009 is the catch. Damage from 4110
+# already has priority via the failure link.
+MET_STAM_TABLE = Path(__file__).resolve().parent / "tables" / "m7_met_stam.csv"
+
+
+def _met_stam():
+    with MET_STAM_TABLE.open(encoding="utf-8", newline="") as fh:
+        return {(r["boss"], r["move"], int(r["phase"]), int(r["animation"]), r["kind"], int(r["number"])): int(r["atk_stam"])
+                for r in csv.DictReader(fh)}
+
+
+MET_STAM = _met_stam()
 
 
 def unverified(h):

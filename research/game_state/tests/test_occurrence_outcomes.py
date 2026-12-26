@@ -250,26 +250,35 @@ def test_public_excerpts_keep_m8_facts_and_explain_the_m7_denominator():
     assert "连按（有惩罚） 2" in report
 
 
+def test_option_e_is_the_reviewed_table_in_the_analysis_package():
+    from sekiro_analysis.gamelog import m7_rules
+    assert oo.assess_met is m7_rules.assess_met and m7_rules.RULES == "m7-e-v1"
+    assert m7_rules.MET_STAM == {    # the six reviewed contacts (owner, 2026-12-22); a change here is a new rules version
+        ("isshin-sword-saint", "spear-retrieval-spin", 2, 3015, "attack", 1): 0,
+        ("isshin-sword-saint", "perilous-thrust", 1, 3003, "attack", 1): 15,
+        ("owl-father", "backflip", 1, 3005, "attack", 1): 15,
+        ("owl-father", "backflip", 2, 3005, "attack", 1): 15,
+        ("genichiro-ashina", "perilous-grab-phase-3", 3, 3009, "attack", 1): 6,
+        ("genichiro-way-of-tomoe", "perilous-grab", 1, 3009, "attack", 1): 6,
+    }
+
+
 def test_option_e_parameters_agree_with_public_engine_tables():
     import csv
-    import m7_rules
-    from sekiro_analysis.gamelog import responses
-    evidence = {   # by boss and move: castle Genichiro's phase 1-2 grab is a perilous-grab too
-        ("isshin-sword-saint", "spear-retrieval-spin"): ("sword_saint_isshin", "c5400", "710"),
-        ("isshin-sword-saint", "perilous-thrust"): ("sword_saint_isshin", "c5400", "13"),
-        ("owl-father", "backflip"): ("owl_father", "c5060", "130"),
-        ("genichiro-ashina", "perilous-grab-phase-3"): ("genichiro_tomoe", "c7110", "170"),
-        ("genichiro-way-of-tomoe", "perilous-grab"): ("genichiro_tomoe", "c7110", "170"),
-    }
-    for (boss, move, _, anim, kind, n), stam in m7_rules.MET_STAM.items():
-        table, char, judge = evidence[boss, move]
-        assert responses.stam_of(dict(boss=boss, char=char, anim=anim, number=n)) == {stam}
-        path = REPO / "research/ground_truth/engine" / (table + "_behaviors.csv")
+    from sekiro_analysis.gamelog import m7_rules, responses
+    behaviors = {"c5400": "sword_saint_isshin", "c5060": "owl_father", "c7110": "genichiro_tomoe"}
+    with m7_rules.MET_STAM_TABLE.open(encoding="utf-8", newline="") as fh:
+        rows = list(csv.DictReader(fh))
+    assert len(rows) == len(m7_rules.MET_STAM)
+    for r in rows:
+        anim, n, stam = int(r["animation"]), int(r["number"]), int(r["atk_stam"])
+        assert responses.stam_of(dict(boss=r["boss"], char=r["character"], anim=anim, number=n)) == {stam}
+        path = REPO / "research/ground_truth/engine" / (behaviors[r["character"]] + "_behaviors.csv")
         with path.open(encoding="utf-8") as fp:
-            matches = [(int(r["atk_phys"]), int(r["atk_stam"])) for r in csv.DictReader(fp)
-                       if r["character"] == char and r["judge"] == judge and r["window"] == kind
-                       and str(anim) in r["anims"].split()]
-        assert matches == [(1, stam)]
+            matches = [(int(b["atk_phys"]), int(b["atk_stam"])) for b in csv.DictReader(fp)
+                       if b["character"] == r["character"] and b["judge"] == r["judge"] and b["window"] == r["kind"]
+                       and str(anim) in b["anims"].split()]
+        assert matches == [(int(r["atk_phys"]), stam)]
 
 
 def test_summary_counts_all_failures_of_the_move_and_never_mixes_slugs():

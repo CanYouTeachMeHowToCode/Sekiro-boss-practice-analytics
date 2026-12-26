@@ -1,0 +1,7 @@
+boss,move,phase,animation,kind,number,character,judge,atk_phys,atk_stam,note
+isshin-sword-saint,spear-retrieval-spin,2,3015,attack,1,c5400,710,1,0,
+isshin-sword-saint,perilous-thrust,1,3003,attack,1,c5400,13,1,15,
+owl-father,backflip,1,3005,attack,1,c5060,130,1,15,
+owl-father,backflip,2,3005,attack,1,c5060,130,1,15,
+genichiro-ashina,perilous-grab-phase-3,3,3009,attack,1,c7110,170,1,6,
+genichiro-way-of-tomoe,perilous-grab,1,3009,attack,1,c7110,170,1,6,the Way of Tomoe's catch: the same c7110 3009 judge 170 as castle phase 3 (owner 2026-12-07); counted unhandled like it (owner 2026-12-22)

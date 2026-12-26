@@ -14,7 +14,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import regress_hits as rh  # noqa: E402  (log_paths, content, SLUGS, REPO)
 
-from m7_rules import (  # noqa: E402
+sys.path.insert(0, str(rh.REPO / "analysis"))
+from sekiro_analysis.gamelog.m7_rules import (  # noqa: E402  (the rules m7-e-v1, shared with the site)
     OUTCOMES, assess_met, failure_detail, focus, label, outcome, position_counts,
     rate_allowed, rate_counts, roles, unverified,
 )
