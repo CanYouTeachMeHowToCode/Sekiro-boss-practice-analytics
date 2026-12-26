@@ -68,6 +68,8 @@ class ReleaseThenTerminate(SupervisorCore):
 def test_p0_1_release_then_terminate_lets_a_stalled_executor_press_after_the_cleanup():
     stall = dict(point="after_final_check", action="stall", ms=30)
     naive = one_press(executor_fault=stall, supervisor_cls=ReleaseThenTerminate, gate=False)
+    # Negative control only: reproduce the old unfenced, expired caller.
+    naive.executor._call_expired = lambda started: False
     ReleaseThenTerminate.world = naive
     result = a2_1.verify(naive.run())
     cleanup = ups(naive, "supervisor")[0]

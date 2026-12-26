@@ -32,9 +32,10 @@ INVALIDATING = ("revoke", "stop", "shutdown")
 
 class ExecutorCore:
     def __init__(self, auth, device, journal, clock, *, stop_requested, supervisor_alive, fault=None,
-                 receive=lambda: ()):
+                 receive=lambda: (), notify_accept=None):
         self.auth, self.device, self.j, self.clock = auth, device, journal, clock
         self.stop_requested, self.supervisor_alive = stop_requested, supervisor_alive
+        self.notify_accept = notify_accept
         self.fault = fault or (lambda point: None)
         self.receive = receive           # messages that arrived since the last read, without waiting
         self.gen = 0
@@ -216,7 +217,9 @@ class ExecutorCore:
         self.hits.add(tuple(m["key"]))
         self.budget -= 1
         self.pending = {k: m[k] for k in APPROVAL_FIELDS} | {"gen": m["gen"]}
-        self.j.write("accept", budget_left=self.budget, **self.pending)
+        accepted = self.j.write("accept", budget_left=self.budget, **self.pending)
+        if self.notify_accept:
+            self.notify_accept(approval, accepted["t"])
         self._send("receipt", approval=approval, outcome="accepted")
 
     def _revoke(self, m):
@@ -322,7 +325,10 @@ class ExecutorCore:
             ("supervisor", self.supervisor_alive()),
             ("stop_file", not self._stop_file()),
         )
-        return [name for name, ok in checks if not ok], deadline
+        return [name for name, ok in checks if not ok], deadline, now
+
+    def _call_expired(self, started):
+        return started > self._deadline
 
     def _press(self):
         p = self.pending
@@ -337,8 +343,8 @@ class ExecutorCore:
             self.fault("before_final_check")
             fg = self._foreground()                # may block: first, and everything that arrived meanwhile next
             self._refresh()
-            failed, deadline = self._final_checks(fg)
-            self._check = dict(t_check=self.clock(), check_seq=self.j.seq, failed=failed, gen=self.gen,
+            failed, deadline, checked = self._final_checks(fg)
+            self._check = dict(t_check=checked, check_seq=self.j.seq, failed=failed, gen=self.gen,
                                lease_until=self.lease_until,
                                lease_sample=self.lease_sample, expires=p["expires"], deadline=deadline)
             if failed:
@@ -360,6 +366,13 @@ class ExecutorCore:
             if self._t0 is None:
                 self._check["call_seq"] = self.j.seq
                 self._t0 = self.clock()          # a call that blocks keeps its own start
+                if self._call_expired(self._t0):
+                    self._check.pop("call_seq")
+                    self.j.write("check", approval=p["approval"], **self._check)
+                    self.j.write("abandon", approval=p["approval"], reason="expired", attempted_at=self._t0)
+                    self.step = None
+                    self._drop("expired")
+                    return
             try:                                  # the checks travel with the call: the device keeps them
                 result = self.device.down(tag=p["approval"], deadline=self._deadline, gen=p["gen"], t_call=self._t0,
                                           check=self._check)
@@ -532,7 +545,8 @@ def main():
         while conn.poll():
             yield decode(conn.recv_bytes())
     core = ExecutorCore(auth, device, journal, time.perf_counter, stop_requested=stop.exists, supervisor_alive=alive,
-                        fault=ProcessFault(cfg.get("fault"), mark), receive=receive)
+                        fault=ProcessFault(cfg.get("fault"), mark), receive=receive,
+                        notify_accept=device.accepted if cfg.get("pending_probe") else None)
     try:
         run(core, conn, alive)
     except BaseException as exc:

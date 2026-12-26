@@ -20,7 +20,7 @@ import time
 
 from .protocol import (ACK_S, EXECUTOR_SILENT_S, EXECUTOR_STATES, HOLD_SILENT_S, LEASE_S, POLL_S, SHUTDOWN_S, SKEW_S,
                        SLOT_S, TAKEOVER_S, Authorization, Cleaner, Journal, StateStore, Tail, approval_problem, decode,
-                       encode, finite, gate_proof, heartbeat_problem, hold_state, integer, message)
+                       defer_flush, encode, finite, gate_proof, heartbeat_problem, hold_state, integer, message)
 
 STARTUP_S = 20.0
 
@@ -109,7 +109,9 @@ class SupervisorCore:
         now = self.clock()
         self._deadlines(now)                       # what has already expired is judged before anything new
         if role == "executor":
-            self._from_executor(m, now)
+            # In particular an xmsg proving a writer gap must not flush before the up.
+            with defer_flush(self.j):
+                self._from_executor(m, now)
         elif role == "agent":
             if m.get("session") != self.auth.session:
                 self.j.write("refuse", type=str(m.get("type")), reason="session")
@@ -132,13 +134,16 @@ class SupervisorCore:
 
     def on_eof(self, role):
         now = self.clock()
-        self.j.write("eof", role=role)
-        if role == "agent":
-            self._begin_stop("agent_lost", now)
-        elif role == "executor":
-            self.exec_lost = True
-        elif role == "guardian":
-            self._lost_guardian(now)
+        with defer_flush(self.j):
+            self.j.write("eof", role=role)
+            if role == "agent":
+                self._begin_stop("agent_lost", now)
+            elif role == "executor":
+                self.exec_lost = True
+                if self.state in ("armed", "stopping"):
+                    self._begin_kill("executor_died", now)
+            elif role == "guardian":
+                self._lost_guardian(now)
 
     def _lost_guardian(self, now):
         if self.state in ("armed", "stopping"):
@@ -425,27 +430,22 @@ class SupervisorCore:
 
     def poll(self):
         now = self.clock()
-        if self.state in ("armed", "stopping"):
-            try:
-                self.read_executor()     # keep the tail small for cleanup
-            except (OSError, ValueError, TypeError, KeyError) as exc:
-                self._journal_failure(exc)
-        self._deadlines(now)
-        if self.state == "armed":
-            reason = ""
-            if self._stop_file():
-                reason = "stop_file"
-            elif now > self.auth.valid_until:
-                reason = "authorization_expired"
-            elif not self.guardian.alive():
+        # The sender tail is still required for each accepted message. No
+        # speculative read or stop-file stat ahead of an already due cleanup.
+        with defer_flush(self.j):
+            self._deadlines(now)
+            if self.state == "armed" and not self.guardian.alive():
                 self._lost_guardian(now)
-            if reason:
-                self._begin_stop(reason, now)
-        if self.state in ("armed", "stopping"):
-            if self.exec_lost or not self.executor.alive():
-                self._begin_kill("executor_died", now)
-            elif now - self.exec_seen > self.silent_limit():
-                self._begin_kill("executor_silent", now)
+            if self.state in ("armed", "stopping"):
+                if self.exec_lost or not self.executor.alive():
+                    self._begin_kill("executor_died", now)
+                elif now - self.exec_seen > self.silent_limit():
+                    self._begin_kill("executor_silent", now)
+        if self.state == "armed":
+            if self._stop_file():
+                self._begin_stop("stop_file", now)
+            elif now > self.auth.valid_until:
+                self._begin_stop("authorization_expired", now)
         if self.state == "stopping":
             if self.exec_stopped is not None:
                 self._lock(now, self.stop["reason"])
@@ -488,9 +488,12 @@ class SupervisorCore:
             return
         self.gen += 1
         self.state = "killing"
-        self.j.write("kill", reason=reason, last_seen=self.exec_seen if last_seen is None else last_seen,
-                     gen=self.gen)
-        self.cleaner.start(reason, now, self.executor.terminate)
+        with defer_flush(self.j):
+            self.j.write("kill", reason=reason, last_seen=self.exec_seen if last_seen is None else last_seen,
+                         gen=self.gen)
+            if self.in_flight and now >= self.planned:
+                self.cleaner.pending_approval = self.in_flight
+            self.cleaner.start(reason, now, self.executor.terminate)
 
     def _lock(self, now, reason):
         self.state, self.locked_at, self.end_reason = "locked", now, reason
@@ -590,11 +593,11 @@ class LoopTrace:
     def wrap(self, label, fn):
         return lambda *args, **kw: self.call(label, fn, *args, **kw)
 
-    def finish(self, state, before, timeout, woke):
+    def finish(self, state, before, timeout, woke, **extra):
         ended = self.clock()
         self.journal.write("cycle", state=state, wait_start=before, timeout=timeout, woke=woke,
                            elapsed=ended - self.previous_end, previous_flush=self.previous_flush,
-                           stage_s=dict(self.spans))
+                           stage_s=dict(self.spans), **extra)
         self.previous_end = ended
         self.previous_flush = self.clock() - ended
         self.spans.clear()
@@ -623,7 +626,7 @@ def main():
     job = winproc.Job()
     exe = winproc.spawn("research.sekiro_agent.executor",
                         dict(common, stop_file=str(stop), supervisor_handle=int(me), fault=cfg.get("executor_fault"),
-                             device_token=tokens["executor"]),
+                             pending_probe=cfg.get("pending_probe", False), device_token=tokens["executor"]),
                         inherit=[me], stderr_path=out / "executor.stderr")
     job.assign(exe._handle)
     if not job.contains(exe._handle):
@@ -650,6 +653,7 @@ def main():
                                     tokens["supervisor"])
     trace = LoopTrace(journal, clock)
     journal.write = trace.wrap("journal", journal.write)
+    journal.emit = trace.wrap("journal_emit", journal.emit)
     device._call = trace.wrap("device", device._call)
     core = SupervisorCore(auth, device, journal, clock, store, executor=winproc.Proc(exe._handle),
                           guardian=winproc.Proc(guard._handle), stop_requested=trace.wrap("stop_file", stop.exists),

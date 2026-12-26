@@ -22,8 +22,8 @@ import threading
 import time
 
 from .a2_1_audit import confirmed_releases, silence_bounds, stop_pairs, termination_hit
-from .protocol import (FORMAT, FRAME_S, LEASE_S, POLL_S, SILENT_BOUND_S, SKEW_S, SLOT_S, STOP_BOUND_S,
-                       STUCK_REASONS, Authorization, Journal, StateStore, approval_problem, decode, encode, finite,
+from .protocol import (FORMAT, FRAME_S, LEASE_S, SILENT_BOUND_S, SKEW_S, SLOT_S, STOP_BOUND_S,
+                       STUCK_REASONS, Authorization, Journal, StateStore, approval_problem, decode, defer_flush, encode, finite,
                        heartbeat_problem, integer, message, read_journal)
 
 REPO = Path(__file__).resolve().parents[2]
@@ -176,6 +176,8 @@ def verify(bundle):
     for who, cut in (bundle.get("torn") or {}).items():
         if cut:
             gap(f"cut:{who}")
+    for problem in harness_gaps(meta, bundle.get("faults") or []):
+        gap(problem)
     if meta.get("harness_timeout"):
         gap("harness_timeout")
     if meta.get("missed") or meta.get("landed") == "miss":
@@ -685,13 +687,43 @@ def prepare(out):
     return out
 
 
+def heartbeat_health(anchor, end, times):
+    """Actual IPC send completions, including the final gap with no following heartbeat."""
+    intervals = [b - a for a, b in zip(times, times[1:])]
+    head = (times[0] if times else end) - anchor
+    tail = end - (times[-1] if times else anchor)
+    slots = math.floor((end - anchor) / SLOT_S) + 1
+    return dict(anchor=anchor, end=end, sent=times, intervals_s=intervals, max_s=max(intervals, default=None),
+                head_s=head, tail_s=tail, skipped=slots - len(times),
+                stalled=max([head, tail, *intervals]) >= .100)
+
+
+def harness_gaps(meta, faults):
+    health, requests = meta.get("heartbeat"), meta.get("approval_requests", [])
+    if meta.get("process_run") and (meta.get("identities") or not meta.get("world")):
+        seals = [f for f in faults if f.get("kind") == "harness_health"]
+        if (not health or len(seals) != 1 or seals[0].get("heartbeat") != health
+                or seals[0].get("requests") != requests or meta.get("skipped_slots") != health["skipped"]
+                or health != heartbeat_health(health["anchor"], health["end"], health["sent"])):
+            yield "harness_health_missing"
+        if meta.get("expect") and not requests:
+            yield "approval_not_sent"
+    if health and (health["stalled"] or not health["sent"]):
+        yield "harness_heartbeat_stall"
+    if any(r["sent"] is None for r in requests):
+        yield "approval_not_sent"
+    if any(r["timeout"] for r in requests):
+        yield "approval_timeout"
+
+
 class Rig:
     """One session as real processes: supervisor, executor (in the supervisor's job) and guardian, against the
     simulated device served from this process, which also plays the Agent. Windows only. A start that fails ends
     whatever it had started, within bounded waits (A2_1_R2_Codex C4)."""
 
     def __init__(self, out, state_dir, *, budget=1, hits=(1,), branches=("standing",), witness="both",
-                 executor_fault=None, valid_s=120.0, hold_cap=0.100, startup_s=30.0, hold_silent_s=None):
+                 executor_fault=None, valid_s=120.0, hold_cap=0.100, startup_s=30.0, hold_silent_s=None,
+                 pending_probe=False):
         from multiprocessing.connection import Client
         from . import simdevice, winproc
         self.winproc = winproc
@@ -726,7 +758,7 @@ class Rig:
             self.cfg = dict(auth=self.auth.to_dict(), out=str(self.out), state_dir=str(self.state_dir),
                             stop_file=str(self.stop_path), authkey=key.hex(), address=address,
                             device_address=self.server.address, device_key=device_key.hex(), device_tokens=tokens,
-                            executor_fault=executor_fault)
+                            executor_fault=executor_fault, pending_probe=pending_probe)
             if hold_silent_s is not None:
                 self.cfg["hold_silent_s"] = hold_silent_s
             self.sup = winproc.spawn("research.sekiro_agent.supervisor", self.cfg,
@@ -764,7 +796,9 @@ class Rig:
         self.beating = True
         self.blocked = False
         self.requests = []
-        threading.Thread(target=self._beat, daemon=True).start()
+        self.beat_start = self.clock()
+        self.beater = threading.Thread(target=self._beat, daemon=True)
+        self.beater.start()
 
     def _abort(self):
         """Close what a refused or failed start opened, the processes it started included."""
@@ -795,16 +829,24 @@ class Rig:
         path = self.out / f"{name}.stderr"
         return path.read_text(encoding="utf-8")[-2000:] if path.exists() else ""
 
-    def _send(self, kind, **data):
+    def _send(self, kind, *, until=None, **data):
         """The Agent's log is written before the message leaves, so no record of it can follow its effects."""
         msg = message(kind, session=self.auth.session, **data)
         with self.lock:
-            if not self.connected:
+            if not self.connected or (until is not None and self.clock() >= until):
+                return False
+            if kind in ("heartbeat", "approve") and self.stopped.is_set():
                 return False
             self.device.publish(msg)
             self.agent_log.write("send", msg=msg)
             try:
-                self.conn.send_bytes(encode(msg))
+                wire = encode(msg)
+                if until is not None and self.clock() >= until:
+                    self.agent_log.write("send_failed", msg_type=kind, reason="timeout")
+                    return False
+                self.conn.send_bytes(wire)
+                if kind in ("heartbeat", "approve"):
+                    self.sent_at = self.clock()
             except OSError:
                 self.connected = False
                 self.device.publish(message("eof", session=self.auth.session))
@@ -824,47 +866,73 @@ class Rig:
         return next((m for m in self.received if m["type"] == kind), None)
 
     def _beat(self):
-        anchor = self.clock()
-        slot = 0
-        while not self.stopped.is_set():
-            nxt = anchor + slot * SLOT_S
-            now = self.clock()
-            if now < nxt:
-                time.sleep(min(nxt - now, 0.001))
-                continue
-            # A delayed service must not emit back-to-back renewals. Keep the phase
-            # fixed. If even a fresh 6 ms test approval would collide with the next
-            # boundary, skip this slot too. Approval validity itself is unchanged.
-            if now - nxt >= POLL_S:
-                slot = math.floor((now - anchor) / SLOT_S) + 1
-                continue
-            slot += 1
-            if not self.beating or not self.connected:
-                continue
-            start = self.clock()
-            self.seq += 1
-            self.sample = slot
-            hb = dict(seq=self.seq, sample=self.sample, slot=slot, t_read_start=start, t_read_end=self.clock(),
-                      t_decide=self.clock(), advanced=True, ok=not self.blocked,
-                      blocked=["focus"] if self.blocked else [])
-            self._send("heartbeat", **hb)
-            while self.requests:
-                req = self.requests.pop(0)
-                msg = dict(approval=req["approval"], key=[1, self.auth.entity, req["play"], self.auth.anim, req["hit"]],
-                           hit=req["hit"], branch=req["branch"], sample=self.sample,
-                           t_down=self.clock() + req["delay"], expires=start + SLOT_S, hold_s=req["hold"])
-                self._send("approve", **msg)
-                req["sent"].set()
+        anchor = nxt = getattr(self, "beat_start", self.clock())
+        times = []
+        try:
+            while self.beating and self.connected and not self.stopped.is_set():
+                now = self.clock()
+                if now < nxt:
+                    time.sleep(min(nxt - now, .001))
+                    continue
+                # Service this wake exactly once, however late. Slot numbers keep
+                # the original phase, but never send a catch-up lease.
+                self.sample = max(self.sample + 1, math.floor((now - anchor) / SLOT_S) + 1)
+                hb = dict(seq=self.seq + 1, sample=self.sample, slot=self.sample, t_read_start=now,
+                          t_read_end=self.clock(), t_decide=self.clock(), advanced=True, ok=not self.blocked,
+                          blocked=["focus"] if self.blocked else [])
+                self.sent_at = now
+                if self._send("heartbeat", **hb) is False:
+                    break
+                self.seq += 1
+                times.append(self.sent_at)
+                while self.requests:
+                    self._dispatch(self.requests.pop(0), now)
+                # Wait a full slot after the actual send (including a slow
+                # approval), and skip boundaries crossed inside this iteration.
+                boundary = math.floor((self.clock() - anchor) / SLOT_S) + 1
+                nxt = max(anchor + boundary * SLOT_S, self.sent_at + SLOT_S)
+        finally:
+            end = self.clock()
+            health = heartbeat_health(anchor, end, times)
+            self.meta.update(heartbeat=health, skipped_slots=health["skipped"])
+
+    def _dispatch(self, req, start):
+        event, record = req["event"], req["record"]
+        with req["lock"]:
+            if record["timeout"] or self.clock() >= req["until"]:
+                record["timeout"] = True
+                event.set()
+                return
+        msg = dict(approval=record["approval"], key=[1, self.auth.entity, req["play"], self.auth.anim, req["hit"]],
+                   hit=req["hit"], branch=req["branch"], sample=self.sample,
+                   t_down=self.clock() + req["delay"], expires=start + SLOT_S, hold_s=req["hold"])
+        sent = self._send("approve", until=req["until"], **msg)
+        with req["lock"]:
+            if sent:
+                record["sent"] = self.sent_at
+                record["delay_s"] = self.sent_at - record["requested"]
+                record["timeout"] |= self.sent_at > req["until"]
+            elif self.clock() >= req["until"]:
+                record["timeout"] = True
+            event.set()
 
     # ------------------------------------------------------------------------------------------------ actions
 
     def approve(self, *, hit=1, branch="standing", delay=0.005, hold=0.050, play=7, approval=None, timeout=1.0):
-        """An approval right after the next heartbeat, for its sample; waits until it is sent."""
-        req = dict(hit=hit, branch=branch, delay=delay, hold=hold, play=play,
-                   approval=approval or secrets.token_hex(4), sent=threading.Event())
-        self.requests.append(req)
-        req["sent"].wait(timeout)
-        return req["approval"]
+        """Return an id only for a successful send. A timeout cancels a queued request permanently."""
+        record = dict(approval=approval or secrets.token_hex(4), requested=self.clock(), sent=None,
+                      delay_s=None, timeout=False)
+        self.meta.setdefault("approval_requests", []).append(record)
+        event, lock = threading.Event(), threading.Lock()
+        self.requests.append(dict(hit=hit, branch=branch, delay=delay, hold=hold, play=play,
+                                  record=record, event=event, lock=lock, until=record["requested"] + timeout))
+        event.wait(timeout)
+        with lock:
+            if not event.is_set():
+                record["timeout"] = True
+            if record["timeout"] or record["sent"] is None:
+                return None
+            return record["approval"]
 
     def note(self, kind, fid=None, **data):
         """A fault with its own id, in the harness's log and in the device's log, where its order against every
@@ -885,10 +953,14 @@ class Rig:
             self.note(kind, fid=fid)
         elif kind in ("kill_executor", "kill_guardian", "kill_supervisor"):
             handle = self.sup._handle if kind == "kill_supervisor" else self.handles[kind.split("_")[1]]
-            fid = self.note(kind)
-            started = self.clock()
-            error = self.winproc.terminate(handle)
-            self.fault_log.write("terminate_call", id=fid, started=started, role=kind[5:], error=error)
+            with defer_flush(self.fault_log):
+                fid = self.note(kind)
+                started = self.clock()
+                error = self.winproc.terminate(handle)
+                probe = self.meta.get("pending_probe")
+                delay = started - probe["accepted_at"] if probe else None
+                self.fault_log.write("terminate_call", id=fid, started=started, role=kind[5:], error=error,
+                                     injection_delay_s=delay)
             if error or not self.wait_for(lambda: not self.winproc.alive(handle), 1.0, spin=True):
                 self.meta["injection_error"] = error or "death_unconfirmed"
                 self.fault_log.write("injection_error", id=fid, error=self.meta["injection_error"])
@@ -945,6 +1017,7 @@ class Rig:
     def finish(self, timeout=10.0, expect=None):
         """End the session (bye), wait for every process, close everything, write result.json and check the run.
         `expect` is the (fault, point) the run was meant to test: a fault that did not land there marks it missed."""
+        self.stopped.set()
         self._send("bye")
         if self.wait_for(lambda: self.sup.poll() is not None, timeout) is None:
             self.meta["harness_timeout"] = True
@@ -956,7 +1029,9 @@ class Rig:
                 self.meta["harness_timeout"] = True
             self.winproc.close(handle)
         self.handles = {}
-        self.stopped.set()
+        self.beater.join()
+        self.fault_log.write("harness_health", heartbeat=self.meta.get("heartbeat"),
+                             requests=self.meta.get("approval_requests", []))
         with self.lock:
             self.connected = False
             self.conn.close()
@@ -974,7 +1049,6 @@ class Rig:
         except Exception as exc:                  # an unreadable store is missing evidence, never "no alarm"
             lockout, self.meta["lockout_error"] = None, type(exc).__name__
         self.meta["supervisor_exit"] = self.sup.returncode
-        self.meta["skipped_slots"] = self.sample - self.seq
         if expect is not None:
             self.meta["expect"] = list(expect)
         self._write_result(lockout)
@@ -1017,17 +1091,22 @@ def run_cell(out, kind, point, *, hold=0.050, delay=0.006, hold_silent_s=None):
     or was never injected, marks the run missed (incomplete), never passed."""
     out = Path(out)
     fault = dict(point=point, action=kind.split("_")[1], ms=40.0) if kind.startswith("executor_") else None
-    rig = Rig(out / "run", out / "state", executor_fault=fault, hold_silent_s=hold_silent_s)
+    rig = Rig(out / "run", out / "state", executor_fault=fault, hold_silent_s=hold_silent_s,
+              pending_probe=point == "pending")
     try:
         time.sleep(0.05)
-        rig.approve(delay=delay, hold=hold)
-        if kind != "normal" and fault is None:
+        approval = rig.approve(delay=delay, hold=hold)
+        if approval is not None and kind != "normal" and fault is None:
             inject = True
             if point == "pending":
                 def accepted():
-                    return any(r["kind"] == "accept" for r in read_journal(rig.out / "executor.jsonl")[0])
-                if not rig.wait_for(accepted, 1.0, spin=True):
+                    return next((r for r in reversed(rig.device.log) if r["role"] == "executor"
+                                 and r["op"] == "accepted" and r["tag"] == approval), None)
+                probe = rig.wait_for(accepted, 1.0, spin=True)
+                if not probe:
                     inject, rig.meta["missed"] = False, True
+                else:
+                    rig.meta["pending_probe"] = probe
             else:
                 d = rig.wait_for(rig.down, 1.0, spin=True)
                 if d is None:
@@ -1069,7 +1148,11 @@ def soak(out, runs, only=None, hold_silent_s=None):
         for i in range(runs):
             result = run_cell(out / name.replace("@", "-") / str(i), kind, point, hold_silent_s=hold_silent_s)
             stats[result["verdict"]] += 1
-            stats["missed"] += result["missed"]
+            errors = [g for g in result["gaps"] if g.startswith(("harness_", "approval_"))]
+            stats.update(errors)
+            stats["harness_error"] += bool(errors)
+            stats["missed"] += result["missed"] and not errors
+            stats["raw_missed"] += result["missed"]
             stats["normal_kill"] += result["counts"]["normal_kill"]
             for reason, number in result["counts"]["discarded"].items():
                 stats["discarded_" + reason] += number

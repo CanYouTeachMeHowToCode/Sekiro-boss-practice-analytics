@@ -12,7 +12,7 @@ import time
 
 from .protocol import (ALARM_RETRY_S, GUARD_LEAD_S, POLL_S, SILENT_BOUND_S, SLOT_S, STOP_BOUND_S,
                        Authorization, Cleaner, Journal,
-                       StateStore, Tail, by_time, decode, encode, finite, message)
+                       StateStore, Tail, by_time, decode, defer_flush, encode, finite, message)
 
 
 class GuardianCore:
@@ -24,18 +24,19 @@ class GuardianCore:
         self.state = "watching"
         self.lost = False
         self.timer = None
+        self.rescued_seq = None
         self.retry_at = self.retry_until = None
         self.backoff = POLL_S
 
     def timeout(self):
-        if self.state == "watching" and self.timer:
+        if self.timer:
             return min(POLL_S, max(0., self.timer[1] - self.clock()))
         return POLL_S
 
     def _watch(self):
         target = self.device.target()
         p = target["press"]
-        if not p or p["seq"] != target["active_seq"]:
+        if not p or p["seq"] != target["active_seq"] or p["seq"] == self.rescued_seq:
             self.timer = None
             return
         planned, call, end, held = p["planned"], p["t_call"], p["expires"], p["hold_s"]
@@ -55,6 +56,7 @@ class GuardianCore:
             acted = self.cleaner.rescue(seq, self.executor.terminate, seen if now < due - GUARD_LEAD_S else None)
             self.timer = None
             if acted:
+                self.rescued_seq = seq  # no repeated timer ups into a blocked foreground
                 self.state = "acting"
             self.j.write("deadline", press_seq=seq, wake=wake, woke=now, local_due=due, seen=seen,
                          budget=budget, intervened=acted)
@@ -86,15 +88,26 @@ class GuardianCore:
             if self.lost or not self.supervisor.alive():
                 # A pipe that closed without a shutdown is taken as a death even if the handle has not signalled yet:
                 # at worst a living supervisor sees one more cleanup and a lockout.
-                self.j.write("supervisor_dead", by="handle" if not self.supervisor.alive() else "pipe")
-                self.state = "acting"
-                self.cleaner.mark("supervisor_died", None)
-                self.cleaner.start("supervisor_died", now, self.executor.terminate)
+                with defer_flush(self.j):
+                    self.j.write("supervisor_dead", by="handle" if not self.supervisor.alive() else "pipe")
+                    self.state = "acting"
+                    self.cleaner.mark("supervisor_died", None)
+                    self.cleaner.start("supervisor_died", now, self.executor.terminate)
             else:
                 self._watch()
         if self.state == "acting":
+            # The first up normally disarms the timer at the receiver. An
+            # unsuccessful up or a late edge after a failed fence must not.
+            dead = not self.executor.alive()
+            if not self.cleaner.done and not (dead and self.cleaner.fenced):
+                try:
+                    self._watch()
+                except (EOFError, OSError, KeyError, TypeError, ValueError) as exc:
+                    # Never let a failed observation starve the death alarm or
+                    # the final up. A failed final witness has its own lockout.
+                    self.cleaner.mark("cleanup_watch_failed", type(exc).__name__)
             # An alarm does not end it: only the executor's confirmed death and the final release do.
-            if self.cleaner.progress(self.clock(), not self.executor.alive()) == "done":
+            if self.cleaner.progress(self.clock(), dead) == "done":
                 if not self._flush_alarm(self.clock()):
                     return
                 self.j.write("acted", final=self.cleaner.final_status, unsaved=list(self.cleaner.unsaved))
@@ -111,8 +124,46 @@ def records_of(out):
     return read
 
 
+def trace_guardian(core, trace):
+    """Inclusive stage times. Operations nested in watch/progress must not be added to them."""
+    core.j.write = trace.wrap("journal", core.j.write)
+    if isinstance(core.j, Journal):
+        core.j.emit = trace.wrap("journal_emit", core.j.emit)
+    core._watch = trace.wrap("watch", core._watch)
+    core.device.target = trace.wrap("target", core.device.target)
+    core.device.rescue = trace.wrap("rescue", core.device.rescue)
+    core.cleaner.start = trace.wrap("cleanup_start", core.cleaner.start)
+    core.cleaner.progress = trace.wrap("cleanup_progress", core.cleaner.progress)
+
+
+def guardian_cycle(core, trace, conn):
+    from multiprocessing.connection import wait
+    timeout = core.timeout()
+    before = core.clock()
+    if conn is not None:
+        trace.call("wait", wait, [conn], timeout)
+    else:
+        trace.call("wait", time.sleep, timeout)
+    woke = core.clock()
+    messages = []
+    if conn is not None:
+        try:
+            while trace.call("poll", conn.poll):
+                messages.append(decode(trace.call("recv", conn.recv_bytes)))
+        except (EOFError, OSError):
+            conn = None
+            core.lost_supervisor()  # a shutdown received before the EOF still wins
+    try:
+        core.tick(messages)
+        trace.finish(core.state, before, timeout, woke, armed=core.timer is not None)
+    except Exception as exc:
+        core.j.write("error", error=repr(exc)[:200])
+    return conn
+
+
 def main():
-    from multiprocessing.connection import Client, wait
+    from multiprocessing.connection import Client
+    from .supervisor import LoopTrace
     from . import simdevice, winproc
     cfg = winproc.read_config()
     auth = Authorization.from_dict(cfg["auth"])
@@ -127,29 +178,10 @@ def main():
                         executor=winproc.Proc(cfg["executor_handle"]), read_records=records_of(out))
     conn = Client(cfg["address"], authkey=bytes.fromhex(cfg["authkey"]))
     conn.send_bytes(encode(message("hello", role="guardian", pid=os.getpid(), session=auth.session)))
-    connected = True
+    trace = LoopTrace(journal, time.perf_counter)
+    trace_guardian(core, trace)
     while core.state != "done":
-        timeout = core.timeout()
-        before = time.perf_counter()
-        if connected:
-            wait([conn], timeout)
-        else:
-            time.sleep(timeout)
-        woke = time.perf_counter()
-        messages = []
-        if connected:
-            try:
-                while conn.poll():
-                    messages.append(decode(conn.recv_bytes()))
-            except (EOFError, OSError):
-                connected = False
-                core.lost_supervisor()       # a shutdown read before the end of the pipe still wins in tick()
-        try:
-            core.tick(messages)
-            journal.write("cycle", wait_start=before, timeout=timeout, woke=woke,
-                          elapsed=time.perf_counter() - before, armed=core.timer is not None)
-        except Exception as exc:             # keep watching: the cleanup is resumed on the next tick
-            journal.write("error", error=repr(exc)[:200])
+        conn = guardian_cycle(core, trace, conn)
     journal.write("exit", markers=list(core.cleaner.markers))
     return 0
 

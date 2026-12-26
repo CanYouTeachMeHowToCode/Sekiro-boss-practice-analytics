@@ -13,7 +13,7 @@ import secrets
 import sys
 import time
 
-FORMAT = "a2.1-sim-v5"
+FORMAT = "a2.1-sim-v6"
 
 # Proposals from A2_NEXT_DESIGN.md sections 4-5, the review and the owner's decisions. None of them is calibrated.
 SLOT_S = 1 / 120                     # S, one 120 Hz read
@@ -238,11 +238,27 @@ def witness(device, mode, role, tag, attempt, result):
 # ------------------------------------------------------------------------------------------------------------ journal
 
 
+@contextmanager
+def defer_flush(journal):
+    """Keep event times and sequence numbers, but never wait for a trace write to send an emergency up."""
+    if not isinstance(journal, Journal) or journal.pending is not None:
+        yield
+        return
+    journal.pending = []
+    try:
+        yield
+    finally:
+        batch, journal.pending = journal.pending, None
+        for row in batch:
+            journal.emit(row)
+
+
 class Journal:
-    """Append-only JSON lines. Each record is flushed at once, so a killed process keeps everything it wrote."""
+    """Append-only JSON lines. Only an emergency section can defer its own flush."""
 
     def __init__(self, path, who, clock):
         self.path, self.who, self.clock, self.seq = Path(path), who, clock, 0
+        self.pending = None
         self.stream = self.path.open("x", encoding="utf-8", newline="\n")
 
     def write(self, kind, **data):
@@ -250,9 +266,15 @@ class Journal:
             raise ValueError(f"journal fields {sorted(set(data) & set(RESERVED))} are the journal's own")
         record = {"who": self.who, "seq": self.seq, "t": self.clock(), "kind": kind, **data}
         self.seq += 1
+        if self.pending is None:
+            self.emit(record)
+        else:
+            self.pending.append(record)
+        return record
+
+    def emit(self, record):
         self.stream.write(json.dumps(record, allow_nan=False, sort_keys=True) + "\n")
         self.stream.flush()
-        return record
 
     def close(self):
         self.stream.close()
@@ -630,8 +652,8 @@ class Cleaner:
     """Releases the key for an executor that is gone or being terminated.
 
     It first fences the executor on the device, so that no press of the old session can land any more, even one
-    already handed to the device service, and takes only the device's own answer as proof. Then it terminates the
-    process and releases at once: with the fence in place nothing can press after that release. A release sent while
+    already handed to the device service, and takes only the device's own answer as proof. The provisional up precedes
+    termination, all file work and death confirmation. A proven fence prevents a later down. A release sent while
     the executor might still run is provisional; a final one follows the confirmed death. If the fence was not
     confirmed, the run is alarmed for good and the final release waits until every press the executor was given is
     past its deadline, after which the device refuses it. After an alarm the cleaner keeps waiting; only a confirmed
@@ -644,6 +666,7 @@ class Cleaner:
         self.reason, self.t0, self.alarm, self.done = "", None, None, False
         self.fenced = None
         self.receiver_held = False
+        self.pending_approval = None
         self.dead_at = None
         self.sent_provisional = False
         self.records = []
@@ -674,7 +697,12 @@ class Cleaner:
         if self.t0 is not None:
             return
         self.reason, self.t0 = reason, now
+        with defer_flush(self.j):
+            self._intervene(reason, terminate, rescue)
+
+    def _intervene(self, reason, terminate, rescue):
         answer = None
+        proof = None
         try:
             answer = self.device.fence() if rescue is None else rescue
             proof = gate_proof(self.device, answer, self.auth.session, self.who, "fence")
@@ -687,13 +715,21 @@ class Cleaner:
                      device_seq=answer.get("seq") if self.fenced else None)
         if not self.fenced:
             self.mark("fence_failed", dict(error=error))
+        # Once fenced the receiver's snapshot is sufficient. Even a call not yet
+        # acknowledged by the executor is visible there. Cover unlanded in-flight
+        # intents too, without opening either peer's journal.
+        pending = self.pending_approval and proof and proof.get("press_tag") != self.pending_approval
+        need = not self.fenced or (rescue is None and (self.receiver_held or bool(pending)))
+        early = self._send_up(False) if need else None
         try:
             error = terminate()
         except Exception as exc:
             error = "error:" + type(exc).__name__
         self.j.write("terminate", reason=reason, error=error)
-        if rescue is None or not self.fenced:
-            self._release(final=False)
+        if rescue is None or early:
+            self.j.write("cleanup", final=False, state="receiver", torn=None, need=need)
+        if early:
+            self._witness(False, *early)
 
     def progress(self, now, dead):
         """One look at the executor's handle. Returns "done", "waiting" or "alarm" (once)."""
@@ -724,6 +760,10 @@ class Cleaner:
         return self.dead_at + SKEW_S + SLOT_S
 
     def _release(self, final):
+        # If we already owe a final up, do not let even the forensic read delay it.
+        early = final and (self.sent_provisional or not self.fenced)
+        if early:
+            self._witness(True, *self._send_up(True))
         try:
             records, torn = self.read_records()
             state = hold_state(by_time(records, self.records), torn)
@@ -738,6 +778,10 @@ class Cleaner:
             if final:
                 self.final_status = "nothing_held" if state["state"] == "idle" else state["state"]
             return
+        if not early:
+            self._witness(final, *self._send_up(final))
+
+    def _send_up(self, final):
         self.attempts += 1
         attempt = f"{self.auth.session}:{self.who}:{'final' if final else 'provisional'}:{self.attempts}"
         t0 = self.clock()
@@ -745,7 +789,7 @@ class Cleaner:
             result = self.device.up(tag="cleanup", attempt=attempt)
         except Exception as exc:
             result = "error:" + type(exc).__name__
-        self._witness(final, attempt, t0, self.clock(), result)
+        return attempt, t0, self.clock(), result
 
     def _witness(self, final, attempt, t0, t1, result):
         ev = witness(self.device, self.auth.witness, self.who, "cleanup", attempt, result)

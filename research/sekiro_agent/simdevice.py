@@ -21,6 +21,7 @@ device refuses every call.
 """
 from dataclasses import dataclass
 import json
+from queue import SimpleQueue
 from multiprocessing.connection import Client, Listener
 import threading
 import time
@@ -30,13 +31,13 @@ from .protocol import QUERY_DOWN, decode, encode, finite, heartbeat_problem, int
 FOREGROUNDS = ("target", "other", "elevated", "secure", "none")
 BLOCKED = ("elevated", "secure")
 PERMITS = {
-    "executor": {"down", "up", "query", "foreground", "target", "fault"},   # fault: marks its own injected fault
+    "executor": {"accepted", "down", "up", "query", "foreground", "target", "fault"},   # fault: marks its own injected fault
     "supervisor": {"up", "progress", "query", "foreground", "target", "fence", "revoke", "proof"},   # cleanup only: these never press
     "guardian": {"up", "rescue", "query", "foreground", "target", "fence", "revoke", "proof"},
     "owner": {"down", "up"},                                         # the owner's own physical press, never blocked
     "harness": {"set_foreground", "snapshot", "fault", "replace_target"},
 }
-ARGS = ("tag", "state", "deadline", "kind", "gen", "t_call", "check", "attempt", "id", "point", "seq", "seen")
+ARGS = ("accepted_at", "tag", "state", "deadline", "kind", "gen", "t_call", "check", "attempt", "id", "point", "seq", "seen")
 
 
 class SimDevice:
@@ -65,6 +66,22 @@ class SimDevice:
         self.closed = False
         self.log = []
         self.stream = open(log_path, "x", encoding="utf-8", newline="\n") if log_path else None
+
+        # FIFO snapshots remain available for proof under the device lock. No file
+        # operation, including flush of a fence record, may hold that lock.
+        if self.stream:
+            self.write_error = None
+            self.rows = SimpleQueue()
+            self.writer = threading.Thread(target=self._write_rows, daemon=True)
+            self.writer.start()
+
+    def _write_rows(self):
+        try:
+            for row in iter(self.rows.get, None):
+                self.stream.write(json.dumps(row, allow_nan=False, sort_keys=True) + "\n")
+                self.stream.flush()
+        except Exception as exc:
+            self.write_error = exc
 
     def publish(self, msg):
         """The simulated Agent shares the receiver with the harness. Publish real decisions here before IPC.
@@ -124,9 +141,8 @@ class SimDevice:
         record = dict(seq=len(self.log), t=self.clock() if at is None else at, role=role, op=op, key_down=self.key_down,
                       game_down=self.game_down, fg=self.fg, **data)
         self.log.append(record)
-        if self.stream and not self.stream.closed:   # after a run is closed, calls are not part of it
-            self.stream.write(json.dumps(record, allow_nan=False, sort_keys=True) + "\n")
-            self.stream.flush()
+        if self.stream and not self.closed:
+            self.rows.put(record)
         return record
 
     def call(self, role, op, **args):
@@ -216,13 +232,18 @@ class SimDevice:
                 # A reader can lose the intent journal. Retain the receiver's independent hold state.
                 active = bool(self.press and (self.key_down or self.game_down)
                               and (self.target_last or {}).get("role") != "owner")
-                return dict(fenced=True, seq=self._record(role, op, may_hold=active)["seq"])
+                row = self._record(role, op, may_hold=active, press_tag=(self.press or {}).get("tag"))
+                return dict(fenced=True, seq=row["seq"])
             if op == "revoke":
                 gen = args.get("gen")
                 if not isinstance(gen, int):
                     raise ValueError("revoke needs a generation")
                 self.min_gen = max(self.min_gen, gen)
                 return dict(revoked=self.min_gen, seq=self._record(role, op, gen=gen, min_gen=self.min_gen)["seq"])
+            if op == "accepted":
+                # Observation only. This does not authorize a press or prove a hit.
+                self._record(role, op, tag=args["tag"], accepted_at=args["accepted_at"])
+                return True
             if op == "fault":
                 self._record(role, op, kind=args.get("kind"), id=args.get("id"), point=args.get("point"))
                 return True
@@ -255,9 +276,16 @@ class SimDevice:
 
     def close(self):
         with self.lock:
+            if self.closed:
+                return
             self.closed = True
             if self.stream:
-                self.stream.close()
+                self.rows.put(None)
+        if self.stream:
+            self.writer.join()
+            self.stream.close()
+            if self.write_error:
+                raise self.write_error
 
 
 @dataclass
@@ -425,6 +453,9 @@ class DeviceClient:
 
     def proof(self, seq):
         return self._call("proof", seq=seq)
+
+    def accepted(self, tag, accepted_at):
+        return self._call("accepted", tag=tag, accepted_at=accepted_at)
 
     def fault(self, kind, id=None, point=None):
         return self._call("fault", kind=kind, id=id, point=point)

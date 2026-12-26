@@ -123,6 +123,7 @@ def test_late_beater_skips_slots_instead_of_catching_up(monkeypatch):
     rig = A.Rig.__new__(A.Rig)
     rig.clock = W.Clock(0)
     rig.stopped = threading.Event()
+    rig.meta = {}
     rig.seq = rig.sample = 0
     rig.requests, rig.beating, rig.connected, rig.blocked = [], True, True, False
     sent = []

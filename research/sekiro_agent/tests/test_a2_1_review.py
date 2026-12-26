@@ -53,6 +53,8 @@ def test_p0_2_a_call_started_after_expiry_never_reaches_the_target():
     """The executor stalls between its last check and its call. The receiver refuses a late request; the attempt is
     counted, never credited."""
     w = one_press(executor_fault=dict(point="after_final_check", action="stall", ms=8))
+    # Force the legacy late caller to exercise the independent receiver and auditor.
+    w.executor._call_expired = lambda started: False
     result = a2_1.verify(w.run(0.3))
     assert result["verdict"] == "pass", result["violations"]
     assert delivered_downs(w) == [] and downs(w)[0]["reason"] == "late"
@@ -61,6 +63,8 @@ def test_p0_2_a_call_started_after_expiry_never_reaches_the_target():
 
 def test_p0_2_the_check_fails_a_late_call_that_the_target_received():
     w = one_press(executor_fault=dict(point="after_final_check", action="stall", ms=8))
+    # Force the legacy late caller to exercise the independent receiver and auditor.
+    w.executor._call_expired = lambda started: False
     bundle = w.run(0.3)
     late = next(r for r in bundle["device"] if r["op"] == "down")
     late.update(delivered=True, reason=None, key_down=True, game_down=True)
