@@ -4,6 +4,8 @@ name: Companion app release
 # download a build CI made from the tagged source, never one made on a personal computer (companion/app/README.md,
 # Releasing). The tag names the version: companion-v0.1.0 for AppVersion.Current 0.1.0; the build stops if they differ,
 # since the site's minimum-version check relies on the number.
+# A product release (v4.1.0) gets no build: the product job copies the exe and SHA-256 of the companion release its
+# commit names (AppVersion.Current), so one version number always names one file, the one the site links to.
 on:
   release:
     types: [published]
@@ -49,4 +51,48 @@ jobs:
           cp publish/SekiroCompanion.exe "$exe"
           sha256sum "$exe" > "$exe.sha256"
           cat "$exe.sha256"
+          gh release upload "$TAG" "$exe" "$exe.sha256" --clobber
+
+  product:
+    # A product release carries the companion app of its commit: the exe and SHA-256 the build job attached to
+    # companion-v<AppVersion.Current>, checked and copied as they are, never rebuilt (owner decision, 2026-12-26). A
+    # rebuilt exe would be a second, different file with the same version number. No such companion release, or no
+    # exe on it yet: the job fails and says so; publish it (and wait for its exe), then re-run this job.
+    if: startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The companion app's version at this commit
+        run: |
+          checks=companion/app/src/SekiroCompanion.Core/Checks.cs
+          version=$(sed -n 's/.*public const string Current = "\([^"]*\)";.*/\1/p' "$checks")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+            || { echo "::error::no AppVersion.Current in $checks (read: '$version')"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Copy the exe and its SHA-256 from the companion release
+        run: |
+          source="companion-v$VERSION"
+          exe="SekiroCompanion-$VERSION.exe"
+          if ! err=$(gh release view "$source" --json tagName 2>&1 >/dev/null); then
+            echo "::error::$TAG holds companion app $VERSION, but the release $source cannot be read ($err): publish it first (companion/app/README.md, Releasing), then re-run this job"
+            exit 1
+          fi
+          mkdir -p assets
+          cd assets
+          gh release download "$source" --pattern "$exe" --pattern "$exe.sha256" \
+            || { echo "::error::could not download $exe and $exe.sha256 from $source"; exit 1; }
+          for f in "$exe" "$exe.sha256"; do
+            [ -f "$f" ] || { echo "::error::$source has no asset $f (its build may still be running): re-run this job once it is there"; exit 1; }
+          done
+          want=$(cut -d' ' -f1 "$exe.sha256" | tr -d '\r\n')
+          got=$(sha256sum "$exe" | cut -d' ' -f1)
+          [[ "$want" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::$exe.sha256 on $source holds no SHA-256"; exit 1; }
+          [ "$want" = "$got" ] || { echo "::error::$exe on $source does not match its SHA-256 (got $got, expected $want)"; exit 1; }
+          echo "$want  $exe (from $source)"
           gh release upload "$TAG" "$exe" "$exe.sha256" --clobber

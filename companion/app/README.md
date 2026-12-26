@@ -97,3 +97,9 @@ Testers get a build CI made from a tagged commit, never one made on a personal c
    `SekiroCompanion-<version>.exe` and `SekiroCompanion-<version>.exe.sha256` to the release (about 5 minutes).
 4. Point the server's `COMPANION_DOWNLOAD_URL` at the new exe (`deploy/README.md`). To make older apps ask for the
    update, also set `COMPANION_MIN_VERSION`.
+5. A product release (a tag starting with `v`, such as `v4.1.0`) needs no build. The same workflow reads
+   `AppVersion.Current` at the tagged commit, downloads `SekiroCompanion-<version>.exe` and its `.sha256` from
+   `companion-v<version>`, checks the exe against the SHA-256 and attaches both to the product release as they are
+   (owner decision, 2026-12-26). A version number thus always names one file, the one `COMPANION_DOWNLOAD_URL` points
+   at. When the version changed, publish the companion release first and wait for its exe: if it is missing, the
+   product release's job fails and says why; re-run that job once the exe is there.
