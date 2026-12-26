@@ -235,29 +235,128 @@ a:hover {
   white-space: normal;
 }
 
-/* the strikes table (M8): its last two columns are lists, which wrap and read from the left; the move keeps room */
-.table-scroll .failure-breakdown.move-hits td:nth-child(n + 4) {
-  white-space: normal;
-}
-
-.failure-breakdown.move-hits th:nth-child(n + 4),
-.failure-breakdown.move-hits td:nth-child(n + 4) {
-  text-align: left;
+/* the strikes table (M8; owner, 2026-12-26): a bar of each move's strikes by result, from good to bad. The colours
+   were checked with the dataviz palette validator on the card colour: every adjacent pair clears the colour-blind and
+   normal-vision floors and 3:1 against the card; the grey (missed you) is neutral on purpose. The legend and the
+   counts beside the bar carry the same numbers, so no result rests on colour alone */
+:root {
+  --hit-caught: var(--color-victory);
+  --hit-missed: var(--chart-bar-uncertain);
+  --hit-touched: #ecd06a;
+  --hit-struck: var(--color-failed);
 }
 
 .failure-breakdown.move-hits td:first-child {
   min-width: 9rem;
 }
 
-/* a list keeps a few words a line: on a phone the table scrolls sideways rather than stacking one word a line */
-.failure-breakdown.move-hits td:nth-child(n + 4) {
+.failure-breakdown.move-hits td:nth-child(2) {
   min-width: 8rem;
+  width: 35%;
+}
+
+/* the bar starts at the left, so does its heading */
+.failure-breakdown.move-hits th:nth-child(2) {
+  text-align: left;
 }
 
 @media (max-width: 480px) {
   .failure-breakdown.move-hits td:first-child {
     min-width: 7rem;
   }
+}
+
+.hit-legend {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1.2rem;
+  margin: 0.4rem 0 0.8rem;
+  padding: 0;
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+}
+
+.hit-legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.hit-swatch {
+  flex: none;
+  width: 0.9rem;
+  height: 8px;
+  border-radius: 4px;
+}
+
+/* a thin segmented bar: 8px, rounded ends, a 2px gap of the card between parts, no text on it */
+.hit-bar {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+}
+
+.hit-bar span {
+  flex-basis: 0;
+  min-width: 2px;
+  border-radius: 4px;
+}
+
+.hit-caught {
+  background: var(--hit-caught);
+}
+
+.hit-missed {
+  background: var(--hit-missed);
+}
+
+.hit-touched {
+  background: var(--hit-touched);
+}
+
+.hit-struck {
+  background: var(--hit-struck);
+}
+
+.hit-detail td {
+  padding: 0.2rem 0.6rem 0.8rem;
+}
+
+.hit-rows {
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.hit-rows caption {
+  text-align: left;
+  color: var(--color-text-muted);
+  padding-bottom: 0.3rem;
+}
+
+.hit-rows th,
+.hit-rows td {
+  padding: 0.2rem 0.8rem 0.2rem 0;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.hit-rows th:first-child,
+.hit-rows td:first-child {
+  text-align: left;
+}
+
+/* text for screen readers only */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 /* a narrow cell wraps between words, never between the characters of a Chinese word: a table too wide for a

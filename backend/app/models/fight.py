@@ -3,7 +3,7 @@
 from datetime import datetime
 from enum import Enum
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.models.recording import FailureEvent, FailureType, MoveCandidate, RecordingsSummary
 
@@ -145,6 +145,16 @@ class FightHit(BaseModel):
     flags: list[str] = []
 
 
+class MoveHitRow(BaseModel):
+    """One response among a move's hits, with the results of those hits (owner, 2026-12-26): an administrator's only."""
+    response: str
+    source: str                 # verdict, inferred or unverified
+    caught: int = 0
+    touched: int = 0
+    missed: int = 0
+    struck: int = 0
+
+
 class MoveHitCount(BaseModel):
     """The hits of a move's occurrences (M8): how many there were, Wolf's responses and their outcomes, and how many
     failures they fall to, each counted once. move_id None: the occurrences whose move is not certain. Kept apart from
@@ -158,6 +168,15 @@ class MoveHitCount(BaseModel):
     # verdict, inferred, unverified -> hits (verdict and other, as for responses)
     sources: dict[str, int]
     failures: int
+    # each hit's result, the bar a tester's table shows (owner, 2026-12-26); they add up to hits. caught: the game
+    # settled it (deflect, guard, Mikiri, lightning) and it fell to no failure; touched: it met Wolf at no cost with no
+    # settled verdict; missed: it never met him; struck: it fell to a failure (HP lost, posture broken, death)
+    caught: int = 0
+    touched: int = 0
+    missed: int = 0
+    struck: int = 0
+    # each response with the results of its hits, for an administrator; empty for anyone else
+    rows: list[MoveHitRow] = Field(default_factory=list)
 
 
 class FightReport(BaseModel):

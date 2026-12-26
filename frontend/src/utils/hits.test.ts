@@ -15,7 +15,8 @@ function hit(id: string, extra: Partial<FightHit> = {}): FightHit {
 }
 
 function counts(responses: Record<string, number>, sources: Record<string, number>): MoveHitCount {
-  return { move_id: "floating-passage", hits: 2, responses, outcomes: { contact: 2 }, sources, failures: 0 };
+  return { move_id: "floating-passage", hits: 2, responses, outcomes: { contact: 2 }, sources, failures: 0, caught: 2,
+           touched: 0, missed: 0, struck: 0, rows: [] };
 }
 
 describe("hits", () => {
