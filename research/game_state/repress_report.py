@@ -7,7 +7,10 @@ a deflect stops says guard; otherwise it stays to check. With it the numbers beh
 responses.CALIBRATE ordinary deflects) and the deflects and guards pressed 1 to 3 frames early, which are ordinary ones.
 
 It reads the game's numbers through the analysis and changes nothing in it (it only keeps what settle() would discard).
-It prints no other response or verdict, so the strikes still to be labelled from the video stay blind.
+It prints no other response or verdict. The strikes it prints, re-presses and near misses alike, are left out of the
+strikes the owner labels blind from the video: a near miss is known to be a deflect or a guard (Codex's verification of
+2026-12-26). A strike is numbered as the site numbers it (Strike n, Shot n within its move occurrence, counted apart:
+m7_rules.label(), utils/hits.ts), not by its place in its animation (Hit.number).
 
 Usage: python -I repress_report.py <log or folder> [--last]     a folder: its newest fights_*.csv; --last: the last fight
 """
@@ -22,7 +25,7 @@ sys.path.insert(0, str(HERE))
 import regress_hits as rh  # noqa: E402  (content, SLUGS, REPO)
 
 sys.path.insert(0, str(rh.REPO / "analysis"))
-from sekiro_analysis.gamelog import attribution, bosses, fights, responses  # noqa: E402
+from sekiro_analysis.gamelog import attribution, bosses, fights, m7_rules, responses  # noqa: E402
 
 BOSS_ZH = {"genichiro-ashina": "苇名弦一郎", "genichiro-way-of-tomoe": "巴流 苇名弦一郎",
            "isshin-sword-saint": "剑圣 苇名一心", "owl-father": "义父"}
@@ -94,11 +97,23 @@ def verdict(h, c, scale):
     return f"待核（{why}{'；没掉血，用黑之护符时格挡也不掉血' if not c['cost_hp'] else ''}）"
 
 
-def describe(slug, fight, h, names):
+def strike_numbers(fight):
+    """{id(hit): its number as the site shows it}: within its move occurrence, strikes and shots counted apart, in the
+    order the hits began (fight.hits is in that order, as the API lists them)."""
+    by_occ, out = {}, {}
+    for i, h in enumerate(fight.hits):
+        by_occ.setdefault(h.occurrence, []).append((i, h))
+    for hits in by_occ.values():
+        for k, (_, h) in enumerate(hits):
+            out[id(h)] = m7_rules.label(hits, k)[1]
+    return out
+
+
+def describe(slug, fight, h, names, numbers):
     occ = fight.occurrences[h.occurrence]
     move = names.get((slug, occ.moves[0]), occ.moves[0]) if len(occ.moves) == 1 else "招式不确定"
     t = h.contact_s if h.contact_s is not None else h.time_s
-    return f"第 {t:.2f} 秒  {move}（第 {h.number} {'发' if h.kind == 'bullet' else '下'}）"
+    return f"第 {t:.2f} 秒  {move}（第 {numbers[id(h)]} {'发' if h.kind == 'bullet' else '下'}）"
 
 
 def report(path, last=False):
@@ -118,6 +133,7 @@ def report(path, last=False):
     if not every:
         lines.append("  这份日志里没有战斗")
     for start, slug, names, n, fight, scale, units, pairs in every:
+        numbers = strike_numbers(fight)
         lines.append(f"{BOSS_ZH.get(slug, slug)} 第 {n} 场：日志第 {start:.1f} 秒开始，打了 {fight.duration_s:.0f} 秒，"
                      f"{'赢' if fight.won else '没赢'}，到第 {fight.phase_reached} 阶段")
         cal = f"  架势校准：普通弹刀 {units} 次"
@@ -129,13 +145,13 @@ def report(path, last=False):
             ok = sum(h.repress == "posture" and h.response == "deflect" for h, _ in pairs)
             lines.append(f"  同帧补按 {len(pairs)} 次，按弹刀结算 {ok} 次：")
             for h, c in pairs:
-                lines.append(f"    {describe(slug, fight, h, names)}  {verdict(h, c, scale)}{numbers(c, scale)}")
+                lines.append(f"    {describe(slug, fight, h, names, numbers)}  {verdict(h, c, scale)}{numbers(c, scale)}")
         near = [h for h in fight.hits if h.repress is None and h.response in ("deflect", "guard") and h.press_s is not None
                 and responses.FRAME + 0.005 < h.press_s <= NEAR_FRAMES * responses.FRAME + 0.005]
         if near:
             lines.append(f"  差一点（提前 1～{NEAR_FRAMES} 帧按的，算普通弹刀或格挡）{len(near)} 次：")
             for h in near:
-                lines.append(f"    {describe(slug, fight, h, names)}  提前 {round(h.press_s * 60)} 帧")
+                lines.append(f"    {describe(slug, fight, h, names, numbers)}  提前 {round(h.press_s * 60)} 帧")
     return "\n".join(lines)
 
 

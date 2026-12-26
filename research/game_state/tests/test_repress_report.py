@@ -55,3 +55,27 @@ def test_the_repository_excerpt_has_no_same_frame_re_press_and_the_analysis_is_l
     assert rr.responses.settle is original
     assert "剑圣 苇名一心 第 1 场" in text and "架势校准：普通弹刀" in text
     assert "同帧补按：没有" in text
+
+
+def test_a_strike_is_numbered_as_the_site_numbers_it():
+    # the Isshin excerpt's spear Floating Passage changes animation (100003020 -> 100003021): the strike that met Wolf
+    # at 29.432 s is the first of 100003021 but Strike 5 of its occurrence on the site (Codex's verification, 2026-12-26)
+    path = str(REPO / "backend/tests/data/isshin_phases_lightning.csv.gz")
+    (fight, _, _, _), = rr.analyze(path, "isshin-sword-saint")
+    h = next(h for h in fight.hits if h.contact_s is not None and abs(h.contact_s - 29.432) < 0.001)
+    assert (h.animation, h.number) == (100003021, 1)
+    names = {("isshin-sword-saint", m["slug"]): m["zh"] for m in rr.attribution._tables(rr.bosses.get("isshin-sword-saint")).moves}
+    assert rr.describe("isshin-sword-saint", fight, h, names, rr.strike_numbers(fight)).endswith("（第 5 下）")
+
+
+def test_strikes_and_shots_are_counted_apart_in_the_order_they_began():
+    from sekiro_analysis.gamelog.fights import Fight, Hit, Occurrence
+    def hit(t, kind):
+        return Hit(time_s=t, end_s=t + 0.2, phase=1, occurrence=0, animation=3000, kind=kind, number=1, response="deflect",
+                   tool=None, outcomes=("contact",), contact_s=t, wolf=(), events=(), failure=None)
+    hits = (hit(1.0, "attack"), hit(1.5, "bullet"), hit(2.0, "attack"), hit(2.5, "bullet"))
+    occ = Occurrence(start_s=0.5, end_s=3.0, first_damage_s=1.0, phase=1, moves=("m",), animations=(3000,), hit=False)
+    fight = Fight(start_s=0, duration_s=5, from_log_start=False, won=False, phase_reached=1, failures=(),
+                  occurrences=(occ,), cut_plays=0, chain_mismatches=0, reversals=0, hits=hits)
+    numbers = rr.strike_numbers(fight)
+    assert [numbers[id(h)] for h in hits] == [1, 1, 2, 2]

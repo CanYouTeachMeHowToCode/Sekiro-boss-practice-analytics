@@ -27,9 +27,13 @@ name holds one of the texts (the logs with a recording).
 
 Every field of a hit is compared (Codex's review of 2026-12-22; owner, 2026-12-25): response, outcomes, flags, re-press
 basis (a verdict that becomes unverified changes what a tester sees), kind (Strike n or Shot n), the move of its
-occurrence, prosthetic tool or combat art, the press and its window, and the contact and press times within TIME_TOL.
-Snapshots taken before the move, tool, press and window were kept are compared on what they keep, and the report says
-so.
+occurrence, prosthetic tool or combat art, the press and its window, its phase, and the contact, press and window-end
+times within TIME_TOL (phase and end since 2026-12-26: M7's option E is keyed by the phase, and its account of what came
+before a failure uses the end of a missed window; Codex's verification of 2026-12-26). Every hit under one key (time,
+animation, number) is compared, row by row, and a key holding more or fewer hits than before is reported either way.
+Snapshots taken before a field was kept are compared on what they keep, and the report says so. A change of meaning
+that moves no field past its tolerance (two contacts within a frame trading places as a failure's first cause) is M7's
+to see: a version that changes the analysis also compares occurrence_outcomes.py's JSON before and after.
 """
 import argparse
 import glob
@@ -46,11 +50,12 @@ REPO = HERE.parents[1]
 SLUGS = ("genichiro-ashina", "genichiro-way-of-tomoe", "isshin-sword-saint", "owl-father")
 SEGMENT_S = 20.0
 INCIDENT_S = 3.0            # changes in one fight closer than this are one incident
-# hit fields kept by snapshot, in this order; the last four since 2026-12-25 (older snapshots lack them)
+# hit fields kept by snapshot, in this order; move to press_window since 2026-12-25, phase and end_s since 2026-12-26
+# (older snapshots lack them)
 HIT = ("time_s", "animation", "number", "kind", "response", "flags", "outcomes", "contact_s", "press_s", "repress", "failure",
-       "move", "tool", "press", "press_window")
-EXACT = ("response", "outcomes", "flags", "repress", "kind", "move", "tool", "press", "press_window")
-TIMED = ("contact_s", "press_s")
+       "move", "tool", "press", "press_window", "phase", "end_s")
+EXACT = ("response", "outcomes", "flags", "repress", "kind", "move", "tool", "press", "press_window", "phase")
+TIMED = ("contact_s", "press_s", "end_s")
 TIME_TOL = 1 / 60 + 0.005     # a frame and 5 ms: two readings of one moment
 
 
@@ -161,35 +166,37 @@ def changes(old, new):
             if hk not in ha:
                 out.append(("hit added", (k[1], hk[1]), (*k, hk[0])))
                 continue
-            if len(hb[hk]) > len(ha[hk]):
-                out.append(("hit duplicated", (k[1], hk[1]), (*k, hk[0])))
-            x, y = ha[hk][0], hb[hk][0]
-            for field in ("response", "outcomes", "flags", "failure", *[f for f in (*EXACT, *TIMED)
-                                                                         if f not in ("response", "outcomes", "flags")]):
-                if field not in x or field not in y:
-                    continue                                    # an older snapshot did not keep it
-                a, b = x[field], y[field]
-                if field in TIMED:
-                    if (a is None) == (b is None) and (a is None or abs(a - b) <= TIME_TOL):
-                        continue
-                    out.append((f"{field} changed", (k[1], hk[1]), (*k, hk[0])))   # grouped by animation, not times
-                elif a != b:
-                    vals = (a, b) if field != "failure" else (a is not None, b is not None)
-                    out.append((f"{field} changed" if field != "failure" else "failure link changed",
-                                (k[1], hk[1], *map(str, vals)), (*k, hk[0])))
+            if len(hb[hk]) != len(ha[hk]):
+                out.append(("hit duplicated" if len(hb[hk]) > len(ha[hk]) else "duplicate removed", (k[1], hk[1]),
+                            (*k, hk[0])))
+            for x, y in zip(ha[hk], hb[hk]):                    # every hit under the key, in order
+                for field in ("response", "outcomes", "flags", "failure", *[f for f in (*EXACT, *TIMED)
+                                                                             if f not in ("response", "outcomes", "flags")]):
+                    if field not in x or field not in y:
+                        continue                                # an older snapshot did not keep it
+                    va, vb = x[field], y[field]
+                    if field in TIMED:
+                        if (va is None) == (vb is None) and (va is None or abs(va - vb) <= TIME_TOL):
+                            continue
+                        out.append((f"{field} changed", (k[1], hk[1]), (*k, hk[0])))   # grouped by animation, not times
+                    elif va != vb:
+                        vals = (va, vb) if field != "failure" else (va is not None, vb is not None)
+                        out.append((f"{field} changed" if field != "failure" else "failure link changed",
+                                    (k[1], hk[1], *map(str, vals)), (*k, hk[0])))
     return out
 
 
 # the most upstream first: an incident is named by the first of these it holds
 UPSTREAM = ("fight added", "fight removed", "item cost removed", "item cost added", "hit missing", "hit added",
-            "hit duplicated", "move changed", "kind changed", "response changed", "repress changed", "flags changed",
-            "tool changed", "outcomes changed", "contact_s changed", "failure link changed", "failure added",
-            "failure removed", "failure move changed", "press changed", "press_window changed", "press_s changed")
+            "hit duplicated", "duplicate removed", "move changed", "kind changed", "phase changed", "response changed",
+            "repress changed", "flags changed", "tool changed", "outcomes changed", "contact_s changed",
+            "failure link changed", "failure added", "failure removed", "failure move changed", "press changed",
+            "press_window changed", "press_s changed", "end_s changed")
 # the changes of failures or of what is counted and shown: what a tester sees (a re-press basis can make a verdict
 # unverified), the per-move tables (the move, Strike or Shot) and the time a failure's "From" line shows (contact)
 FIRST = {"fight added", "fight removed", "item cost removed", "item cost added", "hit missing", "hit added",
-         "hit duplicated", "failure link changed", "failure added", "failure removed", "failure move changed",
-         "move changed", "kind changed", "repress changed", "contact_s changed"}
+         "hit duplicated", "duplicate removed", "failure link changed", "failure added", "failure removed",
+         "failure move changed", "move changed", "kind changed", "phase changed", "repress changed", "contact_s changed"}
 
 
 def incidents(found):
