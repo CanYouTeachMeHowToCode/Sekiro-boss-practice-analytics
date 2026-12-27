@@ -1,6 +1,6 @@
 # V4 M7 计划：练习建议
 
-**状态：D1–D7 你已定（2026-12-25）。** 第 1、2 步做完（2026-12-26，`feature/m7-rules`、`feature/m7-backend`，见第 4 节下面的记录）；下一步是第 3 步，建议规则和措辞。
+**状态：D1–D7 你已定（2026-12-25）。** 第 1、2 步做完（2026-12-26，`feature/m7-rules`、`feature/m7-backend`，见第 4 节下面的记录）。第 3 步的排序已实现，措辞草案等你审（第 4 节下面）。
 
 ## 1. 要做什么
 
@@ -59,6 +59,44 @@
 - **镜像**：后端镜像改成从仓库根目录构建，带上分析包的 `gamelog`（只用标准库，没有数据文件夹）；CI 的 docker 任务检查容器里能导入 M7 规则。
 - **验收**：在四份公开节选上，接口的数字和研究工具直接分析的完全一致（每个 Boss、每一招的全部字段）；权限三种身份都测了（本人、他人、管理员），见 `backend/tests/test_practice.py`。
 
+### 第 3 步：排序和措辞（草案，等你审）
+
+**排序**（已实现：`m7_rules.recommend()`，后端在 M7 接口里每个 Boss 带上 `recommendations`）：只排招式确定、成功加失手至少 5 次、并且至少失手 1 次的招；失手多的在前，失手一样时化解率低的在前，再一样按招式的标识；每个 Boss 最多 3 条（D2、D3）。每条只带达到门槛的事实（D4）：
+
+- 出招次数和失手次数；
+- 化解率和它的组成：成功 = 完美 + 格挡 + 躲开（躲开是推断的）+ 没碰到你（D8 的动作），分母 = 成功 + 失手 + 未化解；
+- 集中位置：失手至少 5 次、而且某一下严格过半才有，附“这一下 / 全部失手”；
+- 那一下的应对：在这一下的失手里，某种应对（连同它的来源）严格过半、而且是游戏判定或推断才写，附“这种应对 / 这一下的失手”；待核的不写；
+- 招式表里你审过的应对文字，有才写（页面从招式表取，接口不重复带）。
+
+**措辞**（中文；为 0 的项不写，没有的句子整句不写）：
+
+```text
+小节开头（一次）：按失手次数排，只排成功加失手至少 5 次的招，每个 Boss 最多 3 条。化解率 = 成功 ÷（成功 + 失手 + 未化解）；没碰到、连带、待核和没有代价的接触不计。只能躲开或适合躲开的动作（比如爆竹、抓取、危·下段和雷电），没碰到你就算化解。
+每个 Boss：依据：{场数} 场有逐击分析的战斗。
+1. {招式}：来了 {出招} 次，失手 {失手} 次。
+   化解率 {百分比}%（{成功}/{分母}）：完美 {a}、格挡 {b}、躲开 {c}（推断）、没碰到你 {e}；失手 {失手}、未化解 {u}。
+   失手过半在第 {k} 下（{这一下}/{失手}）。            ← 射击写“第 {k} 发”
+   那一下的应对：{应对}（游戏判定 | 推断），{次数}/{这一下}。
+   应对（招式表）：{招式表的应对文字}
+没有够格的招：还没有哪一招的成功加失手够 5 次，暂时没有建议。
+```
+
+**English**:
+
+```text
+Once: Ranked by failures; only moves with at least 5 successes and failures together are ranked, 3 per boss at most. Rate = successes ÷ (successes + failures + unhandled); strikes that missed you, punishes, strikes to check and contacts that cost nothing are left out. For actions you can only escape, or are best escaped (firecrackers, grabs, perilous sweeps, lightning), not being reached counts as handled.
+Per boss: Based on {fights} fights with the per-strike analysis.
+1. {move}: came {n} times, failed {failed}.
+   Handled {pct}% ({success} of {denominator}): {a} perfect, {b} guarded, {c} avoided (inferred), {e} out of reach; {failed} failed, {u} unhandled.
+   More than half of the failures were at Strike {k} ({there} of {failed}).      ← Shot {k} for a shot
+   Your response there: {response} (game verdict | inferred), {count} of {there}.
+   Counter (moveset): {the moveset's counter text}
+None qualifies: No move has 5 successes and failures together yet, so there is no suggestion.
+```
+
+应对的名字用网站现有的（弹开、格挡、垫步、跳、进攻、没有动作……）。百分比取整，括号里的分数让每个数都能对回去。用你和测试者A 战斗的样例在本机（`.sekiro-research/work/m7_step3/建议样例.md`，含测试者数据，不进仓库）。
+
 ## 5. 风险
 
 - **推断的应对没有可靠的准确率**：M8 第三轮诊断样本盲标一致 27/30（区间 74%–97%），只是开发者自己的 6 场，不能推到全部推断。建议里引用推断的应对时都标“推断”，所以第一版只给管理员看。
@@ -79,3 +117,4 @@
 | D5 | 用哪些战斗 | 全部有逐击分析的战斗，写明覆盖几场 |
 | D6 | 放在哪 | 只放你自己的汇总页和管理员看用户的汇总页 |
 | D7 | 怎么验收 | 你审规则和措辞，在真实数据上逐条看建议，数字可复算；第 2 步的验收加上权限回归（本人、他人、管理员三种身份）；识别规则不变就不做盲测 |
+| D8 | 没碰到你算不算化解（2026-12-26 加） | 只能躲开或适合躲开的动作，没碰到你就算化解，记为 `out_of_reach`，算成功；其他招没碰到仍不计。按动作列清单（`research/ground_truth/semantic/m7_out_of_reach.csv`，40 个动作，每行带依据）：义父的爆竹、忍杀、识破反击、危·下段、火枭、大幅度下劈；三个危·投技；所有危·下段（只算横扫那一下）；巴之雷三招、一心雷电横扫和雷电下劈（雷电伤害不能弹，只有雷反或躲开）；倒地后跳刺危攻击（不能识破，弹刀窗口极小，原地翻滚躲开）；巴流的不死斩（闪避或紫伞）。一心飞渡浮舟（长矛）里的危是突刺，解法是识破，不算。规则记为 `m7-e-v2` |

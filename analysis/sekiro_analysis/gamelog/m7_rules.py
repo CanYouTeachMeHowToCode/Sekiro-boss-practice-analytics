@@ -1,5 +1,8 @@
 """M7 rules on M8 facts (rules m7-e-v1: research/failure_attribution/m7_handover.md, decided by the owner 2026-12-22;
 plan_m7.md step 1 moved them here from research/game_state so the research tools and the site share one copy).
+m7-e-v2 (owner, 2026-12-26): a strike of a listed action that never reached Wolf counts as handled, out_of_reach, whatever
+he did: the actions only escaped, or best escaped (tables/m7_out_of_reach.csv: Owl's firecrackers, the grabs, the perilous
+sweeps, the lightning ...). Before, such a strike counted only with a step dodge or a jump; else it was left out.
 Inputs are the strikes of ONE occurrence, in opening order, as (index, hit) pairs: fights.Hit or anything with its
 fields. Keep contact order for reasoning and opening order for labels. No log I/O or timing advice here; only the
 standard library, like the rest of gamelog.
@@ -9,15 +12,16 @@ from collections import Counter, defaultdict
 from math import isfinite
 from pathlib import Path
 
-RULES = "m7-e-v1"
+RULES = "m7-e-v2"
 
 VERDICTS = {"deflect", "guard", "mikiri", "lightning"}
 AVOIDS = {"dodge", "jump"}
 OUTCOMES = ("failed", "punished", "unverified", "handled_perfect", "handled_guarded",
-            "met", "avoided", "not_reached", "no_strike")
-SUCCESS = ("handled_perfect", "handled_guarded", "avoided")
+            "met", "avoided", "out_of_reach", "not_reached", "no_strike")
+SUCCESS = ("handled_perfect", "handled_guarded", "avoided", "out_of_reach")
 MIN_OBSERVATIONS = 5
 MIN_FAILURES = 5
+MAX_RECOMMENDATIONS = 3          # per boss (owner, 2026-12-25, D3)
 
 # Option E. Only reviewed non-HP hits, indexed by exact product move, phase, animation, kind and number in that
 # animation (not the position in the whole occurrence): tables/m7_met_stam.csv (a copy of research/ground_truth/semantic/
@@ -35,6 +39,26 @@ def _met_stam():
 
 
 MET_STAM = _met_stam()
+
+# m7-e-v2 (owner, 2026-12-26): the actions whose strike counts as handled when it never reached Wolf, by boss, product move
+# and animation: tables/m7_out_of_reach.csv, a copy of research/ground_truth/semantic/m7_out_of_reach.csv, each row with
+# its basis. By action, not by move: a move can mix a strike to deflect with one to escape (Isshin's cross cut that turns
+# into a perilous sweep).
+OUT_OF_REACH_TABLE = Path(__file__).resolve().parent / "tables" / "m7_out_of_reach.csv"
+
+
+def _out_of_reach():
+    with OUT_OF_REACH_TABLE.open(encoding="utf-8", newline="") as fh:
+        return frozenset((r["boss"], r["move"], int(r["animation"])) for r in csv.DictReader(fh))
+
+
+OUT_OF_REACH = _out_of_reach()
+
+
+def reach(boss, move):
+    """The animations of a move whose strike counts as handled when it never reached Wolf (OUT_OF_REACH); none for a move
+    that is not certain."""
+    return frozenset(a for b, m, a in OUT_OF_REACH if b == boss and m == move) if move else frozenset()
 
 
 def unverified(h):
@@ -77,8 +101,8 @@ def roles(fight, break_with):
     return out
 
 
-def outcome(hits, role):
-    """Original occurrence classification, before applying option E to 'met'."""
+def outcome(hits, role, escape=frozenset()):
+    """Original occurrence classification, before applying option E to 'met'. escape: reach() of the move (m7-e-v2)."""
     if not hits:
         return "no_strike"
     if any(role.get(i) == "cause" for i, _ in hits):
@@ -92,7 +116,9 @@ def outcome(hits, role):
         if all(h.response in VERDICTS for h in touched):
             return "handled_guarded" if any(h.response == "guard" for h in touched) else "handled_perfect"
         return "met"
-    return "avoided" if any(h.response in AVOIDS for _, h in hits) else "not_reached"
+    if any(h.response in AVOIDS for _, h in hits):
+        return "avoided"
+    return "out_of_reach" if any(h.animation in escape for _, h in hits) else "not_reached"
 
 
 def label(hits, k):
@@ -210,7 +236,7 @@ def classify(boss, fight, break_with):
     for k, o in enumerate(fight.occurrences):
         hits = sorted(by_occ.get(k, []), key=lambda ih: ih[1].time_s)
         move = o.moves[0] if len(o.moves) == 1 else None
-        res = outcome(hits, role)
+        res = outcome(hits, role, reach(boss, move))
         evaluation, evidence = assess_met(boss, move, hits) if res == "met" else (res, [])
         out.append({"occurrence": k, "move": move, "m6_hit": o.hit, "outcome": res, "m7": evaluation,
                     "met_hits": evidence, "hits": hits, "failure": failure_detail(hits, role) if res == "failed" else None})
@@ -251,3 +277,35 @@ def summarize_moves(occurrences, failed):
                     "focus": chosen, "focus_count": positions[chosen] if chosen else 0,
                     "responses": Counter((s["label"], s["response"], s["source"]) for s in ss)})
     return sorted(out, key=lambda x: -x["n"])
+
+
+def recommend(moves, limit=MAX_RECOMMENDATIONS):
+    """The moves of one boss to practise first (owner, 2026-12-25, D2-D4), from summarize_moves(): known moves with a
+    rate (successes and failures at least MIN_OBSERVATIONS) and at least one failure; most failures first, the lower rate
+    first on a tie, then the move's slug; at most limit. Each carries only facts that reach their thresholds, so that
+    every sentence built from it can be counted back: its occurrences; the rate with what makes it (perfect, guarded,
+    avoided, which is inferred, and out_of_reach, m7-e-v2; failed and unhandled in the denominator); the focus when there
+    is one (a strict majority
+    of all its failures, MIN_FAILURES at least) with its count; and, with its own denominator, the response on the focus
+    strike when one response and source hold a strict majority of the failures there and the game settled it or it was
+    inferred (an unverified one is not a fact to state)."""
+    picked = [m for m in moves if m["move"] and m["rate"] is not None and m["counts"]["failed"] >= 1]
+    picked.sort(key=lambda m: (-m["counts"]["failed"], m["rate"], m["move"]))
+    out = []
+    for m in picked[:limit]:
+        c = m["counts"]
+        item = {"move": m["move"], "occurrences": m["n"], "failed": c["failed"], "unhandled": c["unhandled"],
+                "perfect": c["handled_perfect"], "guarded": c["handled_guarded"], "avoided": c["avoided"],
+                "out_of_reach": c["out_of_reach"],
+                "success": m["success"], "denominator": m["denominator"], "rate": m["rate"],
+                "focus": m["focus"], "focus_count": m["focus_count"], "focus_response": None}
+        if m["focus"]:
+            there = Counter()
+            for (place, response, source), n in m["responses"].items():
+                if place == m["focus"]:
+                    there[response, source] += n
+            for (response, source), n in there.items():
+                if source in ("verdict", "inferred") and response is not None and 2 * n > m["focus_count"]:
+                    item["focus_response"] = {"response": response, "source": source, "count": n}
+        out.append(item)
+    return out

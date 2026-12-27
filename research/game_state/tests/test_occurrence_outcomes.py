@@ -239,20 +239,22 @@ def test_public_excerpts_keep_m8_facts_and_explain_the_m7_denominator():
     assert all(o["m6_hit"] == (o["outcome"] == "failed") for o in occ)
     assert Counter(o["outcome"] for o in occ)["met"] == 2
     counts = Counter(o["m7"] for o in occ)
-    assert counts == Counter(failed=13, handled_perfect=36, neutral=1, unhandled=1, avoided=19, not_reached=6)
-    assert oo.rate_counts(counts) == (55, 69)
+    # m7-e-v2 (owner, 2026-12-26): Owl's two firecrackers that never reached Wolf count as handled, out_of_reach
+    assert counts == Counter(failed=13, handled_perfect=36, neutral=1, unhandled=1, avoided=19, out_of_reach=2,
+                             not_reached=4)
+    assert oo.rate_counts(counts) == (57, 71)
     assert Counter(s["label"] for s in strikes) == {("下", 1): 9, ("发", 1): 2, ("发", 4): 2}
     assert sum(len(s["causes"]) > 1 for s in strikes) == 1
     assert Counter(g["response"] for g in guards) == {"deflect": 52, "guard": 4}
     report = oo.report(version, logs, rows, *data, top=100)
-    assert "55/69" in report and "79.7%" in report and "（推断）" in report
+    assert "57/71" in report and "80.3%" in report and "（推断）" in report and "没碰到算化解 2" in report
     assert "多在第" not in report and "按早了" not in report
     assert "连按（有惩罚） 2" in report
 
 
 def test_option_e_is_the_reviewed_table_in_the_analysis_package():
     from sekiro_analysis.gamelog import m7_rules
-    assert oo.assess_met is m7_rules.assess_met and m7_rules.RULES == "m7-e-v1"
+    assert oo.assess_met is m7_rules.assess_met and m7_rules.RULES == "m7-e-v2"
     assert m7_rules.MET_STAM == {    # the six reviewed contacts (owner, 2026-12-22); a change here is a new rules version
         ("isshin-sword-saint", "spear-retrieval-spin", 2, 3015, "attack", 1): 0,
         ("isshin-sword-saint", "perilous-thrust", 1, 3003, "attack", 1): 15,
