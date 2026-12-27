@@ -118,8 +118,8 @@ def test_an_elevated_window_blocks_the_release_locks_out_and_needs_the_owner(tmp
     time.sleep(0.2)
     result = rig.finish()
     assert result["verdict"] == "pass", result["violations"]
-    # The executor's release and the supervisor's one more try after its exit both went to the elevated window.
-    assert rig.device.key_down and result["counts"]["markers"] == ["release_unconfirmed", "cleanup_unconfirmed"]
+    assert rig.device.key_down
+    _assert_elevated_markers(result["counts"]["markers"], a2_1.load(rig.out), down["seq"])
     release = kinds(rig, "executor", "release")[0]
     assert release["status"] == "unconfirmed" and release["query"] is None    # no zero taken for proof
     with pytest.raises(RuntimeError):
@@ -129,6 +129,32 @@ def test_an_elevated_window_blocks_the_release_locks_out_and_needs_the_owner(tmp
     assert P.StateStore(tmp_path / "state").recover("pressed and released the key with the game in front")
     again = session(tmp_path, name="after_recovery")
     assert again.finish()["verdict"] == "pass"
+
+
+def _assert_elevated_markers(markers, run, press_seq):
+    expected = [("supervisor", "release_unconfirmed"), ("supervisor", "cleanup_unconfirmed")]
+    guard = [r for r in run["device"] if r["role"] == "guardian" and r["op"] in ("fence", "up")]
+    if guard:
+        # The timer can beat shutdown. One timer rescue and its final cleanup produce one extra alarm.
+        assert [r["op"] for r in guard] == ["fence", "up", "up"]
+        fence, rescue, final = guard
+        assert fence.get("timer_for") == press_seq and rescue["seq"] == fence["seq"] + 1
+        journal = run["guardian"]
+        assert [r["press_seq"] for r in journal if r["kind"] == "deadline" and r["intervened"]] == [press_seq]
+        fences = [(r["reason"], r["device_seq"]) for r in journal if r["kind"] == "fence"]
+        assert fences == [("guardian_deadline", fence["seq"])]
+        assert rescue["attempt"] != final["attempt"]
+        assert all(r["fg"] == "elevated" and not r["delivered"] and not r["received"] for r in (rescue, final))
+        releases = [(r["provisional"], r["attempt"], r["status"]) for r in journal if r["kind"] == "cleanup_release"]
+        assert releases == [(True, rescue["attempt"], "unconfirmed"), (False, final["attempt"], "unconfirmed")]
+        expected.append(("guardian", "cleanup_unconfirmed"))
+
+    # verify() lists the supervisor first. Concurrent LOCKOUT writes can reach disk in either order.
+    assert markers == [reason for _, reason in expected]
+    persisted = [(r["who"], r["reason"]) for r in run["supervisor"] + run["guardian"] if r["kind"] == "persist"]
+    assert persisted == expected
+    entries = [(r["who"], r["reason"]) for r in run["lockout"] if r["session"] == run["auth"]["session"]]
+    assert sorted(entries) == sorted(expected)
 
 
 def test_a_changed_run_file_is_rejected_by_the_check(tmp_path):

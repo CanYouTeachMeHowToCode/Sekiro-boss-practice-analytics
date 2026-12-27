@@ -1,6 +1,6 @@
 # Sekiro Agent
 
-**Research prototype · A0 offline replay (complete) · A1 shadow mode (live run passed 2026-12-20) · A2 perfect deflects (dry runs only, full live combo pending) · A2.1 no-device executor (simulation only, R5 awaiting independent Windows evidence) · Genichiro, Way of Tomoe**
+**Research prototype · A0 offline replay (complete) · A1 shadow mode (live run passed 2026-12-20) · A2 perfect deflects (dry runs only, full live combo pending) · A2.1 no-device executor (simulation only, [Claude Code 建议收尾，待负责人验收](A2_1_CLOSURE.md)) · Genichiro, Way of Tomoe**
 
 Can we warn about an upcoming attack using only the frames seen so far, then cancel the pending response if the boss changes course?
 
@@ -221,11 +221,13 @@ The round 2 review covered ten development logs. Of 21 presses during 46 guard r
 
 ## A2.1: the no-device executor (simulation only)
 
-**2026-12-25, R5 based on 82d299e.** See the [R5 handoff](A2_1_R5_HANDOFF.md) and [Windows review of R4](reviews/A2_1_R4_Claude.md). R4 failed its Windows review. Earlier evidence remains in the [R4 handoff](A2_1_R4_HANDOFF.md) and [R3 handoff](A2_1_HANDOFF.md). The Windows harness uses only a simulated key, target and desktop. There is no real input option, game connection or link to A2 live.
+**2026-12-26 · [Claude Code 建议收尾，待负责人验收](A2_1_CLOSURE.md)。** See the [R6 handoff](A2_1_R6_HANDOFF.md) and [independent Windows review of R6](reviews/A2_1_R6_Claude.md). The closure changes one test assertion and documentation only. The Windows harness uses only a simulated key, target and desktop. There is no real input option, game connection or link to A2 live.
 
 The simulator orders foreground changes, new samples, cancellations, stops, fences and delivery on one lock. A forwarded approval can be consumed once. The supervisor checks the executor's send journal before accepting progress. Cleanup consults the device even when the intent journal is lost, and attempts release before waiting for storage. Unknown process identity blocks recovery. The default silence threshold is still two slots while a hold is possible. Three slots are a comparison only. The local deadline and the 41.67 ms silence bound still apply.
 
-The R5 checker uses `a2.1-sim-v5` evidence. Use the checker at 82d299e for v4 and d69d0d8 for v3. The release-only guardian now follows the receiver's press and the supervisor's last validated progress independently. A new interpreter must match its spawning handle before arming. Termination cells require a confirmed process loss and, while held, a cleanup before the planned release. A protocol pass can include a verified alarm and a held simulated key. Report `release_verified`, `alarm_verified` and `alarm_only` separately. The simulator's direct access to the source signal and receiver history is a test assumption.
+The R6 checker uses `a2.1-sim-v6` evidence. Use the checker at b5450ca for [v5](A2_1_R5_HANDOFF.md), 82d299e for [v4](A2_1_R4_HANDOFF.md) and d69d0d8 for [v3](A2_1_HANDOFF.md). The release-only guardian follows the receiver's press and the supervisor's last validated progress independently. A new interpreter must match its spawning handle before arming. Termination cells require a confirmed process loss and, while held, a cleanup before the planned release. A protocol pass can include a verified alarm and a held simulated key. Report `release_verified`, `alarm_verified` and `alarm_only` separately. The simulator's direct access to the source signal and receiver history is a test assumption.
+
+For this closure, Claude Code runs only the [two native Windows checks](A2_1_CLOSURE.md#claude-code-原生-windows-复核). The simulator examples below are for reference. No soak rerun is requested.
 
 ```powershell
 $root = Join-Path $env:LOCALAPPDATA ("SekiroA2_1-" + [guid]::NewGuid().ToString("N"))
@@ -239,16 +241,14 @@ python -m pytest -q research/sekiro_agent/tests
 
 | File | Role |
 | --- | --- |
-| [protocol.py](protocol.py) | Time limits, the one-session authorization bound to its target, messages, the hold journal, the release evidence (the target's receipt of one named attempt), the per-machine store under one mutex, and the cleaner that fences (with the device's answer), terminates, releases at once and once more after the executor's death |
+| [protocol.py](protocol.py) | Time limits, the one-session authorization bound to its target, messages, the hold journal, the release evidence (the target's receipt of one named attempt), the per-machine store under one mutex, and the cleaner that fences, sends any required provisional release before termination and follows it with a final release after confirmed death |
 | [executor.py](executor.py) | The only role that may press: one approval per hit, the cleanup responsibility written first, every message that arrived applied before the final checks, the checks handed to the device with the call, the release fixed when the key goes down |
-| [supervisor.py](supervisor.py) | Renews the lease on every read and arbitration, checks approvals, accepts an executor message as liveness only after validating it, revokes on the device before telling the executor, takes over before the local deadline, stops, fences and terminates before it cleans up, locks out. Holds the executor's kill-on-close job |
+| [supervisor.py](supervisor.py) | Renews the lease on every read and arbitration, checks approvals, accepts an executor message as liveness only after validating it, revokes on the device before telling the executor, takes over before the local deadline, coordinates cleanup and locks out. Holds the executor's kill-on-close job |
 | [guardian.py](guardian.py) | Outside the Job. Monitors the local deadline and progress even while the supervisor lives. Releases on takeover or supervisor loss, then retries pending alarms after cleanup |
 | [simdevice.py](simdevice.py) | The simulated key, desktop and target window. A single ordered log records source notices, receiver decisions, revocations and edges |
 | [winproc.py](winproc.py) | Job object, inherited process handles, termination, process creation time, timer resolution |
 | [a2_1.py](a2_1.py) | The process harness, the fault soak, where a fault landed, and the offline check |
 | [a2_1_audit.py](a2_1_audit.py) | Cross-check the sender and receiver journals, consume each release receipt once, reconstruct silence intervals and pair stop-file events |
-
-From the repository root on Windows, `python -B research/sekiro_agent/reviews/windows_r5.py` runs the simulated process suite, the idle trials and both load groups. It starts one normal-priority worker per logical CPU during the load groups. It keeps separate raw runs, exit codes and offline checks outside the repository. The R5 candidate remains at A2.1 pending independent review and the owner’s decision.
 
 ## Where this goes
 
