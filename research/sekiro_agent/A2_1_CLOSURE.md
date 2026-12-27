@@ -1,8 +1,8 @@
 # A2.1 收尾记录
 
-**Claude Code 建议收尾，待负责人验收。** 2026-12-26。停在 A2.1，不开启 R7，不进入 A2.2。是否推送由负责人另行决定，不合并到 `dev`。
+**Claude Code 建议收尾，待负责人验收。** 2026-12-26。收尾提交 `3e849e5` 已发布在 `feature/agent-a2-dry-run`，未合并到 `dev`。停在 A2.1，不开启 R7，不进入 A2.2。
 
-收尾提交的唯一父提交为 `feature/agent-a2-dry-run` 上的 R6 `03845a206f4c92e829fb2ec72bee916fe7b1a1ff`。本次只修正一项 Windows 测试的标记断言、更新文档并归档复审原文。实现、检查器、策略、参数、提前量、判挂死槽数、命中窗口和时限均沿用 R6。
+收尾提交的唯一父提交为 R6 `03845a206f4c92e829fb2ec72bee916fe7b1a1ff`。该收尾提交只修正一项 Windows 测试的标记断言、更新文档并归档复审原文。实现、检查器、策略、参数、提前量、判挂死槽数、命中窗口和时限均沿用 R6。
 
 [第六轮原生 Windows 独立复审](reviews/A2_1_R6_Claude.md)按附件原字节归档，SHA-256 为 `001cfded7ed583c1e5b1beb53fa6cf2ba2eecaf502094e756991bf2d0822362c`。[R6 交接](A2_1_R6_HANDOFF.md)保留送审时的状态。下表引用 Claude Code 的复审结果，设备、按键和目标窗口均为模拟对象。
 
@@ -40,12 +40,13 @@
 
 [复审 §9.3](reviews/A2_1_R6_Claude.md#93-可用性项后移)的可用性问题后移。满载正常格保守误停 **12/200**，其中 10 次未按下、2 次已按期松开。满载试验台错误 **18 次**（两槽 13、三槽 5）。试验台心跳中位间隔约 9.5 ms，约 **105 Hz**。满载故障原始未命中为两槽 72、三槽 25，排除试验台错误后仍有 63、24 次。详见 §3.2、§3.6 和 §5。
 
-## 负责人待决定的四项
+## 负责人待决定
 
-1. 计划不变时，新心跳是否仍使旧批准失效？
-2. 是否保留监督者 6.5 ms、守护者 6 ms 的提前量？
-3. 是否接受可能持有时的两槽挂死阈值及满载正常格 12/200 的误停代价？三槽仅为对照。
-4. 是否将上述四项残余风险列为 A2.1 的已知边界？
+1. 是否验收 A2.1 收尾，是否推送本次文档提交，以及是否将 `feature/agent-a2-dry-run` 合并到 `dev`？见[简报 §7](reviews/A2_1_Closure_Claude.md#7-待负责人决定)。
+2. 计划不变时，新心跳是否仍使旧批准失效？
+3. 是否保留监督者 6.5 ms、守护者 6 ms 的提前量？
+4. 是否接受可能持有时的两槽挂死阈值及满载正常格 12/200 的误停代价？三槽仅为对照。
+5. 是否将上述四项残余风险列为 A2.1 的已知边界？
 
 ## Linux 开发回归
 
@@ -60,32 +61,36 @@ Python 3.12.16、pytest 9.2.0。仅使用模拟设备、内存构造、固定离
 | 最紧本地余量 | 6.333 ms | 6.333 ms |
 
 - 全量 675 通过、17 跳过，包含本次改动的 Windows 专用测试。两组 `recount4.py` 各 6,500 条输出与 R6 留存结果逐字节一致。
-- 另用内存构造两种时序，封存后重新加载，正序和逆序的锁定条目均通过。临时反例中 240 组错误标记、20 组异常证据全部被拒绝。此项只验证断言逻辑，原生 Windows 仍待 Claude Code 复核。
+- 另用内存构造两种时序，封存后重新加载，正序和逆序的锁定条目均通过。临时反例中 240 组错误标记、20 组异常证据全部被拒绝。此项只验证断言逻辑。原生运行结果见下文[Claude Code 原生 Windows 复核](#claude-code-原生-windows-复核)。
 - 固定夹具 `backend/tests/data/tomoe_mortal_blade.csv.gz`。A0 候选 / 预警 / 到达 / 取消为 13 / 11 / 11 / 2，1,200 个前缀一致。A2 候选 / 决策 / 取消 / 模拟按下 / 发送为 2 / 15 / 2 / 0 / 0，[前缀脚本](A2_HANDOFF.md)输出 `1200 19`。样本中的 3004 中断，无法据此评价弹反成功率。
 
 ## Claude Code 原生 Windows 复核
 
-请在负责人提供的**收尾提交**上复核，唯一父提交须为上面的 R6。使用原生 Windows、已有 Python 环境和模拟设备，在仓库根目录只做以下两项。每次保留实际通过、失败、跳过数和退出码，原始输出放在仓库外。
+**复核通过。** Claude Code 建议接受本次断言修正，没有阻塞项。A2.1 收尾仍待负责人验收。下列结果来自[原生 Windows 复核简报](reviews/A2_1_Closure_Claude.md)。
 
-1. 提权窗口测试单独启动 20 次，逐次报告，不用补跑覆盖失败。
-2. 全量 Agent 测试运行 1 次。目标是单项 20/20、全量 692 通过且零跳过。结果由 Claude Code 回报，负责人决定验收。
+[简报 §1](reviews/A2_1_Closure_Claude.md#1-版本与环境)记录的正式提交为 `3e849e5cd379d7b4159d058908e52789eca9e02e`，唯一父提交为 R6。根树为 `cc0c67fc6094bcb2ff2160f4317d1550fe29267f`，Agent 子树为 `b11196faad0efebb84ea0a4683dd1a1814a94467`。四个文件的 Git blob 和检出文件哈希均与交接一致。运行前后，远程分支头和本地 HEAD 均为正式提交，工作区均干净。
 
-```powershell
-& {
-    $ErrorActionPreference = 'Continue'
-    $root = Join-Path $env:LOCALAPPDATA ("Sekiro-A21-closure-" + [guid]::NewGuid().ToString("N"))
-    New-Item -ItemType Directory -Path $root -ErrorAction Stop | Out-Null
-    $suite = 'research/sekiro_agent/tests'
-    $node = "$suite/test_a2_1_process.py::test_an_elevated_window_blocks_the_release_locks_out_and_needs_the_owner"
-    foreach ($i in 1..20) {
-        python -B -m pytest -q -p no:cacheprovider $node --tb=short -rs --basetemp "$root\tmp-$i" *> "$root\test-$i.log"
-        "test-$i $LASTEXITCODE" | Add-Content "$root\exit.txt"
-    }
-    python -B -m pytest -q -p no:cacheprovider $suite --tb=short -rs --basetemp "$root\tmp-suite" *> "$root\suite.log"
-    "suite $LASTEXITCODE" | Add-Content "$root\exit.txt"
-    Write-Output $root
-    Get-Content "$root\exit.txt"
-}
-```
+环境为 Windows 11（build 26300）、Python 3.10.5、pytest 9.1.1。Claude Code 只执行了一次 `Sekiro_A2_1_Closure_Handoff.md` 中的命令块，命令块 SHA-256 为 `03d9847e…8f39b81`。
 
-不重跑完整浸泡或满载试验，不接入真实输入、游戏或正式盲测数据，不改代码、不推送、不合并。若有失败，请保留首次失败的断言和对应模拟证据，原始日志留在本地。
+| 检查 | 原生 Windows 结果 |
+| --- | --- |
+| [提权窗口单项 · §2](reviews/A2_1_Closure_Claude.md#2-单项-20-次) | 20 个独立进程，20/20 通过，退出码均为 0，没有跳过。 |
+| [Agent 全量 · §3](reviews/A2_1_Closure_Claude.md#3-全量) | 692 通过、0 失败、0 跳过、0 错误，退出码 0，用时 49.16 s。R6 的 1 项失败转为通过。 |
+
+### 两种时序与第三条标记
+
+[简报 §4](reviews/A2_1_Closure_Claude.md#4-第三条标记的来源)核对了提权窗口用例的 21 份封存记录，包含单项 20 次和全量中的 1 次。
+
+- **守护者定时器先介入 12 次**（单项 11 次、全量 1 次）。第三条 `cleanup_unconfirmed` 均来自同一会话的守护者。每次只有一次定时救援（`guardian:provisional:timer-<按下序号>`），确认执行器死亡后再做一次最终清理（`guardian:final:1`）。只有最终清理产生额外标记。
+- **监督者先结束 9 次**，全部在单项中。守护者收到 `stand_down` 后退出，没有设备动作。
+
+监督者开始停机后不再续发进度。在守护者介入的运行中，进度定时器先于 `stand_down` 到期。监督者每次都在守护者隔断前完成了自己的清理，因此这次额外救援多余但安全。
+
+[简报 §5](reviews/A2_1_Closure_Claude.md#5-原有安全条件是否保留)确认原有安全条件全部保留。提权窗口拒收了执行器、监督者和守护者的所有 up，模拟键始终按住。没有重复救援、缺少最终清理或来源不明的标记。
+
+### 非阻塞观察
+
+[简报 §6](reviews/A2_1_Closure_Claude.md#6-非阻塞观察)记录了两点限制。
+
+- 原生 Windows 运行没有出现 `LOCKOUT` 逆序落盘。逆序只在内存构造中验证过。
+- 新断言要求守护者隔断与临时 up 的设备序号相邻。本次 12/12 均相邻。若负载下其他角色的记录插入两者之间，测试会误报失败，但不会误放。本轮不修改。

@@ -227,7 +227,7 @@ The simulator orders foreground changes, new samples, cancellations, stops, fenc
 
 The R6 checker uses `a2.1-sim-v6` evidence. Use the checker at b5450ca for [v5](A2_1_R5_HANDOFF.md), 82d299e for [v4](A2_1_R4_HANDOFF.md) and d69d0d8 for [v3](A2_1_HANDOFF.md). The release-only guardian follows the receiver's press and the supervisor's last validated progress independently. A new interpreter must match its spawning handle before arming. Termination cells require a confirmed process loss and, while held, a cleanup before the planned release. A protocol pass can include a verified alarm and a held simulated key. Report `release_verified`, `alarm_verified` and `alarm_only` separately. The simulator's direct access to the source signal and receiver history is a test assumption.
 
-For this closure, Claude Code runs only the [two native Windows checks](A2_1_CLOSURE.md#claude-code-原生-windows-复核). The simulator examples below are for reference. No soak rerun is requested.
+Claude Code's [native Windows checks](A2_1_CLOSURE.md#claude-code-原生-windows-复核) passed. The elevated-window test passed in 20/20 independent runs. The full suite had 692 passes and 0 skips. See the [archived review brief](reviews/A2_1_Closure_Claude.md). The simulator examples below are for reference.
 
 ```powershell
 $root = Join-Path $env:LOCALAPPDATA ("SekiroA2_1-" + [guid]::NewGuid().ToString("N"))
