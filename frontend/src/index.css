@@ -1457,3 +1457,21 @@ a:hover {
   margin: 0;
   font-size: 1.05rem;
 }
+
+.practice-suggestions {
+  margin-top: 2rem;
+}
+
+.practice-boss ol {
+  padding-left: 1.25rem;
+}
+
+.practice-boss li + li {
+  margin-top: 0.75rem;
+}
+
+/* each fact of a suggestion on its own line, close together under the move's name */
+.practice-fact {
+  margin: 0.2rem 0 0;
+  text-wrap: pretty;
+}

@@ -1,16 +1,17 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { getBossById } from "../api/bosses";
-import { getFightSummary } from "../api/companion";
+import { getFightSummary, getPractice } from "../api/companion";
 import { useAuth } from "../auth/authContext";
 import FailureBars from "../components/FailureBars";
 import LoginPrompt from "../components/LoginPrompt";
 import MoveCountsTable from "../components/MoveCountsTable";
 import MoveHitsTable from "../components/MoveHitsTable";
 import MoveName from "../components/MoveName";
+import PracticeSuggestions from "../components/PracticeSuggestions";
 import { bossName } from "../i18n/content";
 import { useLanguage } from "../i18n/language";
-import type { Boss, FightSummary } from "../types";
+import type { Boss, BossPractice, FightSummary } from "../types";
 import { someInferred } from "../utils/hits";
 import { FAILURE_KINDS, cameHitText, failuresOf, sharePercent } from "../utils/moveCounts";
 import { moveCounter } from "../utils/moves";
@@ -122,13 +123,17 @@ export function BossSummary({ summary, boss }: { summary: FightSummary; boss: Bo
 
 /** All of the user's analysed fights added up, per boss: which moves kill them most and how to deal with those, a chart
  * of the failures by move, and every move's counts (owner, 2026-11-30). Only the companion app's fights: an uploaded
- * recording does not know how often each move came. */
+ * recording does not know how often each move came. An administrator also gets M7's practice suggestions on their own
+ * fights first (research/failure_attribution/plan_m7.md, D6); nobody else asks for them. */
 export default function FightSummaryPage() {
   const { status: authStatus, user } = useAuth();
   const { t } = useLanguage();
   const [summaries, setSummaries] = useState<FightSummary[] | null>(null);
   const [bosses, setBosses] = useState<Record<string, Boss>>({});
   const [failed, setFailed] = useState(false);
+  const [practice, setPractice] = useState<BossPractice[] | null>(null);
+  const [practiceFailed, setPracticeFailed] = useState(false);
+  const isAdmin = user?.is_admin === true;
 
   useEffect(() => {
     if (!user) return;
@@ -148,6 +153,19 @@ export default function FightSummaryPage() {
       cancelled = true;
     };
   }, [user]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    let cancelled = false;
+    setPractice(null);
+    setPracticeFailed(false);
+    getPractice()
+      .then((data) => !cancelled && setPractice(data))
+      .catch(() => !cancelled && setPracticeFailed(true));
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin, user]);
 
   return (
     <main className="page">
@@ -169,7 +187,19 @@ export default function FightSummaryPage() {
           {t("summary.empty")} <Link to="/companion">{t("summary.companionLink")}</Link>
         </p>
       ) : (
-        summaries.map((s) => <BossSummary key={s.boss_id} summary={s} boss={bosses[s.boss_id] ?? null} />)
+        <>
+          {isAdmin && (
+            <PracticeSuggestions
+              bossIds={summaries.map((s) => s.boss_id)}
+              practice={practice}
+              failed={practiceFailed}
+              bosses={bosses}
+            />
+          )}
+          {summaries.map((s) => (
+            <BossSummary key={s.boss_id} summary={s} boss={bosses[s.boss_id] ?? null} />
+          ))}
+        </>
       )}
     </main>
   );

@@ -1,6 +1,6 @@
 import { UNAUTHORIZED_EVENT, apiRequest, getBaseUrl } from "./client";
 import { UploadError } from "./recordings";
-import type { CompanionToken, CompanionVersion, Fight, FightReport, FightSummary, NewCompanionToken } from "../types";
+import type { BossPractice, CompanionToken, CompanionVersion, Fight, FightReport, FightSummary, NewCompanionToken } from "../types";
 
 /** The oldest app version the site accepts, and where to download the app. */
 export function getCompanionVersion(): Promise<CompanionVersion> {
@@ -32,6 +32,12 @@ export function listFights(): Promise<Fight[]> {
 /** All of the user's analysed fights added up, one entry per boss. */
 export function getFightSummary(): Promise<FightSummary[]> {
   return apiRequest<FightSummary[]>("/fights/summary");
+}
+
+/** M7 of the user's own fights, per boss (research/failure_attribution/plan_m7.md): an administrator's only for now; anyone
+ * else gets a 404. */
+export function getPractice(): Promise<BossPractice[]> {
+  return apiRequest<BossPractice[]>("/fights/practice");
 }
 
 export function getFightReport(fightId: string): Promise<FightReport> {

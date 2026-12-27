@@ -6,7 +6,7 @@ import FightSummaryPage from "./FightSummaryPage";
 import * as bossesApi from "../api/bosses";
 import * as companionApi from "../api/companion";
 import { genichiroWithCounter } from "../api/testRecordings";
-import { withAuth } from "../auth/testAuth";
+import { testUser, withAuth } from "../auth/testAuth";
 import type { AuthState } from "../auth/authContext";
 import { withLanguage } from "../i18n/testLanguage";
 import type { Language } from "../i18n/language";
@@ -15,6 +15,7 @@ import type { FightSummary } from "../types";
 vi.mock("../api/companion", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/companion")>()),
   getFightSummary: vi.fn(),
+  getPractice: vi.fn(),
 }));
 
 vi.mock("../api/bosses", async (importOriginal) => ({
@@ -216,6 +217,39 @@ describe("FightSummaryPage", () => {
 
     expect(await screen.findByText(/No analysed fights yet/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "About the companion app" })).toHaveAttribute("href", "/companion");
+  });
+
+  it("puts the practice suggestions first for an administrator, from their own fights", async () => {
+    vi.mocked(companionApi.getFightSummary).mockResolvedValue([makeSummary({ hits_fights: 3 })]);
+    vi.mocked(companionApi.getPractice).mockResolvedValue([
+      {
+        boss_id: "genichiro-ashina", rule: "m7-e-v2", fights: 3, failures_without_strike: 0, moves: [],
+        recommendations: [
+          { move_id: "hawk-shot", occurrences: 4, failed: 3, unhandled: 0, perfect: 2, guarded: 0, avoided: 0,
+            out_of_reach: 0, success: 2, denominator: 5, rate: 0.4, focus: null, focus_response: null },
+        ],
+      },
+    ]);
+
+    renderSummary("en", { user: { ...testUser, is_admin: true } });
+
+    const section = (await screen.findByRole("heading", { name: "Practice Suggestions (Admins Only)" })).parentElement!;
+    expect(companionApi.getPractice).toHaveBeenCalledTimes(1);
+    expect(await within(section).findByText("Handled 40% (2 of 5): 2 perfect; 3 failed.")).toBeInTheDocument();
+    expect(within(section).getByText("Came 4 times (5 counted in the rate), failed 3.")).toBeInTheDocument();
+    // before the boss's own summary
+    const boss = screen.getByRole("heading", { level: 2, name: "Genichiro Ashina" });
+    expect(section.compareDocumentPosition(boss) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("does not ask for the practice suggestions for anyone else", async () => {
+    vi.mocked(companionApi.getFightSummary).mockResolvedValue([makeSummary()]);
+
+    renderSummary();
+
+    expect(await screen.findByRole("heading", { name: "Genichiro Ashina" })).toBeInTheDocument();
+    expect(companionApi.getPractice).not.toHaveBeenCalled();
+    expect(screen.queryByText("Practice Suggestions (Admins Only)")).toBeNull();
   });
 
   it("asks a visitor to log in", () => {

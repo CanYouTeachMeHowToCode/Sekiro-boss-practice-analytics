@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { getAdminUserSummary } from "../api/admin";
+import { getAdminUserPractice, getAdminUserSummary } from "../api/admin";
 import { getBossById } from "../api/bosses";
 import { ApiError } from "../api/client";
 import { useAuth } from "../auth/authContext";
 import MoveName from "../components/MoveName";
+import PracticeSuggestions from "../components/PracticeSuggestions";
 import { bossName } from "../i18n/content";
 import { useLanguage } from "../i18n/language";
-import type { AdminUserSummary, Boss, RecordingsSummary } from "../types";
+import type { AdminUserSummary, Boss, BossPractice, RecordingsSummary } from "../types";
 import { formatUploadTime } from "../utils/recordings";
 import { BossSummary } from "./FightSummaryPage";
 
@@ -64,7 +65,8 @@ function RecordingsBlock({ summary, boss }: { summary: RecordingsSummary; boss: 
 
 /** One user's data, read-only, for the admin (owner, 2026-12-01): their companion-app fights summed as on their own
  * Summary page, and apart from them their uploaded recordings, which give failure counts only. The two are never merged
- * into one number per move. Anyone but an admin gets the page-not-found message, as on the other admin pages. */
+ * into one number per move. M7's practice suggestions on their fights come first (research/failure_attribution/plan_m7.md,
+ * D6). Anyone but an admin gets the page-not-found message, as on the other admin pages. */
 export default function AdminUserSummaryPage() {
   const { userId } = useParams<{ userId: string }>();
   const { status: authStatus, user } = useAuth();
@@ -72,6 +74,8 @@ export default function AdminUserSummaryPage() {
   const [summary, setSummary] = useState<AdminUserSummary | null>(null);
   const [bosses, setBosses] = useState<Record<string, Boss>>({});
   const [state, setState] = useState<LoadState>("loading");
+  const [practice, setPractice] = useState<BossPractice[] | null>(null);
+  const [practiceFailed, setPracticeFailed] = useState(false);
   const isAdmin = user?.is_admin === true;
 
   useEffect(() => {
@@ -93,6 +97,19 @@ export default function AdminUserSummaryPage() {
       .catch((err) => {
         if (!cancelled) setState(err instanceof ApiError && err.status === 404 ? "not-found" : "error");
       });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin, userId]);
+
+  useEffect(() => {
+    if (!isAdmin || !userId) return;
+    let cancelled = false;
+    setPractice(null);
+    setPracticeFailed(false);
+    getAdminUserPractice(userId)
+      .then((data) => !cancelled && setPractice(data))
+      .catch(() => !cancelled && setPracticeFailed(true));
     return () => {
       cancelled = true;
     };
@@ -132,6 +149,15 @@ export default function AdminUserSummaryPage() {
       </Link>
       <h1>{t("admin.userSummary.title", { user: summary.username })}</h1>
       <p>{t("admin.userSummary.intro")}</p>
+
+      {summary.fights.length > 0 && (
+        <PracticeSuggestions
+          bossIds={summary.fights.map((f) => f.boss_id)}
+          practice={practice}
+          failed={practiceFailed}
+          bosses={bosses}
+        />
+      )}
 
       <section className="admin-user-fights">
         <h2>{t("admin.userSummary.fights")}</h2>

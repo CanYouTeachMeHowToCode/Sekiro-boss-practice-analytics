@@ -425,7 +425,7 @@ describe("frontend calling the real backend", () => {
 
   it("connects the companion app, takes a fight from it by token, and shows the analysed report", async () => {
     const { register } = await import("../src/api/auth");
-    const { createCompanionToken, deleteFight, getFightReport, getFightSummary, listCompanionTokens, listFights,
+    const { createCompanionToken, deleteFight, getFightReport, getFightSummary, getPractice, listCompanionTokens, listFights,
             revokeCompanionToken } =
       await import("../src/api/companion");
 
@@ -509,6 +509,8 @@ describe("frontend calling the real backend", () => {
                                     uncertain_occurrences: report.uncertain_occurrences, hits_fights: 1 });
     expect(summary.by_move).toEqual(report.by_move);
     expect(summary.by_move_hits).toEqual(report.by_move_hits);
+    // M7 is an administrator's only for now (research/failure_attribution/plan_m7.md, D6): the owner gets a 404
+    await expect(getPractice()).rejects.toMatchObject({ status: 404 });
 
     const firstUserCookies = new Map(cookieJar);
     cookieJar.clear();
@@ -537,8 +539,8 @@ describe("frontend calling the real backend", () => {
     const ownSummaryNow = await getFightSummary();
     const getFightReportAsOwner = async () => ownReportNow;
     const { login } = await import("../src/api/auth");
-    const { companionLogUrl, getAdminFightReport, getAdminUserSummary, listAdminFights, listAdminUsers, listCompanionLogs } =
-      await import("../src/api/admin");
+    const { companionLogUrl, getAdminFightReport, getAdminUserPractice, getAdminUserSummary, listAdminFights, listAdminUsers,
+            listCompanionLogs } = await import("../src/api/admin");
     cookieJar.clear();
     try {
       await login({ username: "integration_admin", password: "kusabimaru" });
@@ -565,6 +567,21 @@ describe("frontend calling the real backend", () => {
       expect(withoutHits(userSummary.fights)).toEqual(withoutHits(ownSummaryNow));
       expect(userSummary.fights[0].by_move_hits.some((m) => "other" in m.responses)).toBe(false);
       expect(ownSummaryNow[0].by_move_hits.some((m) => "other" in m.responses)).toBe(true);
+      // M7 of the user's fights, read-only: every occurrence of the one fight, its two failures; the admin's own is empty
+      const practice = await getAdminUserPractice(wolf.id);
+      expect(
+        practice.map((p) => ({ boss_id: p.boss_id, rule: p.rule, fights: p.fights, failures_without_strike: p.failures_without_strike }))
+      ).toEqual([
+        { boss_id: "genichiro-ashina", rule: "m7-e-v2", fights: 1, failures_without_strike: 0 },
+      ]);
+      expect(practice[0].moves.reduce((sum, m) => sum + m.occurrences, 0)).toBe(ownReportNow.occurrences.length);
+      expect(practice[0].moves.reduce((sum, m) => sum + (m.counts.failed ?? 0), 0)).toBe(ownReportNow.failures.length);
+      for (const r of practice[0].recommendations) {
+        expect(practice[0].moves.find((m) => m.move_id === r.move_id)).toMatchObject({
+          occurrences: r.occurrences, success: r.success, denominator: r.denominator, rate: r.rate,
+        });
+      }
+      expect(await getPractice()).toEqual([]);
       expect((await listCompanionLogs()).find((l) => l.id === sentLogId)).toMatchObject({
         owner: "integration_wolf", app_version: "0.2.1",
       });
