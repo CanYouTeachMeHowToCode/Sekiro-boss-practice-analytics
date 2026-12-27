@@ -10,7 +10,7 @@ from threading import Lock
 
 from . import protocol as P
 
-FORMAT = "a2.2-memory-v1"
+FORMAT = "a2.2-memory-v2"
 CLEANERS = ("supervisor", "guardian")
 ROLES = ("executor",) + CLEANERS
 KEY = (1, 1120830, 7, 3004, 1)
@@ -100,10 +100,14 @@ def from_decision(grant, row):
     if not (row.get("sent") is False and row.get("kind") == "decision" and row.get("stop") == ""
             and row.get("blocked") == [] and row.get("reason") == "simulated"
             and isinstance(p, dict) and p.get("branch") == "standing"
-            and row.get("key") == list(grant.key) and tuple(p["key"]) == grant.key):
+            and type(row.get("key")) is list and _key(tuple(row["key"])) and row["key"] == list(grant.key)
+            and type(p.get("key")) in (tuple, list) and _key(tuple(p["key"])) and tuple(p["key"]) == grant.key):
         raise ValueError("not an approved synthetic first hit")
     t, sample = row["checked_at"], row["sample"]
-    if not (P.integer(sample) and P.finite(t) and p["earliest"] <= p["down"] <= t <= p["latest"]):
+    if not (P.integer(sample) and sample >= 0 and P.finite(t, row.get("t"), p.get("earliest"),
+                                                           p.get("down"), p.get("up"), p.get("latest"))
+            and p["earliest"] <= p["down"] <= t <= p["latest"] and p["up"] > p["down"]
+            and grant.start <= row["t"] <= t <= row["t"] + P.SLOT_S):
         raise ValueError("outside the plan")
     return Approval(grant.session, sample, grant.key, f"a{sample}", t,
                     min(p["latest"], row["t"] + P.SLOT_S), p["up"] - p["down"])
@@ -141,6 +145,7 @@ class Snapshot:
     revision: int
     owner: str | None
     route: Route
+    publication: int
 
 
 @dataclass(frozen=True)
@@ -191,6 +196,7 @@ class Receiver:
         self.stop_at = self.locked = None
         self.approval = self.route = self.owner = self.down_at = None
         self.revision = 0
+        self.publication = self.rejected_publication = 0
         self.ready = {}
         self.started = self.closed = self.manual = False
         self.reserved = self.inflight = None
@@ -240,15 +246,18 @@ class Receiver:
             self._lock("route", manual=True)
             return None
         self.route = route
+        self.publication += 1
         return self.snapshot()
 
     def snapshot(self):
         if self.route is not None:
-            return Snapshot(self.grant.session, self.grant.target, self.route.at, self.revision, self.owner, self.route)
+            return Snapshot(self.grant.session, self.grant.target, self.route.at, self.revision,
+                            self.owner, self.route, self.publication)
 
     def _trusted(self, view):
         return (not self.manual and type(view) is Snapshot and view == self.snapshot()
                 and type(view.target) is Target and view.target.valid() and P.integer(view.revision)
+                and P.integer(view.publication)
                 and type(view.route) is Route and view.route.safe(self.grant, self.now))
 
     def heartbeat(self, now, session, sample, start, *, ok=True, advanced=True):
@@ -397,7 +406,7 @@ class Receiver:
                 self._lock("ownership_unknown", manual=True)
                 return None
             if self.attempts:
-                if view.at < self.rejected_at:
+                if view.at < self.rejected_at or view.publication <= self.rejected_publication:
                     self._lock("no_fresh_witness", manual=True)
                     return None
                 if not self._retry_open():
@@ -405,7 +414,7 @@ class Receiver:
             self.attempts += 1
             self.retryable = False
             self.inflight = Attempt(self.grant.session, self.owner, role, self.attempts, self.revision, now)
-            self._record("claim", **asdict(self.inflight))
+            self._record("claim", **asdict(self.inflight), witness=asdict(view))
             return self.inflight
         finally:
             self.claim.release()
@@ -430,8 +439,9 @@ class Receiver:
         if result is Outcome.REJECTED:
             self.inflight = None
             self.rejected_at = now
+            self.rejected_publication = self.publication
             self.retryable = index == 1
-            self._record("not_submitted", index=index)
+            self._record("not_submitted", index=index, publication=self.publication)
             self._lock("rejected", manual=not self.retryable)
             return False
         if result is Outcome.BLOCKED:

@@ -62,7 +62,7 @@ def result_for(case, evidence):
         return False
     if case in CANCEL:
         return not evidence["received_down"] and not evidence["received_up"] and evidence["locked"]
-    if case not in WORKING or not evidence["verified"]:
+    if case not in (*WORKING, "eof_supervisor", "eof_guardian", "eof_executor") or not evidence["verified"]:
         return False
     return evidence["locked"] == (case != "normal")
 
@@ -212,6 +212,8 @@ def run(case, seed):
             view = d.observe(when, route(when))
             if case == "double_no_view":
                 view = replace(view, revision=0)
+        if case == "second_rejection":
+            view = d.observe(when, route(when))
         attempt(windows[-1], when, Outcome.REJECTED if case == "second_rejection" else Outcome.RECEIVED)
         if case.startswith("double_"):
             for ms in range(105, 151):

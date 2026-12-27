@@ -37,6 +37,14 @@ def inspect(wrapped):
     return result
 
 
+def _same_route(view, target, t):
+    return (view["target"] == target and all(P.integer(v) for v in view["target"].values())
+            and P.finite(view["at"]) and view["at"] <= t <= view["at"] + P.SLOT_S
+            and view["capture"] in ("self", "none") and view["exclusive"] is True
+            and view["foreground"] is True and view["client"] is True
+            and all(view[f] is False for f in ("overlay", "swapped", "menu")))
+
+
 def _rebuild(raw, r):
     bad, gap = r["violations"].append, r["gaps"].append
     rows = raw["events"]
@@ -62,7 +70,7 @@ def _rebuild(raw, r):
     pre_due = None
     ready, calls, claimed = {}, {}, {}
     submitted, received, returned, acknowledged = set(), [], set(), set()
-    rejected = set()
+    rejected = {}
     forbidden = False
     last = grant["start"]
     for n, row in enumerate(rows):
@@ -72,6 +80,8 @@ def _rebuild(raw, r):
             return
         last = t
         seen[k] += 1
+        if any(not P.integer(row[f]) for f in ("index", "revision", "publication") if f in row):
+            bad("invalid_identifier")
         if seen["end"] and k != "end":
             bad("after_close")
         if down is not None and up is None and silent is None:
@@ -93,6 +103,7 @@ def _rebuild(raw, r):
             if (not beat or beat["advanced"] is not True or not P.integer(a["sample"]) or a["sample"] != beat["sample"]
                     or type(a["tag"]) is not str or not a["tag"].isalnum() or len(a["tag"]) > 64
                     or a["session"] != grant["session"] or tuple(a["key"]) != key
+                    or not all(P.integer(v) for v in a["key"])
                     or not beat["start"] <= a["planned"] <= a["expires"] <= beat["start"] + P.SLOT_S
                     or not beat["start"] <= t <= a["expires"] or stop is not None or seen[k] > 1
                     or not 0 < a["hold_s"] <= grant["hold_cap_s"] - P.SLOT_S - P.CLEANUP_BUDGET_S + 1e-12
@@ -143,6 +154,18 @@ def _rebuild(raw, r):
                 bad("claim")
             if i == 2 and (1 not in rejected or role == "executor"):
                 bad("blind_retry")
+            proof = row.get("witness")
+            if proof is None:
+                gap("missing_witness")
+            elif (proof["session"] != grant["session"] or proof["target"] != grant["target"]
+                    or proof["owner"] != row["tag"] or not P.integer(proof["revision"])
+                    or proof["revision"] != row["revision"] or not P.integer(proof["publication"])
+                    or proof["publication"] < 1 or proof["at"] != proof["route"]["at"]
+                    or not _same_route(proof["route"], grant["target"], t)):
+                bad("ownership")
+            if i == 2 and 1 in rejected and proof is not None and (
+                    proof["publication"] <= rejected[1]["publication"] or proof["at"] < rejected[1]["t"]):
+                bad("stale_retry")
             if role == "executor":
                 if stop is not None or t < down + registered["hold_s"]:
                     bad("early_release")
@@ -159,7 +182,10 @@ def _rebuild(raw, r):
             i = row["index"]
             if i not in calls or i == 0 or i in rejected or i in submitted or up is not None:
                 bad("rejection")
-            rejected.add(i)
+            if i not in claimed or (claimed[i].get("witness") is not None
+                                    and row["publication"] < claimed[i]["witness"]["publication"]):
+                bad("rejection_evidence")
+            rejected[i] = row
         elif k == "held_past_retry":
             bad("retry_expired")
         elif k == "submitted":
@@ -176,10 +202,9 @@ def _rebuild(raw, r):
                     or row["tag"] != registered["tag"] or calls[i]["role"] != row["role"]
                     or calls[i]["edge"] != edge or row["revision"] != seen[k]):
                 bad("receipt")
-            if (forbidden or view["target"] != grant["target"] or not view["at"] <= t <= view["at"] + P.SLOT_S
-                    or view["capture"] not in ("self", "none") or view["exclusive"] is not True
-                    or view["foreground"] is not True or view["client"] is not True
-                    or any(view[f] is not False for f in ("overlay", "swapped", "menu"))):
+            if (forbidden or not _same_route(view, grant["target"], t)
+                    or i in claimed and claimed[i].get("witness") is not None
+                    and view["at"] < claimed[i]["witness"]["at"]):
                 bad("wrong_target")
             if edge == "down":
                 r["received_down"] += 1

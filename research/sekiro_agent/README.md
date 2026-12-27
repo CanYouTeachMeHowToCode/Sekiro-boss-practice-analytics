@@ -8,7 +8,7 @@ A0 replays an existing fight log. It reports when an attack window is approachin
 
 中文导读 ｜ 第一阶段只用巴流弦一郎的旧日志验证逐帧预警。最终目标是让高层策略选择战术，规则控制器把握时机，M8 在战后评估。[设计与验收](ARCHITECTURE.md)
 
-**A2.2 · [Right-button safety lab](A2_2.md) · zero output, pending independent Windows review.** Each synthetic session has one press opportunity. All edges are in-memory records. No system input or game connection is available in this lab.
+**A2.2 · [Right-button safety lab](A2_2.md) · zero output, native Windows results pending.** Each synthetic session has one press opportunity. The separate [3004 rehearsal](a2_combo.py) checks a pair of virtual decisions on one playback. Neither path can send system input. See the [remaining A2 work and evidence](A2_PROGRESS.md).
 
 ## A fight worth replaying
 

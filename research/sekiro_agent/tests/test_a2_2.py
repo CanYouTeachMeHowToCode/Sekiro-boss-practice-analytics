@@ -186,6 +186,7 @@ def test_one_retry_under_real_contention():
     d.stop(.104, "stop")
     g = d.ready["guardian"]
     assert not d.complete(.104, d.reserve(.104, g.role, v, g), R.Outcome.REJECTED)
+    v = d.observe(.105, R.Route(d.grant.target, .105))
     start = Barrier(2)
 
     def claim(w):

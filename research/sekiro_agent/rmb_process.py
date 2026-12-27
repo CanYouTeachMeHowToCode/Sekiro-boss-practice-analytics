@@ -14,7 +14,7 @@ from multiprocessing.connection import wait
 import os
 import sys
 from threading import Event, Thread
-from time import perf_counter as clock, sleep
+from time import perf_counter as clock, process_time, sleep
 
 from . import protocol as P
 from .a2_2 import fixture, outside, proposal, summarize
@@ -25,7 +25,8 @@ from .rmb_audit import encode, inspect, seal
 CASES = ("normal", "query_113", "query_200", "query_hung", "double_fault",
          "lost_reply", "unknown_up", "two_cleaners", "stop_file", "lost_focus",
          "executor_silent", "agent_silent", "lost_guardian", "lost_supervisor",
-         "lost_executor", "late_commit", "control_window", "blocked_output")
+         "lost_executor", "late_commit", "control_window", "blocked_output",
+         "pre_heartbeat", "eof_executor", "eof_supervisor", "eof_guardian")
 ROLES = ("agent", "executor", *CLEANERS)
 
 
@@ -36,6 +37,9 @@ def _worker(pipe, role, case):
         return
     pipe.send(("waiting", role))
     init = pipe.recv()
+    if role == "agent" and init is not None:
+        pipe.send(("absent" if case == "pre_heartbeat" else "initial", init, clock()))
+        init = pipe.recv()
     if init is None:
         return
     grant, a = init
@@ -43,8 +47,7 @@ def _worker(pipe, role, case):
     if watch:
         pipe.send(("armed", watch))
     if role == "executor":
-        if pipe.recv() != "begin":
-            return
+        # Offer the pending request during arming. Only the receiver can start it.
         pipe.send(("check", a))
         if pipe.recv() != "commit":
             return
@@ -69,6 +72,10 @@ def _worker(pipe, role, case):
             if watch and msg == "clean":
                 pipe.send(("clean", watch))
         now = clock()
+        if case == "eof_" + role and now >= start + .020:
+            # No shutdown notice. Only the other end of the pipe can detect the loss.
+            pipe.close()
+            return
         if role == "executor" and case == "lost_executor" and now >= start + .010:
             pipe.send(("exit", now))
             return
@@ -91,13 +98,16 @@ def _worker(pipe, role, case):
         sleep(0)    # yield without a coarse sleep through a deadline
 
 
-def _load(done):
+def _load(done, seconds, index):
     # Only the bounded, opt-in review harness uses these child processes.
+    start = process_time()
     limit = clock() + 900
-    while clock() < limit and not done.wait(.001):
+    while clock() < limit and not done.is_set():
         until = clock() + .015
         while clock() < until:
             pass
+        sleep(0)
+    seconds[index] = process_time() - start
 
 
 @contextmanager
@@ -167,10 +177,15 @@ class StopLatch:
 
     def _observe(self):
         while not self.end.is_set():
-            if self.path.exists():
-                self.fired.set()
-                return
-            sleep(0)
+            try:
+                self.path.stat()
+            except FileNotFoundError:
+                self.end.wait(.001)
+                continue
+            except OSError:
+                pass    # inaccessible stop file also revokes authority
+            self.fired.set()
+            return
 
     def _run(self):
         self.request.wait()
@@ -184,18 +199,28 @@ class StopLatch:
 def _exercise(case, seed, grant, channels, diag, stop_signal, control):
     """Main actor admits commands in receipt order, without synchronous target queries."""
     d = Receiver(grant)
+    source = channels["agent"]
+    source.send(grant.session)
+    if not source.poll(2):
+        raise RuntimeError("no startup sample")
+    kind, session, start = source.recv()
     t = clock()
-    a = proposal(grant, t + .0035)
+    a = proposal(grant, start + .0035)
     d.observe(t, Route(grant.target, t))
-    d.heartbeat(t, grant.session, 1, t)
+    if kind == "initial":
+        d.heartbeat(t, session, 1, start)
+    if stop_signal.fired.is_set():
+        d.stop(t, "stop_file", stop_signal.origin)
     d.prepare(t, a)
     for c in channels.values():
         c.send((grant, a))
     active = {c: role for role, c in channels.items()}
     alive = set(channels)
-    launched = signalled = False
+    pending = None
+    signalled = False
     reason = None
     wakes = []
+    commit_at = None
 
     def signal(why, origin=None):
         nonlocal signalled, reason
@@ -204,7 +229,10 @@ def _exercise(case, seed, grant, channels, diag, stop_signal, control):
             signalled, reason = True, why
             for name in CLEANERS:
                 if name in alive:
-                    channels[name].send("clean")
+                    try:
+                        channels[name].send("clean")
+                    except (EOFError, OSError):
+                        alive.discard(name)
 
     def clean(who, w):
         token = d.reserve(clock(), who, d.snapshot(), w)
@@ -229,21 +257,26 @@ def _exercise(case, seed, grant, channels, diag, stop_signal, control):
         if d.down_at is not None and (not d.owner or d.manual):
             break
         d.tick(now)
+        if stop_signal.fired.is_set() and not signalled:
+            signal("stop_file", stop_signal.origin)
         if d.locked and d.down_at is None:
-            break
+            # Wait only to witness the stale request. It cannot reopen the gate.
+            if case != "late_commit" or not d.started or commit_at is not None or now >= a.expires + .100:
+                break
         if d.locked and not signalled:
             signal(d.locked)
-        if not launched and len(d.ready) == 2 and now >= a.planned:
-            launched = True
-            channels["executor"].send("begin")
+        if not d.locked and pending is not None and len(d.ready) == 2 and now >= a.planned:
+            if d.begin(now, pending, d.snapshot()):
+                channels["executor"].send("commit")
+            pending = None
         if d.down_at is not None and not signalled:
-            if stop_signal.fired.is_set():
-                signal("stop_file", stop_signal.origin)
-            elif now >= d.down_at + .020 and case in ("lost_focus", "two_cleaners"):
+            if now >= d.down_at + .020 and case in ("lost_focus", "two_cleaners"):
                 if case == "lost_focus":
                     d.observe(now, Route(grant.target, now, foreground=False))
                 signal(case)
         if d.owner and now > d.down_at + .140:
+            break
+        if not active:
             break
         readable = wait(list(active), timeout=0)
         if not readable:
@@ -252,11 +285,15 @@ def _exercise(case, seed, grant, channels, diag, stop_signal, control):
             who = active[c]
             try:
                 op, data = c.recv()
-            except EOFError:
+            except (EOFError, BrokenPipeError, ConnectionResetError):
                 del active[c]
                 alive.discard(who)
                 if not signalled:
-                    signal("eof_" + who)
+                    # The earliest possible disconnect is known to this synthetic injector.
+                    origin = None
+                    if d.down_at is not None and case == "eof_" + who:
+                        origin = (d.down_at if who == "executor" else a.planned) + .020
+                    signal("eof_" + who, origin)
                 continue
             t = clock()
             # Synthetic target push, no call to the blocked diagnostic path.
@@ -265,9 +302,14 @@ def _exercise(case, seed, grant, channels, diag, stop_signal, control):
             if who in CLEANERS and op == "armed" and data.role == who:
                 d.arm(t, data)
             elif op == "check" and who == "executor":
-                if d.begin(t, data, d.snapshot()):
-                    c.send("commit")
+                if pending is not None or d.started or data != a:
+                    signal("bad_request")
+                else:
+                    pending = data
             elif op == "down" and who == "executor":
+                commit_at = t
+                if stop_signal.fired.is_set():
+                    d.stop(t, "stop_file", stop_signal.origin)
                 if case == "control_window":
                     d.observe(t, Route(replace(grant.target, window=control), t))
                 if d.down(t, data, d.snapshot()):
@@ -293,9 +335,19 @@ def _exercise(case, seed, grant, channels, diag, stop_signal, control):
                 break
     end = clock()
     evidence = d.finish(end)
+    if case == "two_cleaners":
+        # Collect the losing request after sealing. A second edge is impossible here.
+        for name in CLEANERS:
+            if not any(r[:2] == [name, "clean"] for r in wakes) and channels[name].poll(.050):
+                try:
+                    msg, token = channels[name].recv()
+                    if msg == "clean" and token == d.ready.get(name):
+                        wakes.append([name, "clean", clock()])
+                except (EOFError, OSError):
+                    pass
     return dict(format=FORMAT, sent=0, seed=seed, case=case, events=evidence,
                 target_receipts=d.receipts, control_receipts=d.control_receipts,
-                diagnostic=dict(wakes=wakes, trigger=reason, errors=diag.errors,
+                diagnostic=dict(wakes=wakes, trigger=reason, errors=diag.errors, commit_at=commit_at,
                                 begin=diag.begin, returned=diag.returned, finish=end))
 
 
@@ -344,7 +396,7 @@ def trial(case, seed, state, windows=()):
                 raise RuntimeError("worker not waiting for fixture")
         if case == "stop_file":
             stop.thread.start()
-            stop.reader.start()
+        stop.reader.start()
         diag.thread.start()
         if not diag.started.wait(2):
             raise RuntimeError("observer did not start")
@@ -379,7 +431,8 @@ def trial(case, seed, state, windows=()):
                   and not (stop.thread.is_alive() or diag.thread.is_alive() or stop.reader.is_alive())
                   and (case != "stop_file" or (stop.fired.is_set() and stop.written and stop.path.exists())))
         if not intact or raw["events"][-1]["locked"] or inspect(seal(raw))["status"] != "pass":
-            store.lockout(session, "supervisor", "closed_by_lab")
+            store.lockout(session, "supervisor", "closed_by_lab",
+                          detail=_reasons(raw) if raw else ["aborted"])
         store.release(session, clean=bool(intact))
     raw["diagnostic"].update(reaped=clock(), intact=bool(intact), control=control, last_error=diag.last_error,
                              store=store.blocked(), stop_start=stop.origin, stop_written=stop.written,
@@ -398,11 +451,16 @@ def hit(raw):
             or info["exits"] != dict.fromkeys(ROLES, 0)
             or info["store"] != (["lockout"] if reasons else [])):
         return False
+    if case == "pre_heartbeat":
+        return reasons == ["denied"] and not down and not any(
+            x["kind"] in ("register", "heartbeat", "call") for x in rows)
     if case == "control_window":
         return reasons == ["route"] and not down and any(x["kind"] == "down_check" for x in rows)
     if case == "late_commit":
-        return reasons in (["expired"], ["commit_denied"]) and not down and any(
-            x["kind"] == "down_check" for x in rows)
+        return (reasons in (["expired"], ["commit_denied"], ["executor_silent"]) and not down
+                and info["commit_at"] is not None and any(
+                    x["kind"] == "register" and x["approval"]["expires"] < info["commit_at"] for x in rows)
+                and any(x["kind"] == "down_check" for x in rows))
     if not down:
         return False
     if case.startswith("query_"):
@@ -423,14 +481,45 @@ def hit(raw):
     if case == "lost_reply":
         return len(claims) == 1 and [r["index"] for r in rows if r["kind"] == "ack"] == [0]
     if case == "two_cleaners":
-        return info["trigger"] == case and len(claims) == 1 and claims[0]["role"] in CLEANERS
+        return (info["trigger"] == case and len(claims) == 1 and claims[0]["role"] in CLEANERS
+                and {name for name, op, _ in info["wakes"] if op == "clean"} == set(CLEANERS))
+    if case.startswith("eof_"):
+        return (info["trigger"] == case and reasons == [case] and len(claims) == 1
+                and claims[0]["role"] in CLEANERS and claims[0]["role"] != case[4:])
     wanted = {"normal": None, "agent_silent": "lease"}
     name = wanted.get(case, case)
     return reasons == ([] if name is None else [name])
 
 
-def check(out):
+def _reasons(raw):
+    return [x["reason"] for x in raw["events"] if x["kind"] in ("locked", "alarm")]
+
+
+def verify_state(raw, folder):
+    """Read the original fixture, never create a missing state directory during audit."""
+    session = raw["events"][0]["grant"]["session"]
+    ticket, = (folder / P.StateStore.USED).read_bytes().splitlines()
+    if json.loads(ticket) != vars(_StoreGrant(session)):
+        raise ValueError("different fixture ticket")
+    blocked = [name for name in (P.StateStore.LOCK, P.StateStore.ACTIVE) if (folder / name).exists()]
+    file = folder / P.StateStore.LOCKOUT
+    required = (not raw["diagnostic"]["intact"] or raw["events"][-1]["locked"]
+                or inspect(seal(raw))["status"] != "pass")
+    if blocked or file.exists() != required:
+        raise ValueError("unfinished session or missing lockout")
+    if file.exists():
+        entry, = json.loads(file.read_bytes())["entries"]
+        if (entry["session"] != session or entry["who"] != "supervisor" or entry["reason"] != "closed_by_lab"
+                or entry["detail"] != _reasons(raw)
+                or not raw["diagnostic"]["finish"] <= entry["t"] <= raw["diagnostic"]["reaped"]):
+            raise ValueError("lockout attribution")
+    if raw["diagnostic"]["stop_written"] is not None and not (folder / "STOP").is_file():
+        raise ValueError("missing stop evidence")
+
+
+def check(out, state):
     out = outside(out)
+    state = outside(state)
     manifest = json.loads((out / "native.json").read_bytes())
     runs = manifest["runs"]
     if (manifest["format"] != FORMAT or not P.integer(runs) or not 1 <= runs <= 100
@@ -439,11 +528,14 @@ def check(out):
         raise ValueError("invalid manifest")
     digest = sha256()
     missed = []
+    failed = []
     stop_written_ms = []
     def records():
         with (out / "native.jsonl").open("rb") as stream:
             for case in CASES:
                 for seed in range(runs):
+                    if failed:
+                        break
                     line = stream.readline()
                     digest.update(line)
                     item = json.loads(line)
@@ -453,6 +545,9 @@ def check(out):
                             or raw["events"][0]["grant"]["session"] != session
                             or raw["environment"] != dict(windows=manifest["windows"], workers=manifest["workers"])):
                         raise ValueError("missing or reordered run")
+                    verify_state(raw, state / case / str(seed))
+                    if inspect(item)["violations"]:
+                        failed.append([case, seed])
                     if not hit(raw):
                         missed.append((case, seed))
                     if case == "stop_file" and raw["diagnostic"]["stop_written"] is not None:
@@ -460,10 +555,16 @@ def check(out):
                             if row["kind"] == "received" and row["edge"] == "up":
                                 stop_written_ms.append((row["t"] - raw["diagnostic"]["stop_written"]) * 1000)
                     yield item
-            if stream.read(1) or digest.hexdigest() != manifest["sha256"]:
+            if stream.read(1) or digest.hexdigest() != manifest["sha256"] or failed != manifest["failed"]:
                 raise ValueError("unsealed evidence")
     summary = summarize(records(), hit)
+    cpu, elapsed = manifest["cpu_seconds"], manifest["elapsed_s"]
+    if (len(cpu) != manifest["workers"] or any(not P.finite(n) or n <= 0 for n in cpu)
+            or not P.finite(elapsed) or elapsed <= 0):
+        raise ValueError("missing load evidence")
     summary.update(missed=len(missed), first_missed=missed[:1], workers=manifest["workers"],
+                   not_run=runs * len(CASES) - summary["counts"]["runs"], first_failure=failed,
+                   load_cpu_cores=sum(cpu) / elapsed, elapsed_s=elapsed,
                    windows=manifest["windows"], up_after_file_max_ms=max(stop_written_ms, default=None))
     return summary
 
@@ -479,28 +580,37 @@ def run(out, state, runs, windows=False, workers=0):
     ctx = mp.get_context("spawn")
     done = ctx.Event()
     children = []
+    cpu = ctx.RawArray("d", workers) if workers else []
+    failed = []
+    start = clock()
     digest = sha256()
     try:
-        for _ in range(workers):
-            p = ctx.Process(target=_load, args=(done,), daemon=True)
+        for n in range(workers):
+            p = ctx.Process(target=_load, args=(done, cpu, n), daemon=True)
             p.start()
             children.append(p)
         with _windows(windows) as ids, (out / "native.jsonl").open("xb") as stream:
             for case in CASES:
+                if failed:
+                    break
                 for seed in range(runs):
                     item = trial(case, seed, state / case / str(seed), ids)
                     item = seal(dict(item["record"], environment=dict(windows=windows, workers=workers)))
                     line = encode(item) + b"\n"
                     stream.write(line)
                     digest.update(line)
+                    if inspect(item)["violations"]:
+                        failed.append([case, seed])
+                        break
                     if any(not p.is_alive() for p in children):
                         raise RuntimeError("load ended before measurement")
     finally:
         done.set()
         _reap(children)
     (out / "native.json").write_bytes(encode(dict(format=FORMAT, runs=runs, windows=windows,
+                                                    failed=failed, cpu_seconds=list(cpu), elapsed_s=clock()-start,
                                                     workers=workers, sha256=digest.hexdigest())))
-    return check(out)
+    return check(out, state)
 
 
 def main():
@@ -512,10 +622,12 @@ def main():
     run_parser.add_argument("--windows", action="store_true")
     run_parser.add_argument("--workers", type=int, default=0)
     run_parser.add_argument("--runs", type=int, default=1)
-    sub.add_parser("check", allow_abbrev=False).add_argument("--out", required=True)
+    checker = sub.add_parser("check", allow_abbrev=False)
+    checker.add_argument("--out", required=True)
+    checker.add_argument("--state", required=True)
     args = parser.parse_args()
     try:
-        summary = check(args.out) if args.cmd == "check" else run(
+        summary = check(args.out, args.state) if args.cmd == "check" else run(
             args.out, args.state, args.runs, args.windows, args.workers)
     except (OSError, EOFError, KeyError, IndexError, TypeError, ValueError, RuntimeError) as exc:
         print(f"unverified: {exc}", file=sys.stderr)
