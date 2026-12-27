@@ -1,5 +1,5 @@
 import { apiRequest, getBaseUrl } from "./client";
-import type { AdminCompanionLog, AdminFight, AdminFightReport, AdminRecording, AdminRecordingReport, AdminUser, AdminUserSummary } from "../types";
+import type { AdminCompanionLog, AdminFight, AdminFightReport, AdminRecording, AdminRecordingReport, AdminUser, AdminUserSummary, BossPractice } from "../types";
 
 /** The read-only admin view: every user's recordings. For anyone but an admin the backend answers 404. */
 export function listAdminRecordings(): Promise<AdminRecording[]> {
@@ -47,4 +47,9 @@ export function listAdminUsers(): Promise<AdminUser[]> {
 /** One user's fights and recordings summed up, read-only. */
 export function getAdminUserSummary(userId: string): Promise<AdminUserSummary> {
   return apiRequest<AdminUserSummary>(`/admin/users/${encodeURIComponent(userId)}/summary`);
+}
+
+/** M7 of one user's fights, per boss, read-only (research/failure_attribution/plan_m7.md). */
+export function getAdminUserPractice(userId: string): Promise<BossPractice[]> {
+  return apiRequest<BossPractice[]>(`/admin/users/${encodeURIComponent(userId)}/practice`);
 }

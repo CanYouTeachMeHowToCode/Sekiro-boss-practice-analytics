@@ -15,6 +15,7 @@ import type { AdminUserSummary } from "../types";
 vi.mock("../api/admin", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/admin")>()),
   getAdminUserSummary: vi.fn(),
+  getAdminUserPractice: vi.fn(),
 }));
 
 vi.mock("../api/bosses", async (importOriginal) => ({
@@ -75,6 +76,7 @@ function renderSummary(language: Language = "en", auth: Partial<AuthState> = { u
 describe("AdminUserSummaryPage", () => {
   beforeEach(() => {
     vi.mocked(bossesApi.getBossById).mockResolvedValue(genichiroWithCounter);
+    vi.mocked(adminApi.getAdminUserPractice).mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -109,6 +111,19 @@ describe("AdminUserSummaryPage", () => {
     expect(within(recordings).queryByText("Hit rate")).not.toBeInTheDocument();
   });
 
+  it("puts the practice suggestions of the user's fights first", async () => {
+    vi.mocked(adminApi.getAdminUserSummary).mockResolvedValue(makeSummary());
+
+    renderSummary("zh");
+
+    const section = (await screen.findByRole("heading", { name: "练习建议（仅管理员）" })).parentElement!;
+    expect(adminApi.getAdminUserPractice).toHaveBeenCalledWith("3");
+    // the user's two fights both predate the per-strike analysis
+    expect(await within(section).findByText("还没有逐击分析的战斗，暂时没有建议。")).toBeInTheDocument();
+    const fights = screen.getByRole("heading", { name: "辅助程序的战斗" });
+    expect(section.compareDocumentPosition(fights) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("says when the user has neither fights nor recordings", async () => {
     vi.mocked(adminApi.getAdminUserSummary).mockResolvedValue(makeSummary({ fights: [], recordings: [] }));
 
@@ -116,6 +131,7 @@ describe("AdminUserSummaryPage", () => {
 
     expect(await screen.findByText("没有分析完的战斗。")).toBeInTheDocument();
     expect(screen.getByText("没有分析完的录像。")).toBeInTheDocument();
+    expect(screen.queryByText("练习建议（仅管理员）")).toBeNull();
   });
 
   it("is not there for anyone but an admin", () => {
@@ -123,6 +139,7 @@ describe("AdminUserSummaryPage", () => {
 
     expect(screen.getByRole("alert")).toHaveTextContent("Page not found.");
     expect(adminApi.getAdminUserSummary).not.toHaveBeenCalled();
+    expect(adminApi.getAdminUserPractice).not.toHaveBeenCalled();
   });
 
   it("says when the user does not exist", async () => {

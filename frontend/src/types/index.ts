@@ -493,3 +493,71 @@ export interface AdminCompanionLog {
 export interface AdminFightReport extends FightReport, FightChecks {
   owner: string;
 }
+
+/** A place in a move occurrence as the site numbers it: Strike n or Shot n, counted apart (utils/hits.ts). */
+export interface StrikePosition {
+  kind: "strike" | "shot";
+  number: number;
+  count: number;
+}
+
+/** What Wolf did on the first strike that caused a failure, at one place, and what that rests on. A failure whose first
+ * cause has no certain place has neither: kind, number and response null, source unverified. */
+export interface PositionResponse {
+  kind: "strike" | "shot" | null;
+  number: number | null;
+  response: string | null;
+  source: "verdict" | "inferred" | "unverified";
+  count: number;
+}
+
+/** One move's occurrences by M7 (research/failure_attribution/plan_m7.md): move_id null for the occurrences whose move
+ * is not certain. */
+export interface MovePractice {
+  move_id: string | null;
+  occurrences: number;
+  m6_hits: number;
+  counts: Record<string, number>;
+  success: number;
+  denominator: number;
+  rate: number | null;
+  positions: StrikePosition[];
+  unknown_positions: number;
+  focus: StrikePosition | null;
+  responses: PositionResponse[];
+}
+
+/** The response on the focus strike that holds a strict majority of the failures there (count of focus.count). */
+export interface FocusResponse {
+  response: string;
+  source: "verdict" | "inferred";
+  count: number;
+}
+
+/** A move to practise first, with only the facts that reach their thresholds (plan_m7.md, D2-D4 and D8): success =
+ * perfect + guarded + avoided (inferred) + out_of_reach, denominator = success + failed + unhandled. */
+export interface Recommendation {
+  move_id: string;
+  occurrences: number;
+  failed: number;
+  unhandled: number;
+  perfect: number;
+  guarded: number;
+  avoided: number;
+  out_of_reach: number;
+  success: number;
+  denominator: number;
+  rate: number;
+  focus: StrikePosition | null;
+  focus_response: FocusResponse | null;
+}
+
+/** M7 of one boss's fights with the per-hit analysis: an administrator's only for now (plan_m7.md, D6). */
+export interface BossPractice {
+  boss_id: string;
+  rule: string;
+  fights: number;
+  failures_without_strike: number;
+  moves: MovePractice[];
+  recommendations: Recommendation[];
+}

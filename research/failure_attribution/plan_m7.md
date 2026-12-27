@@ -1,6 +1,6 @@
 # V4 M7 计划：练习建议
 
-**状态：D1–D7 你已定（2026-12-25）。** 第 1、2 步做完（2026-12-26，`feature/m7-rules`、`feature/m7-backend`，见第 4 节下面的记录）。第 3 步的排序已实现，措辞草案等你审（第 4 节下面）。
+**状态：D1–D8 你已定（2026-12-25、26）。** 第 1–3 步做完（2026-12-26，`feature/m7-rules`、`feature/m7-backend`、`feature/m7-recommend`，见第 4 节下面的记录），第 3 步的措辞你审过。第 4 步的页面做完（`feature/m7-pages`），下一步是你在真实数据上逐条看（第 5 步）。
 
 ## 1. 要做什么
 
@@ -59,7 +59,7 @@
 - **镜像**：后端镜像改成从仓库根目录构建，带上分析包的 `gamelog`（只用标准库，没有数据文件夹）；CI 的 docker 任务检查容器里能导入 M7 规则。
 - **验收**：在四份公开节选上，接口的数字和研究工具直接分析的完全一致（每个 Boss、每一招的全部字段）；权限三种身份都测了（本人、他人、管理员），见 `backend/tests/test_practice.py`。
 
-### 第 3 步：排序和措辞（草案，等你审）
+### 第 3 步：排序和措辞（你审过，2026-12-26）
 
 **排序**（已实现：`m7_rules.recommend()`，后端在 M7 接口里每个 Boss 带上 `recommendations`）：只排招式确定、成功加失手至少 5 次、并且至少失手 1 次的招；失手多的在前，失手一样时化解率低的在前，再一样按招式的标识；每个 Boss 最多 3 条（D2、D3）。每条只带达到门槛的事实（D4）：
 
@@ -75,6 +75,7 @@
 小节开头（一次）：按失手次数排，只排成功加失手至少 5 次的招，每个 Boss 最多 3 条。化解率 = 成功 ÷（成功 + 失手 + 未化解）；没碰到、连带、待核和没有代价的接触不计。只能躲开或适合躲开的动作（比如爆竹、抓取、危·下段和雷电），没碰到你就算化解。
 每个 Boss：依据：{场数} 场有逐击分析的战斗。
 1. {招式}：来了 {出招} 次，失手 {失手} 次。
+   （计入化解率的次数和出招次数不同时：来了 {出招} 次（{分母} 次计入化解率），失手 {失手} 次。）
    化解率 {百分比}%（{成功}/{分母}）：完美 {a}、格挡 {b}、躲开 {c}（推断）、没碰到你 {e}；失手 {失手}、未化解 {u}。
    失手过半在第 {k} 下（{这一下}/{失手}）。            ← 射击写“第 {k} 发”
    那一下的应对：{应对}（游戏判定 | 推断），{次数}/{这一下}。
@@ -88,6 +89,7 @@
 Once: Ranked by failures; only moves with at least 5 successes and failures together are ranked, 3 per boss at most. Rate = successes ÷ (successes + failures + unhandled); strikes that missed you, punishes, strikes to check and contacts that cost nothing are left out. For actions you can only escape, or are best escaped (firecrackers, grabs, perilous sweeps, lightning), not being reached counts as handled.
 Per boss: Based on {fights} fights with the per-strike analysis.
 1. {move}: came {n} times, failed {failed}.
+   (when the rate counts fewer: came {n} times ({denominator} counted in the rate), failed {failed}.)
    Handled {pct}% ({success} of {denominator}): {a} perfect, {b} guarded, {c} avoided (inferred), {e} out of reach; {failed} failed, {u} unhandled.
    More than half of the failures were at Strike {k} ({there} of {failed}).      ← Shot {k} for a shot
    Your response there: {response} (game verdict | inferred), {count} of {there}.
@@ -95,7 +97,17 @@ Per boss: Based on {fights} fights with the per-strike analysis.
 None qualifies: No move has 5 successes and failures together yet, so there is no suggestion.
 ```
 
+**你审过（2026-12-26）**：整体写法照上面；出招次数和计入化解率的次数不同时写明计入了几次（比如枭之瞬移来了 34 次，只有 11 次计入）。程序按“两者不同就写”判断，不设“相差很多”的门槛，免得多一个说不清的数。
+
 应对的名字用网站现有的（弹开、格挡、垫步、跳、进攻、没有动作……）。百分比取整，括号里的分数让每个数都能对回去。用你和测试者A 战斗的样例在本机（`.sekiro-research/work/m7_step3/建议样例.md`，含测试者数据，不进仓库）。
+
+### 第 4 步做了什么（2026-12-26）
+
+- **页面**：你自己的战斗汇总页和管理员看某个用户的汇总页，在页面说明下面、各 Boss 的汇总上面加了“练习建议（仅管理员）”一节（D6）：先是上面那段说明（一次），然后按汇总页的 Boss 顺序，每个 Boss 一个小标题、“依据：N 场有逐击分析的战斗。”和最多 3 条建议。每条的招式名链到招式表；只写达到门槛的句子，为 0 的项不写；应对文字从招式表取。措辞在 `frontend/src/i18n/messages.ts`（`practice.*`），中英文各一份。
+- **只给管理员**：页面只在管理员登录时请求 M7 接口（`GET /api/fights/practice`、`GET /api/admin/users/{id}/practice`），别人的页面不请求，也不显示这一节；接口对别人照旧 404。
+- **旧战斗**：一个 Boss 的战斗都在逐击分析之前分析的，写“还没有逐击分析的战斗，暂时没有建议。”；有逐击但没有够格的招，写第 3 步的“没有够格的招”那句。加载中和加载失败各有一句，不影响页面其余部分。
+- **措辞的两处小处理**：射击那一下写“那一发的应对”（下段是“那一下”）；“第 12 下 / Strike 12”不在中间断行。
+- **验收**：前端测试 212 个（新加组件测试 5 个，两个页面各加了管理员、非管理员的情况），类型检查、lint、构建通过；集成测试 14 个通过，其中真实后端上：本人（非管理员）拿 M7 是 404；管理员看这个用户，1 场、规则 `m7-e-v2`、各招出招次数加起来等于报告的出招数、失手加起来等于报告的失败数，管理员自己的是空的。窄屏：真实前端和样式，390 和 1440 px、中英文、测试者和管理员共 24 种组合，页面都不比屏幕宽（建议用最长的招式名和四位数的次数压过）；测试者的页面没有请求 M7 接口。
 
 ## 5. 风险
 
