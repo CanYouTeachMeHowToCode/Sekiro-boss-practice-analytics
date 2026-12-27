@@ -1,6 +1,6 @@
 # Sekiro Agent
 
-**Research prototype · A0 offline replay (complete) · A1 shadow mode (live run passed 2026-12-20) · A2 perfect deflects (dry runs only, full live combo pending) · A2.1 no-device executor (simulation only, [Claude Code 建议收尾，待负责人验收](A2_1_CLOSURE.md)) · Genichiro, Way of Tomoe**
+**Research prototype · A0 offline replay (complete) · A1 shadow mode (live run passed 2026-12-20) · A2 perfect deflects (dry runs only, full live combo pending) · A2.1 no-device executor (simulation only, [负责人已正式验收](A2_1_CLOSURE.md)) · Genichiro, Way of Tomoe**
 
 Can we warn about an upcoming attack using only the frames seen so far, then cancel the pending response if the boss changes course?
 
@@ -221,9 +221,13 @@ The round 2 review covered ten development logs. Of 21 presses during 46 guard r
 
 ## A2.1: the no-device executor (simulation only)
 
-**2026-12-26 · [Claude Code 建议收尾，待负责人验收](A2_1_CLOSURE.md)。** See the [R6 handoff](A2_1_R6_HANDOFF.md) and [independent Windows review of R6](reviews/A2_1_R6_Claude.md). The closure changes one test assertion and documentation only. The Windows harness uses only a simulated key, target and desktop. There is no real input option, game connection or link to A2 live.
+**2026-12-26 · [负责人已正式验收 A2.1，仅限模拟输入](A2_1_CLOSURE.md#负责人验收决定)。** The owner accepted the simulated input safeguards and the test assertion fix at `3e849e5`. See the [R6 handoff](A2_1_R6_HANDOFF.md) and [independent Windows review of R6](reviews/A2_1_R6_Claude.md). The Windows harness uses only a simulated key, target and desktop. There is no real input option, game connection or link to A2 live.
 
-The simulator orders foreground changes, new samples, cancellations, stops, fences and delivery on one lock. A forwarded approval can be consumed once. The supervisor checks the executor's send journal before accepting progress. Cleanup consults the device even when the intent journal is lost, and attempts release before waiting for storage. Unknown process identity blocks recovery. The default silence threshold is still two slots while a hold is possible. Three slots are a comparison only. The local deadline and the 41.67 ms silence bound still apply.
+**Real input requires separate owner authorization.** Before enabling it, [address three risks](A2_1_CLOSURE.md#真实发键前的风险) involving a blocked shared device service, a failed release followed by repeated query failures, and device checks before the first heartbeat. A run without sealed evidence stays incomplete. A verified alarm alone cannot establish that a key was released.
+
+The simulator orders foreground changes, new samples, cancellations, stops, fences and delivery on one lock. A new heartbeat invalidates an unused approval even if the plan is unchanged. Each approval can be consumed once. The supervisor checks the executor's send journal before accepting progress. Cleanup consults the device even when the intent journal is lost, and attempts release before waiting for storage. Unknown process identity blocks recovery.
+
+The supervisor and guardian retain their respective 6.5 ms and 6 ms leads for release. The executor silence threshold remains two slots while a press is pending or a key may be held. Three slots are for comparison only. The owner accepted the observed false stops under full load for this simulation stage. The local deadline and the 41.67 ms silence bound still apply.
 
 The R6 checker uses `a2.1-sim-v6` evidence. Use the checker at b5450ca for [v5](A2_1_R5_HANDOFF.md), 82d299e for [v4](A2_1_R4_HANDOFF.md) and d69d0d8 for [v3](A2_1_HANDOFF.md). The release-only guardian follows the receiver's press and the supervisor's last validated progress independently. A new interpreter must match its spawning handle before arming. Termination cells require a confirmed process loss and, while held, a cleanup before the planned release. A protocol pass can include a verified alarm and a held simulated key. Report `release_verified`, `alarm_verified` and `alarm_only` separately. The simulator's direct access to the source signal and receiver history is a test assumption.
 
