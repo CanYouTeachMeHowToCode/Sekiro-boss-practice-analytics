@@ -8,6 +8,8 @@ A0 replays an existing fight log. It reports when an attack window is approachin
 
 中文导读 ｜ 第一阶段只用巴流弦一郎的旧日志验证逐帧预警。最终目标是让高层策略选择战术，规则控制器把握时机，M8 在战后评估。[设计与验收](ARCHITECTURE.md)
 
+**A2.2 · [Right-button safety lab](A2_2.md) · zero output, pending independent Windows review.** Each synthetic session has one press opportunity. All edges are in-memory records. No system input or game connection is available in this lab.
+
 ## A fight worth replaying
 
 In the [20-second Tomoe fixture](../../backend/tests/data/tomoe_mortal_blade.csv.gz), animation `3004` starts near 14.00 s. It stops advancing at 0.25 s when `3101` appears. The first two attack windows would open at 0.80 s and 1.20 s. A timer scheduled at animation start would warn twice about attacks that never came.
