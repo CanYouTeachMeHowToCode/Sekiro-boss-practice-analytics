@@ -6,9 +6,11 @@ Can we warn about an upcoming attack using only the frames seen so far, then can
 
 A0 replays an existing fight log. It reports when an attack window is approaching and whether the animation eventually reaches it. A1 runs the same tracker on the running game, read-only, and records what the agent would do for one attack. A2 proposes a virtual press and release for each eligible hit. All three paths leave the controls to the player. The Windows companion stays read-only.
 
+[A 系列开发接续](A_SERIES.md) · [A2 进度与 Windows 验证](A2_PROGRESS.md)
+
 中文导读 ｜ 第一阶段只用巴流弦一郎的旧日志验证逐帧预警。最终目标是让高层策略选择战术，规则控制器把握时机，M8 在战后评估。[设计与验收](ARCHITECTURE.md)
 
-**A2.2 · [Right-button safety lab](A2_2.md) · zero output, native Windows results pending.** Each synthetic session has one press opportunity. The separate [3004 rehearsal](a2_combo.py) checks a pair of virtual decisions on one playback. Neither path can send system input. See the [remaining A2 work and evidence](A2_PROGRESS.md).
+**A2.2 · [Right-button safety lab](A2_2.md) · native Windows zero-output validation complete, owner acceptance pending.** Each synthetic session has one press opportunity. The separate [3004 rehearsal](a2_combo.py) checks a pair of virtual decisions on one playback. Neither path can send system input. See the [remaining A2 work and evidence](A2_PROGRESS.md).
 
 ## A fight worth replaying
 
@@ -215,7 +217,7 @@ The owner started A2 on 2026-12-20, after the live A1 run was checked, for offli
 1. **A separate local controller.** Not the companion, not this package's shadow. Dry by default; sending needs the owner's authorisation for that session.
 2. **Stopping first.** A manual stop, losing focus or the target, stale observations and the process ending cancel what is pending and release every input.
 3. **Input calibration.** The shortest hold the game always reads, the release-to-next-press gap and the delay from a press to Wolf's guard animation, as distributions.
-4. **`3004`'s first hit, then both hits of one play.** Every attempt is kept: missed, not sent, early, late, guard, hit, no contact, the owner stepping in. A first success and stability across fights are reported apart.
+4. **Both hits of the same `3004` playback.** The first combat trial targets two independent perfect deflects by the Agent (owner decision, 2026-12-26). It requires separate authorization after device verification and calibration. Keep every attempt, including late or missed inputs, guards, hits, no contact and player intervention. Report the first success separately from stability across fights.
 
 The owner's files and development logs support a short press. All 76 observed releases began at 0.299 s or later. Pressing again during a raise that touched nothing incurred a penalty in 42 of 43 cases. There was no penalty in 22 re-presses after release or 116 after a melee deflect. The five complete December 9 pairs and one December 20 pair show the player deflecting twice with a protected re-raise. The other December 20 pair began with a guard, followed by a direct raise and a player deflect.
 
@@ -259,7 +261,7 @@ python -m pytest -q research/sekiro_agent/tests
 ## Where this goes
 
 1. **Observe.** Replay logs (A0, complete), then run in shadow mode (A1, complete: one live run passed on 2026-12-20) with decisions recorded only. Player inputs are not read yet; Wolf's animations are.
-2. **Act.** Calibrate input with a separate local controller, then perfect-deflect one attack, `3004`: its first hit, then both (a guard counts as a failure). Evaluate melee defense, aiming for 95% on common attacks, with projectiles and rare moves as a separate task. Start conservative single attacks once basic defense and safe stopping hold up, then win the rematch independently. Keep all active controls outside the companion.
+2. **Act.** Calibrate input with a separate local controller, then perfect-deflect both hits of a single `3004` playback. A guard counts as a failure. Evaluate melee defense, aiming for 95% on common attacks, with projectiles and rare moves as a separate task. Start conservative single attacks once basic defense and safe stopping hold up, then win the rematch independently. Keep all active controls outside the companion.
 3. **First no-damage win (A8, planned).** Beat the Way of Tomoe rematch once on its own, without Wolf losing HP. This follows the first independent win and runs in parallel with the post-fight evaluation (A7). It does not wait for the projectile and rare-move task (A4) or for automatic re-entry, which comes before unattended batches. A first no-damage win and consistent no-damage play are judged separately. [Test plan and modes](ARCHITECTURE.md)
 4. **Learn if useful.** Compare a learned tactical policy against a frozen rule policy with the same observations, controller and test protocol. Keep deterministic timing and arbitration in both versions.
 
