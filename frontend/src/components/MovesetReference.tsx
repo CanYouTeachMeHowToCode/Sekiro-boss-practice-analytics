@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
+import { moveClipUrl } from "../api/bosses";
+import { AuthContext } from "../auth/authContext";
 import { moveName, moveText, phaseName } from "../i18n/content";
 import { useLanguage } from "../i18n/language";
 import type { Boss, BossMove } from "../types";
@@ -21,9 +23,43 @@ function MoveTitle({ move }: { move: BossMove }) {
   return <strong>{name}</strong>;
 }
 
+/** A move's clip (owner, 2026-12-27): game footage from the owner's own recordings, for a logged-in user only during the
+ * private test, muted. It loads only when opened, and loops so the move can be watched again. A move that shows another
+ * move's clip says so (Tomoe Genichiro's moves are castle Genichiro's phase 3). */
+function MoveClip({ bossId, move }: { bossId: string; move: BossMove }) {
+  const { t } = useLanguage();
+  const [open, setOpen] = useState(false);
+  const [failed, setFailed] = useState(false);
+  return (
+    <div className="move-clip">
+      <button type="button" className="move-clip-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? t("moveset.clip.hide") : t("moveset.clip.watch")}
+      </button>
+      {move.clip_same_as && <span className="move-clip-note">{t("moveset.clip.sameAsCastlePhase3")}</span>}
+      {open &&
+        (failed ? (
+          <p className="move-clip-error">{t("moveset.clip.error")}</p>
+        ) : (
+          <video
+            src={moveClipUrl(bossId, move.id)}
+            muted
+            loop
+            autoPlay
+            playsInline
+            controls
+            preload="auto"
+            onError={() => setFailed(true)}
+          />
+        ))}
+    </div>
+  );
+}
+
 export default function MovesetReference({ boss }: { boss: Boss }) {
   const { language, t } = useLanguage();
   const [target, setTarget] = useState<string | null>(null);
+  // the clips are for logged-in users only; the moveset itself is for everyone (and renders without an AuthProvider)
+  const loggedIn = useContext(AuthContext)?.user != null;
 
   // a link to one move (a fight report's, /bosses/<boss>/moves#move-<id>) scrolls to it and marks it for a moment
   useEffect(() => {
@@ -60,6 +96,7 @@ export default function MovesetReference({ boss }: { boss: Boss }) {
                   className={target === moveAnchor(move.id) ? "moveset-target" : undefined}
                 >
                   <MoveTitle move={move} />
+                  {loggedIn && move.has_clip && <MoveClip bossId={boss.id} move={move} />}
                   {description && <p>{description}</p>}
                   {telegraph && <p className="telegraph">{t("moveset.telegraph", { text: telegraph })}</p>}
                   {counter && <p className="counter">{t("moveset.counter", { text: counter })}</p>}

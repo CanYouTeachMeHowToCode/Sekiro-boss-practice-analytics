@@ -55,6 +55,17 @@ Upload the analysis data folder (`analysis/README.md`, about 820 MB since versio
 gcloud compute scp --recurse <folder>/* sekiro-test:/srv/sekiro/analysis-data/ --zone=$ZONE
 ```
 
+Upload the moveset's clips the same way (about 100 MB; game footage, so never in the repository or the image). The
+folder holds one `<sha256>.mp4` per clip that `backend/seed/move_clips.json` lists, and `.env` names it in `MOVE_CLIPS`.
+Each file's SHA-256 must equal its name: the backend finds a move's clip by the hash in the database, and a file that
+is missing only means that move shows no clip.
+
+```bash
+gcloud compute ssh sekiro-test --zone=$ZONE --command "mkdir -p /srv/sekiro/move-clips"
+gcloud compute scp <folder>/*.mp4 sekiro-test:/srv/sekiro/move-clips/ --zone=$ZONE
+gcloud compute ssh sekiro-test --zone=$ZONE --command "cd /srv/sekiro/move-clips && for f in *.mp4; do [ \"\$(sha256sum \$f | cut -c1-64).mp4\" = \"\$f\" ] || echo BAD \$f; done"
+```
+
 ## 3. Deploy and check
 
 ```bash

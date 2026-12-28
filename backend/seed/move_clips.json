@@ -1,0 +1,392 @@
+[
+ {
+  "boss": "genichiro-ashina",
+  "move": "perilous-attack-follow-up",
+  "sha256": "32e76dd1484947c70429540cb20eadf8ec8916eef746fe7fe4d2b38e38756a22"
+ },
+ {
+  "boss": "genichiro-ashina",
+  "move": "perilous-attack-follow-up-phase-2",
+  "sha256": "e272ba1629591e3edae30651e0bcfa37e1a419227430f12ffa74f80e525c512e"
+ },
+ {
+  "boss": "genichiro-ashina",
+  "move": "perilous-attack",
+  "sha256": "495b6703b1a76717d7f866c863ac9cdd678bb4268346d55ff1b5478a3716b2c7"
+ },
+ {
+  "boss": "genichiro-ashina",
+  "move": "perilous-grab",
+  "sha256": "2633bf1843b6eb1c8de71437d7718db289e65ae232dc2651d4b595aa8d058421"
+ },
+ {
+  "boss": "genichiro-ashina",
+  "move": "floating-passage",
+  "sha256": "5e815b72c753f303b43799a8ce572a3a833c8d89eb817443d615551b3fce44c2"
+ },
+ {
+  "boss": "genichiro-ashina",
+  "move": "guard-breaking-shot",
+  "sha256": "89419ab5a07d6fcbb87fc5f9b3c5e022bc3aa3133f3e94a2ed305f87568b0b4f"
+ },
+ {
+  "boss": "genichiro-ashina",
+  "move": "hawk-shot",
+  "sha256": "dddde23c6db844d19ba575b516af868c0a87f263f0e92b0a6f963b699dc2f270"
+ },
+ {
+  "boss": "genichiro-ashina",
+  "move": "two-hit-combo",
+  "sha256": "a0a865825c39b15ea8341aaef9a1cfa77f91b07ed6d15959a9ea160d564b1147"
+ },
+ {
+  "boss": "genichiro-ashina",
+  "move": "deflect-counter-slash",
+  "sha256": "503273611187039367322ad772b8465e74f246d54dc80acc86fdeb71e12e4e52"
+ },
+ {
+  "boss": "genichiro-ashina",
+  "move": "deaths-thrust",
+  "sha256": "b1622f02383fd30fdd336c3f52bebec623f7f05fac91134c629a78b31a1f2958"
+ },
+ {
+  "boss": "genichiro-ashina",
+  "move": "floating-passage-phase-3",
+  "sha256": "a736bdbf659e0159fde57357ce1bcbcfe145e9de47694941de6d23d5b6c50395"
+ },
+ {
+  "boss": "genichiro-ashina",
+  "move": "perilous-attack-follow-up-phase-3",
+  "sha256": "8bbadcc2c8ee02a5c87fc57ea7abd1bad2045b782a0165c420209b398d45c471"
+ },
+ {
+  "boss": "genichiro-ashina",
+  "move": "perilous-grab-phase-3",
+  "sha256": "3c5c3edfccbcdff35c0dbc96bab1b5ae8a0037c822463f8e4e58bb7a917346e6"
+ },
+ {
+  "boss": "genichiro-ashina",
+  "move": "lightning-of-tomoe-shot",
+  "sha256": "f1d58dad5d2aad4e3ceb65e157a7a6b17a1d3232ac5e5c31ce23f00496f590d3"
+ },
+ {
+  "boss": "genichiro-ashina",
+  "move": "lightning-of-tomoe-slash",
+  "sha256": "b54465cc72393bbf9fd2e8de885c7359db117e392880d7e9737458de0e8538d2"
+ },
+ {
+  "boss": "genichiro-ashina",
+  "move": "lightning-of-tomoe-smash",
+  "sha256": "d2886c1f25950842f6af585cdf924cf44ac8342f05b79aa704ba86382cc0f6ff"
+ },
+ {
+  "boss": "genichiro-ashina",
+  "move": "closing-tide",
+  "sha256": "55742b78ff32b49169240267d9c708c6385f2bcdd568d3a53888b30152c6b09c"
+ },
+ {
+  "boss": "genichiro-ashina",
+  "move": "perilous-thrust",
+  "sha256": "505c80a84cc7900856069e49cde9ed3c06a552a61e606f083f6def2fcd8a1089"
+ },
+ {
+  "boss": "genichiro-ashina",
+  "move": "perilous-sweep",
+  "sha256": "0141486cb261d50449afd5365aff70f4cf0eff68b847615ade37f9d023803e06"
+ },
+ {
+  "boss": "genichiro-ashina",
+  "move": "advance",
+  "sha256": "ac5f5d6542e2eeb5a42303429d9a577fa26a2bfddbdcdceb54c46417cb7d10cc"
+ },
+ {
+  "boss": "genichiro-ashina",
+  "move": "chasing-slice",
+  "sha256": "25fd3fc0bc87e51e4b6f0dfedef14a88bf029e89ea606a3e584bc7ff5a4e2134"
+ },
+ {
+  "boss": "genichiro-ashina",
+  "move": "receding-tide",
+  "sha256": "7525c2d301bc5a31f6a56cc2e78ae7a75fdc101994bfa0149384de8305099625"
+ },
+ {
+  "boss": "genichiro-ashina",
+  "move": "slash-combo",
+  "sha256": "939af0ad5d0e2aba871c330838e901f63c1e16a6d5887854a6546f55ebd8d393"
+ },
+ {
+  "boss": "genichiro-ashina",
+  "move": "horizontal-slash",
+  "sha256": "6de5f0b10d47b1bf23284570eb901755fc512a85c203746312408b3e8d7a7cb6"
+ },
+ {
+  "boss": "genichiro-ashina",
+  "move": "counter-slash",
+  "sha256": "4a5e8a15efcc0e1485821690e5929ff9c5c2733b12b58ffa77ab42e40840863e"
+ },
+ {
+  "boss": "genichiro-ashina",
+  "move": "arrow-shot",
+  "sha256": "d27414c45b7a9d8e72137feeb7a368f4b6d91f66cd1bf1ed180fb52af04dcc89"
+ },
+ {
+  "boss": "genichiro-way-of-tomoe",
+  "move": "slash-combo",
+  "same_as": "genichiro-ashina/slash-combo"
+ },
+ {
+  "boss": "genichiro-way-of-tomoe",
+  "move": "advance",
+  "same_as": "genichiro-ashina/advance"
+ },
+ {
+  "boss": "genichiro-way-of-tomoe",
+  "move": "horizontal-slash",
+  "same_as": "genichiro-ashina/horizontal-slash"
+ },
+ {
+  "boss": "genichiro-way-of-tomoe",
+  "move": "chasing-slice",
+  "same_as": "genichiro-ashina/chasing-slice"
+ },
+ {
+  "boss": "genichiro-way-of-tomoe",
+  "move": "perilous-sweep",
+  "same_as": "genichiro-ashina/perilous-sweep"
+ },
+ {
+  "boss": "genichiro-way-of-tomoe",
+  "move": "deaths-thrust",
+  "same_as": "genichiro-ashina/deaths-thrust"
+ },
+ {
+  "boss": "genichiro-way-of-tomoe",
+  "move": "perilous-grab",
+  "same_as": "genichiro-ashina/perilous-grab-phase-3"
+ },
+ {
+  "boss": "genichiro-way-of-tomoe",
+  "move": "arrow-shot",
+  "same_as": "genichiro-ashina/arrow-shot"
+ },
+ {
+  "boss": "genichiro-way-of-tomoe",
+  "move": "closing-tide",
+  "same_as": "genichiro-ashina/closing-tide"
+ },
+ {
+  "boss": "genichiro-way-of-tomoe",
+  "move": "receding-tide",
+  "same_as": "genichiro-ashina/receding-tide"
+ },
+ {
+  "boss": "genichiro-way-of-tomoe",
+  "move": "perilous-thrust",
+  "same_as": "genichiro-ashina/perilous-thrust"
+ },
+ {
+  "boss": "genichiro-way-of-tomoe",
+  "move": "floating-passage",
+  "same_as": "genichiro-ashina/floating-passage-phase-3"
+ },
+ {
+  "boss": "genichiro-way-of-tomoe",
+  "move": "perilous-attack-follow-up",
+  "same_as": "genichiro-ashina/perilous-attack-follow-up-phase-3"
+ },
+ {
+  "boss": "genichiro-way-of-tomoe",
+  "move": "counter-slash",
+  "same_as": "genichiro-ashina/counter-slash"
+ },
+ {
+  "boss": "genichiro-way-of-tomoe",
+  "move": "mortal-blade",
+  "sha256": "3dd4c1459ffec0e6829f74dfe5b0604f1556a274c8405d1d38fbc1cf145a4e5d"
+ },
+ {
+  "boss": "genichiro-way-of-tomoe",
+  "move": "two-hit-combo",
+  "same_as": "genichiro-ashina/two-hit-combo"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "dragon-flash",
+  "sha256": "30fc4d3ae942e53fda1f1e691258e4d28de2e44eea37ce8a79d67aed3aef77a9"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "cross-cut-short-perilous-sweep",
+  "sha256": "ea151cf277a74d16a6f7713d48e5d44e2eadccf4ea888323fdb23980b9d0a15a"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "ichimonji-double",
+  "sha256": "7a646a6ca2c5af0aff679049ab1cb2b4f854b24081a9ad3238cfefadd2e07733"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "distance-slash",
+  "sha256": "770e8c0cd7e6661414bdf2915c1ca222c90834e28f4fc038ce9b34c798204e30"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "mangetsu",
+  "sha256": "4897504d9c5e7f22b81c43cbc44214d1b08e82e274dcdca5b77bddc108243084"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "slash-combo",
+  "sha256": "9fb8394a3ebfda775e56a2483a7569fe13288b29c4f372b17de18ed444735372"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "perilous-thrust",
+  "sha256": "f24d7a0d398d52f0ea062ad4faab54b345d2e908e788e0df57360df77005b865"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "dashing-slash",
+  "sha256": "bd2a09375a23ec8550c5e7c073a07f401d63b0d5e56e45eafc9cf53699ee6cd6"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "ichimonji-follow-up",
+  "sha256": "cc4a630f1307ff2ae92603da246f121127e4ad2e589d29656d5acffe05b7e0fe"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "side-on-slash",
+  "sha256": "95cab21029cab27ca2a79b9957752fff25f3b3a28cda733348c7cf83b4d6f778"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "turning-slash",
+  "sha256": "5b826bd14248e69d6b1bf6cdb3ad82d94cc83d5dfc30d0aaff315a85619bd718"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "counter-slash",
+  "sha256": "0795620459403e4ec4a3f51afbf401cc0ffa44d675a44c168d99027a0eb08719"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "hard-deflect-slash",
+  "sha256": "36134cf9f2dfe25462a30fe8677a4a5680fd06d7cb9b0425efecc3b0e16f917c"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "light-deflect-vertical-slash",
+  "sha256": "1b8a56bd5911eb540f0d5dae03c0bf007283f4be544e35185f7363cc109dbc54"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "spear-retrieval-spin",
+  "sha256": "994ab8f75cd72a868e06601c0bad90e57327ad33aa05094ad7bca0a9bf9e9e95"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "dragon-flash-two-shockwaves",
+  "sha256": "e84b8bca3913aa374d7ebb95a9970a8ca992e382e6d53ff5e5d9666b755328c9"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "leaping-slam",
+  "sha256": "e045d0ea9d3423d09a50c16e555a6e639ab4d2cb3427e84bc5fd59c559cbda79"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "retreating-sweep",
+  "sha256": "01fd1ccc4ba7438266502c45044624e177c275fbadc38ba08576f380509adfe2"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "quad-shot",
+  "sha256": "da4152f119ff0f840ff18190d58ccb5701e0c6d797e13dad97a1440df17d677b"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "lightning-cleave",
+  "sha256": "623d5e4a836dc6a170f865ea7dfde610a71b4bbc57d0ac94fa29f9562d8e89e0"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "lightning-sweep",
+  "sha256": "ca8d10c1431b4016097c52ccb2330970fb672a001de2d3b2df397fda2eafb9a8"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "ichimonji-double-phases-2-3",
+  "sha256": "e56c7484b732d168fff402ca4aacd3c2833cda3499ddcb4fa164db465b4611ce"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "leaping-slam-follow-up",
+  "sha256": "304043f1f02a5f9ff6ec208a3af544339a6795893f904fb27e11464eaaf5b10b"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "spear-smash",
+  "sha256": "289962910cbeb736e45c0062e9d7ca8464c476c891747305abe5823c285f0557"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "slash-combo-phases-2-3",
+  "sha256": "3495406c4a008cb8676bba9378b0257d0d42bdd29ca79115f4ed28dfc43d15ce"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "powerful-shot",
+  "sha256": "cf1ce24e0a7c1b268c2b178707c5532902eefe638677a24adadd2e58cdfbcc98"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "perilous-thrust-phases-2-3",
+  "sha256": "463f3167596bc57a520f23e8a92c6933709871193bcaed0fe45b92a8ec21e165"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "perilous-sweep-phases-2-3",
+  "sha256": "c9f1b2c2b203ee79759181a03b15cef5b1a88d88c528b653a6a3a067a7e3116f"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "close-leaping-stab",
+  "sha256": "067a6b05807800a062a06db303b5ba518522f1bbb05baff6824c001cda4a1705"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "counter-slash-sword-spear",
+  "sha256": "b642c483fe2a7e2b70c041af561051d40d3cafbc0b4e9ffe418be66aeb6e163d"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "counter-slash-spear",
+  "sha256": "a0528033d841bbd375dc4e379a7ccfe26aadecef5a0c8840363a453f475627a1"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "thrust-spear-pull",
+  "sha256": "d1620ba1ab4d67d5b2440628a48af2fa663353b0b660758940eb2be48bc28bf9"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "floating-passage-spear",
+  "sha256": "a723052f8f1ffa876d55579e5e5f28cb8a8971be327cfa2cc0b439c4f02674b2"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "mangetsu-phases-2-3",
+  "sha256": "9e17b3d6e836d7494c17e714c45efb58115b898b3abb51c258924d96175dca20"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "pursuing-slash",
+  "sha256": "ef250121d4488bd3a290150b08397ce089efeac07e6e2099a88cb2e2ba6cf794"
+ },
+ {
+  "boss": "isshin-sword-saint",
+  "move": "counter-slash-sword",
+  "sha256": "e4207bcc58a0e5c0efd595b17e67b62d6baaf33382974538bfe524c8cfe432bd"
+ }
+]

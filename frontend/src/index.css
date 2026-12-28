@@ -1299,6 +1299,26 @@ a:hover {
   font-size: 0.9rem;
 }
 
+/* a move's clip on the moveset: opened on demand, never wider than the column */
+.move-clip {
+  margin: 0.35rem 0;
+}
+
+.move-clip-note {
+  margin-left: 0.6rem;
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+}
+
+.move-clip video {
+  display: block;
+  width: 100%;
+  max-width: 640px;
+  margin-top: 0.4rem;
+  border-radius: 4px;
+  background: #000;
+}
+
 .failure-chart {
   margin: 0;
   padding: 1rem;

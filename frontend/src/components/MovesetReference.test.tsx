@@ -1,6 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import MovesetReference from "./MovesetReference";
+import { withAuth } from "../auth/testAuth";
 import { withLanguage } from "../i18n/testLanguage";
 import type { Boss } from "../types";
 
@@ -31,6 +32,8 @@ const boss: Boss = {
           name_zh: "秘传·龙闪",
           name_zh_source: "wiki",
           name_zh_source_url: "https://wiki.biligame.com/sekiro/dragon-flash",
+          has_clip: false,
+          clip_same_as: null,
           description_zh: "向下斩击放出一道剑气。",
           telegraph_zh: "刀柄上闪过一道光。",
           counter_zh: "弹开第一道剑气。",
@@ -49,6 +52,8 @@ const boss: Boss = {
           name_zh: "突刺",
           name_zh_source: "translation",
           name_zh_source_url: null,
+          has_clip: false,
+          clip_same_as: null,
           description_zh: null,
           telegraph_zh: null,
           counter_zh: null,
@@ -160,5 +165,70 @@ describe("MovesetReference", () => {
     expect(new Set(anchored).size).toBe(anchored.length);
     expect(anchored.length).toBeGreaterThan(0);
     expect(anchored.every((id) => id.startsWith("move-"))).toBe(true);
+  });
+});
+
+describe("MovesetReference clips", () => {
+  // Dragon Flash has its own clip; Thrust shows another move's (as Tomoe Genichiro's moves show castle Genichiro's)
+  const clipped: Boss = {
+    ...boss,
+    phases: boss.phases.map((p) => ({
+      ...p,
+      moves: p.moves.map((m) =>
+        m.id === "dragon-flash"
+          ? { ...m, has_clip: true }
+          : { ...m, has_clip: true, clip_same_as: "genichiro-ashina/perilous-thrust" }
+      ),
+    })),
+  };
+  const item = (name: string) => screen.getByText(name).closest("li") as HTMLElement;
+
+  it("is not offered to a visitor", () => {
+    render(<MovesetReference boss={clipped} />);
+    expect(screen.queryByRole("button", { name: "Watch the move" })).not.toBeInTheDocument();
+
+    render(withAuth(<MovesetReference boss={clipped} />, { user: null }));
+    expect(screen.queryByRole("button", { name: "Watch the move" })).not.toBeInTheDocument();
+  });
+
+  it("opens a muted, looping clip on demand for a logged-in user and closes it again", () => {
+    render(withAuth(<MovesetReference boss={clipped} />));
+    const flash = item("Dragon Flash");
+    expect(flash.querySelector("video")).toBeNull();
+
+    fireEvent.click(within(flash).getByRole("button", { name: "Watch the move" }));
+    const video = flash.querySelector("video") as HTMLVideoElement;
+    expect(video).toHaveAttribute("src", "/api/bosses/isshin-sword-saint/moves/dragon-flash/clip");
+    expect(video.muted).toBe(true);
+    expect(video.loop).toBe(true);
+    expect(within(flash).getByRole("button", { name: "Hide the clip" })).toHaveAttribute("aria-expanded", "true");
+
+    fireEvent.click(within(flash).getByRole("button", { name: "Hide the clip" }));
+    expect(flash.querySelector("video")).toBeNull();
+  });
+
+  it("offers no clip for a move without one", () => {
+    const one: Boss = {
+      ...clipped,
+      phases: clipped.phases.map((p) => ({ ...p, moves: p.moves.map((m) => (m.id === "thrust" ? { ...m, has_clip: false, clip_same_as: null } : m)) })),
+    };
+    render(withAuth(<MovesetReference boss={one} />));
+    expect(within(item("Thrust")).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(item("Dragon Flash")).getByRole("button", { name: "Watch the move" })).toBeInTheDocument();
+  });
+
+  it("says when a move shows castle Genichiro's phase-3 clip, in either language", () => {
+    render(withLanguage(withAuth(<MovesetReference boss={clipped} />), "zh"));
+    expect(within(item("突刺")).getByText("该招式和天守阁弦一郎三阶段相同")).toBeInTheDocument();
+    expect(within(item("秘传·龙闪")).queryByText("该招式和天守阁弦一郎三阶段相同")).not.toBeInTheDocument();
+    expect(within(item("突刺")).getByRole("button", { name: "看动作" })).toBeInTheDocument();
+  });
+
+  it("says when the clip cannot be played", () => {
+    render(withAuth(<MovesetReference boss={clipped} />));
+    const flash = item("Dragon Flash");
+    fireEvent.click(within(flash).getByRole("button", { name: "Watch the move" }));
+    fireEvent.error(flash.querySelector("video") as HTMLVideoElement);
+    expect(within(flash).getByText("The clip could not be played.")).toBeInTheDocument();
   });
 });

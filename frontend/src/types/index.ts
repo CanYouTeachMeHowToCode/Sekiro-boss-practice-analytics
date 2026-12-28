@@ -22,6 +22,10 @@ export interface BossMove {
   name_zh: string | null;
   name_zh_source: ChineseNameSource | null;
   name_zh_source_url: string | null;
+  /** Whether a logged-in user can watch the move's clip (api/bosses.ts moveClipUrl); move clips, owner 2026-12-27. */
+  has_clip: boolean;
+  /** The move whose clip this one shows, as "<boss>/<move>": Tomoe Genichiro's moves show castle Genichiro's. */
+  clip_same_as: string | null;
 }
 
 export type ChineseNameSource = "wiki" | "translation";

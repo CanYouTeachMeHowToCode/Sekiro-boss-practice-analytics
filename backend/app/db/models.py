@@ -87,6 +87,9 @@ class Move(Base):
             "(name_zh_source = 'wiki') = (name_zh_source_url IS NOT NULL)", name="ck_moves_name_zh_source_url"
         ),
         CheckConstraint("(source_name IS NULL) = (source_url IS NULL)", name="ck_moves_source_complete"),
+        # the clip's file is named by its SHA-256; a move that shares another's clip has that clip's hash too
+        CheckConstraint("clip_sha256 IS NULL OR clip_sha256 ~ '^[0-9a-f]{64}$'", name="ck_moves_clip_sha256"),
+        CheckConstraint("clip_same_as_id IS NULL OR clip_sha256 IS NOT NULL", name="ck_moves_clip_same_as_has_clip"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -112,8 +115,14 @@ class Move(Base):
     name_zh: Mapped[str | None] = mapped_column(String(200))
     name_zh_source: Mapped[str | None] = mapped_column(String(20))
     name_zh_source_url: Mapped[str | None] = mapped_column(Text)
+    # The move's clip (move clips, owner 2026-12-27): only the SHA-256 of its file in MOVE_CLIPS_DIR, never the video.
+    # Set from seed/move_clips.json. A move that shows another move's clip names it: Tomoe Genichiro's moves show castle
+    # Genichiro's (owner, 2026-12-27), and the moveset says so.
+    clip_sha256: Mapped[str | None] = mapped_column(String(64))
+    clip_same_as_id: Mapped[int | None] = mapped_column(ForeignKey("moves.id", ondelete="SET NULL"))
 
     boss: Mapped[Boss] = relationship(back_populates="moves")
+    clip_same_as: Mapped["Move | None"] = relationship(remote_side=[id])
     phase_links: Mapped[list["PhaseMove"]] = relationship(back_populates="move", cascade="all, delete-orphan")
 
 

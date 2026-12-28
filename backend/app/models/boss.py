@@ -23,6 +23,10 @@ class BossMove(BaseModel):
     # "translation": translated for this app; not an official name.
     name_zh_source: Literal["wiki", "translation"] | None = None
     name_zh_source_url: str | None = None
+    # The API's only (the seed's clips are seed/move_clips.json): whether a logged-in user can watch the move's clip
+    # (/api/bosses/<boss>/moves/<move>/clip), and the move it shares that clip with, as "<boss>/<move>".
+    has_clip: bool = False
+    clip_same_as: str | None = None
 
     @model_validator(mode="after")
     def check_chinese_name_source(self) -> "BossMove":
