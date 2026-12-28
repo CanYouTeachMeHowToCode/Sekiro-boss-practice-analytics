@@ -1,8 +1,11 @@
 """Load reference data (bosses, phases, moves) and V1 attempt history into PostgreSQL."""
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from pydantic import BaseModel, model_validator
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -13,6 +16,11 @@ from app.models.boss import Boss as BossData
 
 SEED_DIR = Path(__file__).resolve().parent.parent / "seed"
 BOSSES_FILE = SEED_DIR / "bosses.json"
+CLIPS_FILE = SEED_DIR / "move_clips.json"
+# The only boss whose clips another boss's moves may show: Tomoe Genichiro's moves are castle Genichiro's phase 3, and
+# the moveset says "same as castle Genichiro's phase 3" under them (owner, 2026-12-27).
+CLIP_SHARE_SOURCES = ("genichiro-ashina",)
+SHA256 = re.compile(r"[0-9a-f]{64}")
 
 GAMES = {"sekiro": "Sekiro: Shadows Die Twice"}
 
@@ -49,6 +57,64 @@ class SyncReport:
     moves: int = 0
     phase_moves: int = 0
     warnings: list[str] = field(default_factory=list)
+
+
+class MoveClipData(BaseModel):
+    """One move's clip in seed/move_clips.json: its own file's SHA-256, or the move ("<boss>/<move>") whose clip it shows."""
+    boss: str
+    move: str
+    sha256: str | None = None
+    same_as: str | None = None
+
+    @model_validator(mode="after")
+    def one_of(self) -> "MoveClipData":
+        if (self.sha256 is None) == (self.same_as is None):
+            raise ValueError(f"clip of '{self.boss}/{self.move}': give either sha256 or same_as")
+        return self
+
+
+def load_move_clips(path: Path = CLIPS_FILE) -> list[MoveClipData]:
+    if not path.exists():
+        return []
+    with open(path, encoding="utf-8") as f:
+        return [MoveClipData.model_validate(entry) for entry in json.load(f)]
+
+
+def sync_move_clips(session: Session, clips: list[MoveClipData]) -> int:
+    """Set every move's clip from the manifest; a move it does not list has no clip. Clips are not attempt data, so a
+    removed one is simply cleared. Run after sync_reference_data(): every listed move must exist."""
+    errors = []
+    rows = {(b, m.slug): m for b, m in session.execute(select(Boss.slug, Move).join(Move, Move.boss_id == Boss.id))}
+    keys = [f"{c.boss}/{c.move}" for c in clips]
+    for key in {k for k in keys if keys.count(k) > 1}:
+        errors.append(f"clip of '{key}' is listed more than once")
+    own = {f"{c.boss}/{c.move}": c.sha256 for c in clips if c.sha256 is not None}
+    for c in clips:
+        key = f"{c.boss}/{c.move}"
+        if (c.boss, c.move) not in rows:
+            errors.append(f"clip of '{key}': no such move in the seed data")
+        if c.sha256 is not None and not SHA256.fullmatch(c.sha256):
+            errors.append(f"clip of '{key}': sha256 must be 64 lowercase hexadecimal digits")
+        if c.same_as is not None:
+            if c.same_as not in own:
+                errors.append(f"clip of '{key}': same_as '{c.same_as}' has no clip of its own")
+            if c.same_as.split("/", 1)[0] not in CLIP_SHARE_SOURCES:
+                errors.append(f"clip of '{key}': only the clips of {', '.join(CLIP_SHARE_SOURCES)} can be shared")
+    if errors:
+        raise SeedError("Invalid move clips:\n  " + "\n  ".join(sorted(errors)))
+
+    for move in rows.values():
+        move.clip_sha256, move.clip_same_as = None, None
+    session.flush()
+    for c in clips:
+        move = rows[c.boss, c.move]
+        if c.sha256 is not None:
+            move.clip_sha256 = c.sha256
+        else:
+            source_boss, source_move = c.same_as.split("/", 1)
+            move.clip_sha256, move.clip_same_as = own[c.same_as], rows[source_boss, source_move]
+    session.flush()
+    return len(clips)
 
 
 def load_boss_data(path: Path = BOSSES_FILE) -> list[BossData]:

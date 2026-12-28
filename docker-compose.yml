@@ -26,8 +26,11 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-sekiro}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-sekiro}
       # uploaded recordings and their clips (V4 M3); never in the database
       RECORDINGS_DIR: /data/recordings
+      # the moveset's clips, <sha256>.mp4 (seed/move_clips.json): game footage, kept out of the image and the repository
+      MOVE_CLIPS_DIR: /data/move-clips
     volumes:
       - recordings-data:/data/recordings
+      - ${MOVE_CLIPS:-./move-clips}:/data/move-clips:ro
     ports:
       - "8000:8000"
     depends_on:

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { spawn, spawnSync } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -28,6 +28,9 @@ const DATABASE_NAME = "sekiro_integration_test";
 let backendProcess: ChildProcess;
 // uploaded videos go to a temporary folder, not into the repository
 let recordingsDir: string;
+// the moveset's clips: a temporary folder with one stand-in file, named as backend/seed/move_clips.json names it
+let moveClipsDir: string;
+const CLIP_BYTES = Buffer.concat([Buffer.from("\x00\x00\x00\x18ftypmp42", "latin1"), Buffer.alloc(4096, 7)]);
 
 // Node's fetch has no cookie jar. Browsers keep the session cookie automatically;
 // this keeps it for the real api/ layer the same way.
@@ -100,9 +103,14 @@ async function waitForHealth(timeoutMs: number): Promise<void> {
 
 beforeAll(async () => {
   recordingsDir = mkdtempSync(join(tmpdir(), "sekiro-recordings-"));
+  moveClipsDir = mkdtempSync(join(tmpdir(), "sekiro-move-clips-"));
+  const manifest = JSON.parse(readFileSync(join(BACKEND_DIR, "seed", "move_clips.json"), "utf-8")) as
+    { boss: string; move: string; sha256?: string }[];
+  const combo = manifest.find((c) => c.boss === "genichiro-ashina" && c.move === "slash-combo")!;
+  writeFileSync(join(moveClipsDir, `${combo.sha256}.mp4`), CLIP_BYTES);
   // the analysis package on the path, as in the backend image: M7 runs its rules (research/failure_attribution/plan_m7.md)
   const env = { ...process.env, DATABASE_URL: integrationDatabaseUrl(), RECORDINGS_DIR: recordingsDir,
-               PYTHONPATH: join(REPO_DIR, "analysis") };
+               MOVE_CLIPS_DIR: moveClipsDir, PYTHONPATH: join(REPO_DIR, "analysis") };
 
   const reset = spawnSync(resolvePython(), ["-m", "scripts.reset_test_database"], {
     cwd: BACKEND_DIR,
@@ -135,6 +143,7 @@ beforeAll(async () => {
 afterAll(() => {
   backendProcess?.kill();
   if (recordingsDir) rmSync(recordingsDir, { recursive: true, force: true });
+  if (moveClipsDir) rmSync(moveClipsDir, { recursive: true, force: true });
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -598,5 +607,36 @@ describe("frontend calling the real backend", () => {
     expect((await upload(created.token)).status).toBe(401);
     await deleteFight(uploaded.id);
     expect((await listFights()).map((f) => f.id)).not.toContain(uploaded.id);
+  });
+  it("says which moves have a clip and serves it to logged-in users only", async () => {
+    const { register } = await import("../src/api/auth");
+    const { getBossById, moveClipUrl } = await import("../src/api/bosses");
+
+    // Tomoe Genichiro's slash combo shows castle Genichiro's clip (owner, 2026-12-27); Owl (Father) has none yet
+    const tomoe = await getBossById("genichiro-way-of-tomoe");
+    expect(tomoe.phases.flatMap((p) => p.moves).find((m) => m.id === "slash-combo")).toMatchObject({
+      has_clip: true, clip_same_as: "genichiro-ashina/slash-combo",
+    });
+    const owl = await getBossById("owl-father");
+    expect(owl.phases.flatMap((p) => p.moves).some((m) => m.has_clip)).toBe(false);
+
+    const savedCookies = new Map(cookieJar);
+    cookieJar.clear();
+    try {
+      expect((await fetch(moveClipUrl("genichiro-ashina", "slash-combo"))).status).toBe(401);
+      await register({ username: "integration_clips", password: "kusabimaru" });
+      const clip = await fetch(moveClipUrl("genichiro-way-of-tomoe", "slash-combo"));
+      expect(clip.status).toBe(200);
+      expect(clip.headers.get("content-type")).toBe("video/mp4");
+      expect(Buffer.from(await clip.arrayBuffer()).equals(CLIP_BYTES)).toBe(true);
+      const part = await fetch(moveClipUrl("genichiro-ashina", "slash-combo"), { headers: { Range: "bytes=0-15" } });
+      expect(part.status).toBe(206);
+      expect((await part.arrayBuffer()).byteLength).toBe(16);
+      // a move whose file is not in the folder: no clip, not an error page
+      expect((await fetch(moveClipUrl("genichiro-ashina", "advance"))).status).toBe(404);
+    } finally {
+      cookieJar.clear();
+      for (const [name, value] of savedCookies) cookieJar.set(name, value);
+    }
   });
 });

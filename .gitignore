@@ -247,6 +247,8 @@ research/game_state/work/
 research/failure_attribution/recordings.local.json
 # The recording worker's analysis data folder (export_analysis_data.py): game-derived references, local only
 /analysis-data/
+# the moveset's clips (game footage, owner 2026-12-27): on the server and on this computer only, never in the repository
+/move-clips/
 # Render tools (research/ground_truth/scripts/render): .NET build output
 research/ground_truth/scripts/render/*/bin/
 research/ground_truth/scripts/render/*/obj/

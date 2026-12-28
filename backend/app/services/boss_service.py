@@ -1,3 +1,6 @@
+import os
+from pathlib import Path
+
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -25,7 +28,8 @@ def get_boss(session: Session, boss_slug: str) -> Boss | None:
         .where(db.Boss.slug == boss_slug)
         .options(
             selectinload(db.Boss.game),
-            selectinload(db.Boss.phases).selectinload(db.BossPhase.move_links).selectinload(db.PhaseMove.move),
+            selectinload(db.Boss.phases).selectinload(db.BossPhase.move_links).selectinload(db.PhaseMove.move)
+            .selectinload(db.Move.clip_same_as).selectinload(db.Move.boss),
         )
     )
     if boss is None:
@@ -63,6 +67,9 @@ def get_boss(session: Session, boss_slug: str) -> Boss | None:
                         source_url=link.move.source_url,
                         name_zh_source=link.move.name_zh_source,
                         name_zh_source_url=link.move.name_zh_source_url,
+                        has_clip=link.move.clip_sha256 is not None,
+                        clip_same_as=(f"{link.move.clip_same_as.boss.slug}/{link.move.clip_same_as.slug}"
+                                      if link.move.clip_same_as else None),
                     )
                     for link in phase.move_links
                 ],
@@ -70,6 +77,23 @@ def get_boss(session: Session, boss_slug: str) -> Boss | None:
             for phase in boss.phases
         ],
     )
+
+
+def move_clips_dir() -> Path:
+    """Where the move clips are, named <sha256>.mp4: a folder on the server, never in the image (deploy/README.md)."""
+    return Path(os.environ.get("MOVE_CLIPS_DIR", "data/move-clips"))
+
+
+def move_clip_path(session: Session, boss_slug: str, move_slug: str) -> Path | None:
+    """The file of a move's clip, or None when the move has no clip or its file is not there. The path comes from the
+    database's hash only, never from the request."""
+    sha = session.scalar(
+        select(db.Move.clip_sha256).join(db.Boss, db.Move.boss_id == db.Boss.id)
+        .where(db.Boss.slug == boss_slug, db.Move.slug == move_slug))
+    if sha is None:
+        return None
+    path = move_clips_dir() / f"{sha}.mp4"
+    return path if path.is_file() else None
 
 
 def get_move_row(session: Session, boss_id: int, move_slug: str) -> db.Move | None:

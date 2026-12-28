@@ -40,6 +40,8 @@ function move(id: string, name: string, nameZh: string): BossMove {
     source_url: null,
     name_zh_source: "translation",
     name_zh_source_url: null,
+    has_clip: false,
+    clip_same_as: null,
   };
 }
 

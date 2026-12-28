@@ -16,13 +16,15 @@ from sqlalchemy import select
 
 from app.db.models import User
 from app.db.session import get_sessionmaker
-from app.seed import BOSSES_FILE, SeedError, import_v1_attempts, load_boss_data, load_v1_attempts, sync_reference_data
+from app.seed import (BOSSES_FILE, CLIPS_FILE, SeedError, import_v1_attempts, load_boss_data, load_move_clips,
+                      load_v1_attempts, sync_move_clips, sync_reference_data)
 from app.services.auth_service import normalize_username
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--bosses", type=Path, default=BOSSES_FILE, help="boss seed file (default: %(default)s)")
+    parser.add_argument("--clips", type=Path, default=CLIPS_FILE, help="move clip manifest (default: %(default)s)")
     parser.add_argument("--attempts", type=Path, help="V1 attempts.json to import once")
     parser.add_argument("--owner", help="the account that owns the imported attempts (required with --attempts)")
     args = parser.parse_args(argv)
@@ -32,6 +34,7 @@ def main(argv: list[str] | None = None) -> int:
     with get_sessionmaker()() as session:
         try:
             report = sync_reference_data(session, load_boss_data(args.bosses))
+            clips = sync_move_clips(session, load_move_clips(args.clips))
             imported = None
             if args.attempts:
                 owner = session.scalar(select(User).where(User.username == normalize_username(args.owner)))
@@ -46,7 +49,7 @@ def main(argv: list[str] | None = None) -> int:
 
     print(
         f"Synced {report.bosses} bosses, {report.phases} phases, "
-        f"{report.moves} moves, {report.phase_moves} phase-move links."
+        f"{report.moves} moves, {report.phase_moves} phase-move links, {clips} move clips."
     )
     for warning in report.warnings:
         print(f"warning: {warning}")

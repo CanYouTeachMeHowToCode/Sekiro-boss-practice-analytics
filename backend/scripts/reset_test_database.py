@@ -15,7 +15,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 from app.db.session import get_database_url
-from app.seed import load_boss_data, sync_reference_data
+from app.seed import load_boss_data, load_move_clips, sync_move_clips, sync_reference_data
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 
@@ -55,6 +55,7 @@ def main() -> int:
     engine = create_engine(url)
     with Session(engine) as session:
         sync_reference_data(session, load_boss_data())
+        sync_move_clips(session, load_move_clips())
         session.commit()
     engine.dispose()
     print(f"Reset and seeded {make_url(url).database}")
