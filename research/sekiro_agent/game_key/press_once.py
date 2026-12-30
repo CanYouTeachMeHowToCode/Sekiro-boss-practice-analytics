@@ -81,7 +81,8 @@ class Guard:
 
 
 def guard_main(folder, key, stream, out, clock=time.perf_counter):
-    """Told b"D" before the key goes down and b"U" once it is up. Anything else in between ends with a release."""
+    """Told b"D" before the key goes down and b"U" once it is up, as often as needed. Anything else in between ends with
+    a release, and then with this process."""
     words = queue.Queue()
 
     def listen():
@@ -93,19 +94,20 @@ def guard_main(folder, key, stream, out, clock=time.perf_counter):
     threading.Thread(target=listen, daemon=True).start()
     out.write("ready\n")
     out.flush()
-    note = {"result": "nothing was pressed"}
-    if words.get() == b"D":
+    note, times = {"result": "nothing was pressed"}, 0
+    while words.get() == b"D":
         told = clock()
         try:
             word = words.get(timeout=CAP_S)
         except queue.Empty:
             word = None
-        if word == b"U":
-            note = {"result": "released in time"}
-        else:
+        if word != b"U":
             sent = key.send(up=True)
             note = {"result": "released here", "why": "it took too long" if word is None else "the first process was gone",
-                    "sent": sent, "after_ms": round((clock() - told) * 1000, 3)}
+                    "sent": sent, "after_ms": round((clock() - told) * 1000, 3), "in_time_before": times}
+            break
+        times += 1
+        note = {"result": "released in time", "times": times}
     (Path(folder) / "guard.json").write_text(json.dumps(note), encoding="utf-8")
     out.write(note["result"] + "\n")
     out.flush()
@@ -146,36 +148,51 @@ def step(tracker, look):
 # ------------------------------------------------------------------------------------------------------------ the test
 
 
+def wait_for_hand(eye, end, clock=time.perf_counter, sleep=time.sleep):
+    """The time of the first guard raise with the game in front, or None at `end`."""
+    from research.sekiro_agent.wolf_state import WolfTracker
+    tracker = WolfTracker()
+    while clock() < end:
+        look = eye.look()
+        if RAISES.intersection(step(tracker, look).starts) and look[3]:
+            return look[0]
+        sleep(0.004)
+    return None
+
+
+def wait_still(eye, seconds, end, clock=time.perf_counter, sleep=time.sleep):
+    """True once Wolf has stood still for `seconds` with the game in front, False at `end`."""
+    from research.sekiro_agent.wolf_state import WolfTracker
+    tracker, since, home = WolfTracker(), None, None
+    while clock() < end:
+        look = eye.look()
+        w, (hp, pos) = step(tracker, look), eye.place()
+        still = (look[3] and hp > 0 and pos and w.state == "ready" and w.anim == IDLE and not w.issue
+                 and (home is None or max(abs(a - b) for a, b in zip(pos, home)) < 0.05))
+        if not still:
+            since = home = None
+        elif since is None:
+            since, home = look[0], pos
+        elif look[0] - since >= seconds:
+            return True
+        sleep(0.004)
+    return False
+
+
 def wait_until_ready(eye, signal, clock=time.perf_counter, sleep=time.sleep):
     """Wait for one guard raise by hand, then for STILL_S of Wolf standing still with the game in front. Returns the time
     of the raise, or None (and how far it got) when WAIT_S runs out."""
-    from research.sekiro_agent.wolf_state import WolfTracker
-    tracker, hand, since, home = WolfTracker(), None, None, None
     end = clock() + WAIT_S
-    while clock() < end:
-        look = eye.look()
-        w, front = step(tracker, look), look[3]
-        if hand is None:
-            if front and RAISES.intersection(w.starts):
-                hand = look[0]
-                signal("hand")
-        else:
-            hp, pos = eye.place()
-            still = (front and hp > 0 and pos and w.state == "ready" and w.anim == IDLE and not w.issue
-                     and (home is None or max(abs(a - b) for a, b in zip(pos, home)) < 0.05))
-            if not still:
-                since = home = None
-            elif since is None:
-                since, home = look[0], pos
-            elif look[0] - since >= STILL_S:
-                return hand, "ready"
-        sleep(0.004)
-    return None, "never stood still" if hand else "no guard raise by hand"
+    hand = wait_for_hand(eye, end, clock, sleep)
+    if hand is None:
+        return None, "no guard raise by hand"
+    signal("hand")
+    return (hand, "ready") if wait_still(eye, STILL_S, end, clock, sleep) else (None, "never stood still")
 
 
-def press_once(eye, key, guard, clock=time.perf_counter, sleep=time.sleep):
+def press_once(eye, key, guard, clock=time.perf_counter, sleep=time.sleep, settled=None):
     """The one press, released whatever happens. Returns (down call, up call, looks); the calls are (start, end, events
-    accepted by Windows), or None if the game was not in front."""
+    accepted by Windows), or None if the game was not in front. Watches for WATCH_S, or until settled(look) is true."""
     looks, down, up, pressed = [], None, None, False
     guard.tell(b"D")
     try:
@@ -198,6 +215,8 @@ def press_once(eye, key, guard, clock=time.perf_counter, sleep=time.sleep):
     end = clock() + (WATCH_S if pressed else 0)
     while clock() < end:
         looks.append(eye.look())
+        if settled and settled(looks[-1]):
+            break
         sleep(0.0005)
     return down, up, looks
 
@@ -241,32 +260,46 @@ def explain(verdict, sent):
     return SAY[verdict["result"]]
 
 
+def open_game(only_look=False):
+    """The running game, ready to be read, with an English input method; None (and why, in plain words) otherwise."""
+    sys.path[:0] = [str(REPO), str(REPO / "research/game_state")]
+    import sekiro_state as ss
+    from research.sekiro_agent.own_window.start import ENGLISH, layout
+    try:
+        game = ss.Game()
+    except SystemExit:
+        print("只狼没有运行，或者读不到它。请先进游戏，站到没有敌人的地方。")
+        return None
+    eye = Eye(game, ss)
+    if not game.version_ok():
+        print("这个只狼不是 1.06 版，读取器不认识，不能继续。")
+        return None
+    if not eye.look()[2]:
+        print("读不到狼。请先读档进入游戏，再重新双击。")
+        return None
+    if only_look:
+        print("只狼 1.06，能读到狼。输入法：" + ("英文" if layout() == ENGLISH else "不是英文，开始前需要切到 ENG"))
+        return eye
+    while layout() != ENGLISH:
+        input("现在不是英文输入法。请按 Win+空格 切到 ENG，然后按回车重新检查。")
+    return eye
+
+
+def new_folder(name=""):
+    folder = Path(os.environ["LOCALAPPDATA"]) / "A2-game" / (time.strftime("%Y%m%d-%H%M%S") + name)
+    folder.mkdir(parents=True)
+    return folder
+
+
 def main(argv):
     if argv[:1] == ["--guard"]:
         ctypes.WinDLL("winmm").timeBeginPeriod(1)
         return guard_main(argv[1], Keyboard(), sys.stdin.buffer, sys.stdout)
     import winsound
-    sys.path[:0] = [str(REPO), str(REPO / "research/game_state")]
-    import sekiro_state as ss
-    from research.sekiro_agent.own_window.start import ENGLISH, layout
     print("进游戏按 1 次 K，看狼举不举刀。\n")
-    try:
-        game = ss.Game()
-    except SystemExit:
-        print("只狼没有运行，或者读不到它。请先进游戏，站到没有敌人的地方。")
-        return 1
-    eye = Eye(game, ss)
-    if not game.version_ok():
-        print("这个只狼不是 1.06 版，读取器不认识，不能继续。")
-        return 1
-    if not eye.look()[2]:
-        print("读不到狼。请先读档进入游戏，再重新双击。")
-        return 1
-    if "--check" in argv:
-        print("只狼 1.06，能读到狼。输入法：" + ("英文" if layout() == ENGLISH else "不是英文，开始前需要切到 ENG"))
-        return 0
-    while layout() != ENGLISH:
-        input("现在不是英文输入法。请按 Win+空格 切到 ENG，然后按回车重新检查。")
+    eye = open_game("--check" in argv)
+    if eye is None or "--check" in argv:
+        return int(eye is None)
     print("请先确认：键盘的防御键已经改成 K，狼站在没有敌人的地方。\n"
           "  1. 按回车，然后切回只狼。\n"
           "  2. 自己用键盘按一下 K，让狼举一次刀。听到“嘀”一声后，手离开键盘、鼠标和手柄。\n"
@@ -275,8 +308,7 @@ def main(argv):
           "3 分钟内没有完成会自动退出，不会按键。直接关掉这个窗口也不会按键。\n")
     input("准备好后按回车。")
     print("等你在游戏里按一下 K ……", flush=True)
-    folder = Path(os.environ["LOCALAPPDATA"]) / "A2-game" / time.strftime("%Y%m%d-%H%M%S")
-    folder.mkdir(parents=True)
+    folder = new_folder()
     ctypes.WinDLL("winmm").timeBeginPeriod(1)
     guard = Guard(folder)
     hand, progress = wait_until_ready(eye, lambda _: winsound.Beep(1000, 120))
@@ -295,7 +327,6 @@ def main(argv):
         winsound.Beep(tone, 180)
     record = {"when": time.strftime("%Y-%m-%d %H:%M:%S"), "hold_s": HOLD_S, "down": down, "up": up, "verdict": verdict,
               "guard": guard.verdict(), "hand_s_before": down and round(down[0] - hand, 3),
-              "input_proxy": any(n.lower() == "dinput8.dll" and Path(p).parent == game.exe.parent for n, p in game.modules()),
               "looks": [x for i, x in enumerate(looks) if i == 0 or x[1:] != looks[i - 1][1:]], "looks_n": len(looks)}
     (folder / "record.json").write_text(json.dumps(record), encoding="utf-8")
     print("\n" + explain(verdict, (down and down[2], up and up[2])))

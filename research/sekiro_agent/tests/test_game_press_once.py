@@ -118,7 +118,8 @@ def test_without_the_hand_or_without_rest_it_gives_up(monkeypatch, plan, progres
 
 
 @pytest.mark.parametrize("words, ends, result, sent", [
-    (b"DU", True, "released in time", []), (b"D", True, "released here", ["up"]),
+    (b"DU", True, "released in time", []), (b"DUDU", True, "released in time", []),
+    (b"D", True, "released here", ["up"]), (b"DUD", True, "released here", ["up"]),
     (b"D", False, "released here", ["up"]), (b"", True, "nothing was pressed", [])])
 def test_the_second_process_releases_when_the_first_dies_or_stalls(tmp_path, words, ends, result, sent):
     r, w = os.pipe()

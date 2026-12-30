@@ -14,7 +14,7 @@ A0 replays an existing fight log. It reports when an attack window is approachin
 
 **Own test window · [one real key](own_window/README.md) · passed on 2026-12-30.** On a temporary private desktop, the program pressed and released K once in its own window: 50.04 ms held for a planned 50 ms, received by that window only. In a second run the pressing process was killed about 20 ms into the hold, and another process released K 6.5 ms later (limit 33.3 ms). One sample each.
 
-**In the game · [one K](game_key/press_once.py) · accepted on 2026-12-30.** With no enemy near and Wolf standing still, the program pressed K once for 50 ms. Wolf began to raise his guard 24.8 ms later and lowered it normally. One sample; the evidence is his animation, since the game gives no receipt.
+**In the game · [one K](game_key/press_once.py) · accepted on 2026-12-30.** With no enemy near and Wolf standing still, the program pressed K once for 50 ms. Wolf began to raise his guard 24.8 ms later and lowered it normally. In a second run it pressed thirty times at random moments: he raised it every time, 20.6 to 35.3 ms after the call. The evidence is his animation, since the game gives no receipt.
 
 ## A fight worth replaying
 
