@@ -45,6 +45,9 @@ class Profile:
     # Conservative floor. Across 10 development logs, raises were accepted at
     # 0.033 s (50120104) and 0.067 s (50120105). TAE reference 227 starts at 0 s.
     guard_reverse_min: float = 0.100
+    # A press just after a deflect opens a window of its own (AddHardDeflectGuard). Above 0, the second press is timed so
+    # that this window alone covers the second hit, whether or not the game also raises the guard again by itself.
+    repress_window: float = 0.0
 
     def __post_init__(self):
         if any(type(x) not in (int, float) or not math.isfinite(x) or x < 0 for x in astuple(self)):
@@ -151,6 +154,8 @@ def propose(event, wolf, prior, profile, last_up, first_end, *, reactions=REACTI
     if protection_end is not None:
         # The second window is anchored to the reaction, not to our new press.
         earliest = event.t - wolf.elapsed - p.delay_min
+        if p.repress_window:
+            earliest = max(earliest, hi + p.margin - p.repress_window - p.delay_min)
         latest = min(latest, protection_end - p.delay_max - p.margin)
     elif read_bounds is not None:
         # Every possible read must land inside the reaction's acceptance
