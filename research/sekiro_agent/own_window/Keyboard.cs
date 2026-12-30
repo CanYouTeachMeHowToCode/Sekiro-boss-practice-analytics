@@ -15,6 +15,9 @@ internal static unsafe partial class Rig {
     [DllImport(U,ExactSpelling=true)]
     static extern uint SendInput(uint count,Input* events,int size);
     static Input keyDown,keyUp;
+#if CRASH_TEST
+    [DllImport(K)] static extern bool TerminateProcess(nint process,uint code);
+#endif
 
     static bool CpuSample(out Cpu s) {
         s=default; s.at=Q();
@@ -152,6 +155,10 @@ internal static unsafe partial class Rig {
         while(!Closing() && Read(ref B.witness)==0 && B.ending==0) {
             long n=Q(),prior=Read(ref me.tick);
             if(B.down.enter==0)return;
+#if CRASH_TEST
+            // The one fault of this build: no clean-up, no message, the process is simply gone while K is held.
+            if(role==EX && B.held==1 && n>=B.call+Ms(20))TerminateProcess(-1,99);
+#endif
             if(B.alarm!=0 && (B.routeLost!=0 || B.upOwner!=0))return;
             if(n>=L()){if(B.witness==0)Alarm(57);return;}
             if(n>=B.expires && B.held==0 && B.first.observed==0 && B.alarm==0)Alarm(67);

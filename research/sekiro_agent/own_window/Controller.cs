@@ -24,7 +24,15 @@ internal static unsafe partial class Rig {
         catch(FileNotFoundException) { return true; }
         catch { return false; }
     }
+#if CRASH_TEST
+    const string scope="window_crash|private_desktop|T:K|C:none|S04-H|manual|budget=1|50ms|cap=100ms|D2|no_game|no_retry";
+    const string signer="2026-12-30 / S04-H / local confirmation required",fault="executor_dies_20ms";
+    static bool FaultGranted(JsonElement f)=>f.ValueKind==JsonValueKind.String && f.GetString()==fault;
+#else
     const string scope="window_keyboard|private_desktop|T:K|C:none|W00|manual|budget=1|50ms|cap=100ms|D2|no_game|no_retry";
+    const string signer="2026-12-30 / W00 / local confirmation required";
+    static bool FaultGranted(JsonElement f)=>f.ValueKind==JsonValueKind.False;
+#endif
     static long grantEnd;
     static string grantHash;
     static void VerifyGrant() {
@@ -40,8 +48,8 @@ internal static unsafe partial class Rig {
           && f.GetProperty("assembly").GetString()==Digest(typeof(Rig).Assembly.Location)
           && f.GetProperty("runtime").GetString()==Digest(Path.ChangeExtension(typeof(Rig).Assembly.Location,"runtimeconfig.json"))
           && f.GetProperty("stage").GetString()==stage && f.GetProperty("budget").GetInt32()==1
-          && f.GetProperty("owner").GetString()=="2026-12-30 / W00 / local confirmation required"
-          && f.GetProperty("switch").GetBoolean() && f.GetProperty("faults").ValueKind==JsonValueKind.False
+          && f.GetProperty("owner").GetString()==signer
+          && f.GetProperty("switch").GetBoolean() && FaultGranted(f.GetProperty("faults"))
           && f.GetProperty("session").GetString()==session
           && start<=now && now+120<grantEnd && grantEnd-start<=900,"grant conditions");
         int count=0; foreach(var item in f.EnumerateObject())count++;
@@ -192,11 +200,15 @@ internal static unsafe partial class Rig {
     }
     static bool Completed() {
         if(B.failed!=0 || B.alarm!=0 || B.cCount!=0 || B.target.exited==0 || B.control.exited==0)return false;
-        for(int i=1;i<=BACK;i++)if(Role(i).sealAt==0 || Role(i).exited==0)return false;
+        for(int i=1;i<=BACK;i++) {
+            bool ended=Role(i).sealAt!=0 && Role(i).exited!=0;
+            if(ended==(crash && i==EX))return false;   // Everyone ends in order, except the one killed on purpose.
+        }
         if(!live)return B.stopCode==21 && B.seal100!=0 && B.stopSeen>0 && B.tCount==0
                         && B.down.enter==0 && B.up.enter==0 && B.switched==0;
-        return B.restored!=0 && B.stop==0 && B.operatorAt>0 && B.witness!=0 && B.done!=0 &&
-               B.tCount==2 && B.held==0 && B.neutral==1 && B.up.role==EX && B.proofLimit>B.witness;
+        return B.restored!=0 && B.operatorAt>0 && B.witness!=0 && B.done!=0 &&
+               B.tCount==2 && B.held==0 && B.neutral==1 && B.proofLimit>B.witness &&
+               (crash?B.stop!=0 && (B.up.role==SUP || B.up.role==GUARD):B.stop==0 && B.up.role==EX);
     }
     static int Parent() {
         Need(Directory.Exists(root) && StopAbsent(),"unavailable state or STOP");
@@ -248,9 +260,10 @@ internal static unsafe partial class Rig {
         } catch(Exception e) {
             error=e.ToString(); Stop(Q(),38);
         } finally {
-            if(live && (Volatile.Read(ref B.block)&SPENT)!=0 && B.witness==0) {
+            if(live && (Volatile.Read(ref B.block)&SPENT)!=0 && B.done==0) {
+                // T proves the release shortly after the key is up. Ending in between would lose that proof.
                 long until=Q()+Ms(110);
-                while(B.witness==0 && Q()<until && B.neutral==0 &&
+                while(B.done==0 && Q()<until && !(B.neutral!=0 && B.alarm!=0) &&
                     !(B.executor.exited!=0 && B.down.enter==0))Thread.Sleep(1);
                 if(B.witness==0 && B.down.enter!=0)Alarm(39);
             }
@@ -267,7 +280,7 @@ internal static unsafe partial class Rig {
             if(desk!=0)CloseDesktop(desk); if(home!=0)CloseDesktop(home);
         }
         bool ok=Completed() && error==null;
-        string result=ok?(live?"PAIR_PENDING_RECOUNT":"INACTIVE_STOP_OK"):
+        string result=ok?(crash?"CRASH_RELEASE_PENDING_RECOUNT":live?"PAIR_PENDING_RECOUNT":"INACTIVE_STOP_OK"):
             B.alarm!=0?"ALARM_LOCKED":B.down.enter==0?"NO_PRESS":"INCOMPLETE";
         Store(Path.Combine(record,"session.json"),new {session,stage,Hz,build,grantHash,result,error,others,othersEnd,state=B});
         Console.WriteLine(record); Console.WriteLine(result+" stop="+B.stopCode+" alarm="+B.alarmCode);

@@ -17,7 +17,8 @@ def recount(path, build):
     report = read(path / "session.json")
     b = read(path / "binding.json")
     s, hz = report["state"], report["Hz"]
-    live = report["stage"] == "window_keyboard"
+    crash = report["stage"] == "window_crash"
+    live = crash or report["stage"] == "window_keyboard"
     issues = []
     def require(ok, label):
         if not ok:
@@ -35,7 +36,9 @@ def recount(path, build):
         m = s[r]
         ids.add(m["pid"])
         require(all(m[k] == b[r][k] and m[k] > 0 for k in ("pid","tid","born")), r)
-        if r != "owner":
+        if crash and r == "executor":
+            require(0 < m["ready"] <= b["start"] and m["sealAt"] == m["exited"] == 0, "executor killed, no orderly end")
+        elif r != "owner":
             require(0 < m["ready"] <= b["start"] < m["sealAt"] <= m["exited"], r+" lifetime")
     require(len(ids)==7 and s["target"]["hwnd"] != s["control"]["hwnd"] and s["wasReady"]==1, "T/C isolation")
     for r in ("target","control"):
@@ -67,7 +70,8 @@ def recount(path, build):
     seal = read(path.parent/"SEALED")
     out["sealed"] = (grant["session"] == seal["session"] == b["session"] and grant["budget"]==1 and
         sha(path.parent/"owner.json")==b["grantHash"]==report["grantHash"]==seal["grantHash"] and
-        grant["scope"]==b["scope"] and grant["machine"]==b["pc"] and not grant["faults"] and
+        grant["scope"]==b["scope"] and grant["machine"]==b["pc"] and
+        grant["faults"]==("executor_dies_20ms" if crash else False) and
         grant["assembly"]==b["build"] and grant["runtime"]==sha(build/"Window.runtimeconfig.json"))
     require(out["sealed"],"permit")
     require(b["start"]<=seal["at"]<=s["switched"]<s["restored"],"switch request and return")
@@ -128,6 +132,13 @@ def recount(path, build):
         down_check_ms=ms(x["enter"]-x["pass"]),up_check_ms=ms(y["enter"]-y["pass"]),
         proof_ms=ms(s["witness"]-s["call"]),role=y["role"])
     out["classification"]="W00" if not s["stop"] and y["role"]==3 else "STOPPED"
+    if crash:
+        # The last status is the dead process's last sign of life, so counting 2F from there is never too kind.
+        alive=s["status"]
+        require(a["observed"]<alive<y["claim"] and alive-s["call"]>=hz*19//1000 and s["stop"] and y["role"] in (4,5) and
+                (s["witness"]-alive)*60<2*hz,"released by another process within 2F of the death")
+        out.update(alive_ms=ms(alive-s["call"]),stop_seen_ms=ms(s["stop"]-alive),death_to_receipt_ms=ms(c["at"]-alive))
+        out["classification"]="S04-H" if not issues else "FAILED"
     return out
 
 

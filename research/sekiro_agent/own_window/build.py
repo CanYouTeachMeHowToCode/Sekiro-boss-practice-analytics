@@ -7,10 +7,14 @@ import subprocess
 import sys
 
 
+# The crash test is a program of its own: the normal one contains no way to fail on purpose.
+MODES = {"inspect": "INSPECT", "window_keyboard": "WINDOW_KEYBOARD", "window_crash": "WINDOW_KEYBOARD;CRASH_TEST"}
+
+
 def main():
-    if len(sys.argv) != 3 or sys.argv[1] not in ("inspect", "window_keyboard"):
-        raise SystemExit("build.py inspect|window_keyboard NEW_DIRECTORY")
-    live = sys.argv[1] == "window_keyboard"
+    if len(sys.argv) != 3 or sys.argv[1] not in MODES:
+        raise SystemExit("build.py inspect|window_keyboard|window_crash NEW_DIRECTORY")
+    live, crash = sys.argv[1] != "inspect", sys.argv[1] == "window_crash"
     dst = Path(sys.argv[2]).resolve()
     dst.mkdir(parents=True, exist_ok=False)
     src = Path(__file__).resolve().parent
@@ -22,7 +26,7 @@ def main():
         source.append(src / "Keyboard.cs")
     cmd = [str(sdkroot / "dotnet.exe"), str(compiler), "/noconfig", "/nostdlib+", "/unsafe+",
            "/platform:x64", "/nologo", "/target:exe", "/deterministic+", "/optimize+", "/out:Window.dll",
-           "/define:" + ("WINDOW_KEYBOARD" if live else "INSPECT"),
+           "/define:" + MODES[sys.argv[1]],
            *("/reference:" + str(x) for x in sorted(refs.glob("*.dll"))), *map(str, source)]
     subprocess.run(cmd, cwd=dst, check=True)
     runtime = {"runtimeOptions": {"tfm": "net8.0", "rollForward": "Disable",
@@ -33,7 +37,7 @@ def main():
     conf.write_text(json.dumps(runtime, indent=2), encoding="utf-8")
     binary = dst / "Window.dll"
     dll = binary.read_bytes()
-    if (b"SendInput" in dll) != live or (b"SwitchDesktop" in dll) != live:
+    if (b"SendInput" in dll) != live or (b"SwitchDesktop" in dll) != live or (b"TerminateProcess" in dll) != crash:
         raise RuntimeError("unexpected binary imports")
     summary = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                for p in [*source, Path(__file__), binary, conf]}

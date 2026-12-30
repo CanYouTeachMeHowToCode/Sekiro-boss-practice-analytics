@@ -12,7 +12,7 @@ A0 replays an existing fight log. It reports when an attack window is approachin
 
 **A2.2 · [Right-button safety lab](A2_2.md) · owner accepted the v2 zero-output simulation only (`ebfc6a3`). A2 remains open.** Each synthetic session has one press opportunity. The separate [3004 rehearsal](a2_combo.py) checks a pair of virtual decisions on one playback. Neither path can send system input. See the [remaining A2 work and evidence](A2_PROGRESS.md).
 
-**Own test window · [one real key](own_window/README.md) · passed once on 2026-12-30.** On a temporary private desktop, the program pressed and released K once in its own window: 50.04 ms held for a planned 50 ms, received by that window only. One sample. It shows neither what happens when a role dies while the key is held nor that the game accepts such a key.
+**Own test window · [one real key](own_window/README.md) · passed on 2026-12-30.** On a temporary private desktop, the program pressed and released K once in its own window: 50.04 ms held for a planned 50 ms, received by that window only. In a second run the pressing process was killed about 20 ms into the hold, and another process released K 6.5 ms later (limit 33.3 ms). One sample each. Neither shows that the game accepts such a key.
 
 ## A fight worth replaying
 

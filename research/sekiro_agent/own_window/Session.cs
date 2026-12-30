@@ -10,9 +10,17 @@ internal static unsafe partial class Rig {
     const int T=1,C=2,EX=3,SUP=4,GUARD=5,BACK=6;
 #if WINDOW_KEYBOARD
     static readonly bool live=true;
-    const string stage="window_keyboard";
 #else
     static readonly bool live=false;
+#endif
+#if CRASH_TEST
+    static readonly bool crash=true;   // K goes down, then the pressing process dies on purpose while it is held.
+    const string stage="window_crash";
+#elif WINDOW_KEYBOARD
+    static readonly bool crash=false;
+    const string stage="window_keyboard";
+#else
+    static readonly bool crash=false;
     const string stage="window_isolation";
 #endif
     static string session,privateName,record;

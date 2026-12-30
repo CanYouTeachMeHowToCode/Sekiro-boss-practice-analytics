@@ -105,7 +105,9 @@ internal static unsafe partial class Rig {
                 Stop(B.request,21); B.stopSeen=Q();
             }
             if(target && live && !armedView && Read(ref B.readyAt)!=0 && B.switched!=0 && !Stopped()) {
-                SetWindowTextW(label,"独立桌面  /  一次 K 按下与松开，计划 50 毫秒。\r\n请确认游戏未运行、无键被按住，测试时请勿操作键盘。\r\n点击开始后有 3 秒可取消。未确认将自动返回。");
+                SetWindowTextW(label,(crash?"独立桌面  /  按下 K 后故意让按键程序崩溃，检查 K 会不会自动松开。":
+                    "独立桌面  /  一次 K 按下与松开，计划 50 毫秒。")+
+                    "\r\n请确认游戏未运行、无键被按住，测试时请勿操作键盘。\r\n点击开始后有 3 秒可取消。未确认将自动返回。");
                 EnableWindow(button,true); armedView=true;
             }
             if(now-last>=Hz/8000) {
