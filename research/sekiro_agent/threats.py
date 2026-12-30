@@ -285,6 +285,12 @@ class ThreatTracker:
         return tuple(e.event(self._last, "progress", p, c, note="gap" if p.gap_pending else "")
                      for e in self._entities.values() for p in e.open for c in p.pending)
 
+    def plays(self):
+        """Every open play as (fight, entity, number, animation, elapsed), oldest first; one not seen since a gap is left out.
+        Unlike pending() it keeps a play whose blows have all begun."""
+        return tuple((e.fight, e.entity, p.number, p.anim, p.elapsed)
+                     for e in self._entities.values() for p in e.open if not p.gap_pending)
+
     def settle(self):
         """What is still open when the input ends: `unresolved` (end_of_input), not online events."""
         if self._last is None:

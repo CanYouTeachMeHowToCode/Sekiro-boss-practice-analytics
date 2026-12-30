@@ -45,9 +45,9 @@ REACTIONS = {"deflect": "deflect", "guard": "guard", "hit": "hit", "posture_brea
 class Finger(threading.Thread):
     """Presses K for HOLD_S when asked, in a thread of its own: reading the game must never delay a release."""
 
-    def __init__(self, key, guard, front, clock=time.perf_counter, sleep=time.sleep):
+    def __init__(self, key, guard, front, clock=time.perf_counter, sleep=time.sleep, budget=None):
         super().__init__(daemon=True)
-        self.key, self.guard, self.front, self.clock, self.sleep = key, guard, front, clock, sleep
+        self.key, self.guard, self.front, self.clock, self.sleep, self.budget = key, guard, front, clock, sleep, budget or BUDGET
         self.orders, self.done, self.gone = queue.Queue(), [], False
 
     def press(self, threat, branch):
@@ -64,7 +64,7 @@ class Finger(threading.Thread):
     def carry_out(self, threat, branch, asked):
         row = {"threat": list(threat), "branch": branch, "asked": asked}
         self.done.append(row)
-        if self.gone or not self.front() or self.clock() - asked > LATE_S or sum("down" in r for r in self.done) >= BUDGET:
+        if self.gone or not self.front() or self.clock() - asked > LATE_S or sum("down" in r for r in self.done) >= self.budget:
             row["skipped"] = ("second process gone" if self.gone else "game not in front" if not self.front()
                               else "too late" if self.clock() - asked > LATE_S else "budget")
             return

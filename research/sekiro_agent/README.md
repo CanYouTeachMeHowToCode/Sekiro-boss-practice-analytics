@@ -1,12 +1,12 @@
 # Sekiro Agent
 
-**Research prototype · A0 offline replay (complete) · A1 shadow mode (live run passed 2026-12-20) · A2 perfect deflects (accepted on 2026-12-30: both hits of one `3004`, 5 of 6 in a live fight) · A3 melee defence (started) · A2.1 no-device executor (simulation only, [负责人已正式验收](A2_1_CLOSURE.md)) · Genichiro, Way of Tomoe**
+**Research prototype · A0 offline replay (complete) · A1 shadow mode (live run passed 2026-12-20) · A2 perfect deflects (accepted on 2026-12-30: both hits of one `3004`, 5 of 6 in a live fight) · A3 melee defence ([his ordinary attacks](A3_PROGRESS.md), built and checked offline) · A2.1 no-device executor (simulation only, [负责人已正式验收](A2_1_CLOSURE.md)) · Genichiro, Way of Tomoe**
 
 Can we warn about an upcoming attack using only the frames seen so far, then cancel the pending response if the boss changes course?
 
 A0 replays an existing fight log. It reports when an attack window is approaching and whether the animation eventually reaches it. A1 runs the same tracker on the running game, read-only, and records what the agent would do for one attack. A2 proposes a virtual press and release for each eligible hit. All three paths leave the controls to the player. The Windows companion stays read-only.
 
-[A 系列开发接续](A_SERIES.md) · [A2 进度与 Windows 验证](A2_PROGRESS.md)
+[A 系列开发接续](A_SERIES.md) · [A3 进度](A3_PROGRESS.md) · [A2 进度与 Windows 验证](A2_PROGRESS.md)
 
 中文导读 ｜ 第一阶段只用巴流弦一郎的旧日志验证逐帧预警。最终目标是让高层策略选择战术，规则控制器把握时机，M8 在战后评估。[设计与验收](ARCHITECTURE.md)
 
@@ -17,6 +17,8 @@ A0 replays an existing fight log. It reports when an attack window is approachin
 **In the game · [one K](game_key/press_once.py) · accepted on 2026-12-30.** With no enemy near and Wolf standing still, the program pressed K once for 50 ms. Wolf began to raise his guard 24.8 ms later and lowered it normally. In a second run it pressed thirty times at random moments: he raised it every time, 20.6 to 35.3 ms after the call. The evidence is his animation, since the game gives no receipt.
 
 **In a fight · [both hits of `3004`](game_key/tomoe_3004.py) · 5 of 6 on 2026-12-30.** The owner fought the Way of Tomoe on the hardest setting and let go at a tone; the program pressed K twice and both hits were perfectly deflected, without losing HP. The product's own hit analysis agrees on all ten. The one miss was a distance limit set too low, since raised. One fight so far. [Details](A2_PROGRESS.md#3004-实战2026-12-30).
+
+**Next in a fight · [all his ordinary melee attacks](game_key/tomoe_defend.py) · not run in the game yet.** The same press, for 24 animations and 47 blows, up to his nine-blow chain, with no tone and nothing to let go of. [defend.py](defend.py) plans each raise from when that blow has arrived in past fights and from when Wolf can raise his guard, which his own animations say: 2,759 recorded raises all fall inside [that table](wolf_guard.csv). Against a simulated Wolf who follows the game's tables it deflects every blow. That is a simulation, not a result. Perilous attacks, arrows and the Mortal Blade stay with the player. [Details](A3_PROGRESS.md).
 
 ## A fight worth replaying
 

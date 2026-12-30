@@ -1,0 +1,165 @@
+"""A3's decisions against a simulated Wolf who follows the game's own tables (arena.py). No game, no window, no key."""
+import json
+import math
+
+import pytest
+
+import test_synthetic as syn
+from arena import Arena
+from research.sekiro_agent import defend, guard_table
+from research.sekiro_agent.defend import ways
+from research.sekiro_agent.wolf_state import WolfTracker
+
+COMBO = [(1.0, 3068), (2.75, 3092)]         # nine blows, as he chains them
+SWING, RAISE = 50300000, 50203000
+
+
+def outcomes(arena):
+    return set(arena.results.values())
+
+
+def test_only_his_ordinary_physical_melee_attacks_are_answered():
+    assert len(defend.ORDINARY) == 24 and {3000, 3004, 3092} <= set(defend.ORDINARY)
+    assert not {3007, 3067, 3080, 3009, 3085, 3086, 3087, 3012} & set(defend.ORDINARY)      # sweeps, thrust, grab, magic, arrow
+
+
+@pytest.mark.parametrize("anim", sorted(defend.ORDINARY))
+def test_every_ordinary_attack_is_deflected_with_one_press_a_blow(anim):
+    for seed in range(5):
+        a = Arena([(1.0, anim)], seed=seed)
+        a.run()
+        assert outcomes(a) == {"deflect"}, (seed, a.results)
+        assert len(a.done) == len({tuple(p["threat"]) for p in a.done}) == len(defend.ORDINARY[anim]) == len(a.results)
+
+
+def test_a_nine_blow_combo_is_deflected_whole():
+    for seed in range(8):
+        a = Arena(COMBO, seed=seed)
+        a.run()
+        assert outcomes(a) == {"deflect"} and len(a.results) == 9 and {p["branch"] for p in a.done} == {"raise", "protected"}
+
+
+@pytest.mark.parametrize("slow", [-0.03, 0.03])
+def test_the_plan_leaves_room_for_a_latency_30_ms_off(slow):
+    a = Arena(COMBO, seed=1, slow=slow)
+    a.run()
+    assert outcomes(a) == {"deflect"}
+
+
+def test_the_simulated_wolf_can_lose():
+    idle = Arena(COMBO, locked=lambda t: False)
+    idle.run()
+    assert outcomes(idle) == {"hit"} and idle.done == [] and len(idle.results) == 9
+    late = Arena(COMBO, slow=0.15)
+    late.run()
+    assert "hit" in outcomes(late) and list(late.results.values()).count("deflect") < 5
+
+
+@pytest.mark.parametrize("miss", [(3,), (3, 4), (3, 4, 6), (1, 2)])
+def test_blows_that_do_not_reach_him_do_not_spoil_the_others(miss):
+    for seed in range(5):
+        a = Arena([(1.0, 3092)], seed=seed)
+        a.lag = lambda anim, blow: None if blow in miss else a.rng.uniform(*defend.contact(anim, blow))
+        a.run()
+        assert outcomes(a) == {"deflect"} and len(a.results) == 7 - len(miss)
+
+
+@pytest.mark.parametrize("anim", [3007, 3080, 3009, 3085, 3012])
+def test_what_is_left_to_the_player_gets_no_press(anim):
+    a = Arena([(1.0, anim)])
+    assert a.run().blows == {} and a.done == []
+
+
+def test_an_attack_broken_off_in_time_gets_no_press_and_the_next_one_does():
+    a = Arena([(1.0, 3004, 0.4), (2.0, 3000)])
+    d = a.run()
+    assert [p["threat"][3] for p in a.done] == [3000] and outcomes(a) == {"deflect"}
+    assert [b.off for b in d.blows.values()] == [True, True, False]
+
+
+@pytest.mark.parametrize("name, value, why", [("front", lambda t: False, "focus"), ("locked", lambda t: False, "unlocked"),
+                                              ("dist", lambda t: 5.0, "far")])
+def test_no_press_without_the_window_the_lock_or_the_reach(name, value, why):
+    a = Arena([(1.0, 3000)], **{name: value})
+    d = a.run()
+    assert a.done == [] and [b.why for b in d.blows.values()] == [why]
+
+
+def test_losing_the_lock_for_a_moment_costs_only_that_moment():
+    a = Arena([(1.0, 3000), (3.0, 3000)], locked=lambda t: not 1.2 < t < 2.0)
+    a.run()
+    assert list(a.results.values()) == ["hit", "deflect"]
+
+
+def test_his_own_swing_is_broken_off_for_the_guard_where_the_game_allows_it():
+    early = Arena([(1.0, 3000)], wolf=[(1.45, SWING)])         # the press falls 0.1-0.5 s into it: the cut can still be cancelled
+    early.run()
+    assert outcomes(early) == {"deflect"}
+    late = Arena([(1.0, 3000)], wolf=[(0.95, SWING)])          # it falls into 0.5-1.1 s: the cut is on its way
+    d = late.run()
+    assert outcomes(late) == {"hit"} and late.done == [] and [b.why for b in d.blows.values()] == ["own_attack"]
+
+
+def test_a_guard_raised_while_reeling_is_pressed_half_a_second_early():
+    for seed in range(5):
+        a = Arena([(1.0, 3000)], wolf=[(0.8, 100300)], seed=seed)       # something else has just hit him hard
+        a.run()
+        assert outcomes(a) == {"deflect"} and [p["branch"] for p in a.done] == ["struck"]
+
+
+def test_a_hit_does_not_cost_the_next_blow_he_can_reach():
+    for seed in range(5):
+        a = Arena([(1.0, 3000), (1.95, 3000)], locked=lambda t: t > 1.9, seed=seed)      # nothing pressed for the first one
+        a.run()
+        assert list(a.results.values()) == ["hit", "deflect"]
+
+
+def test_ways_to_raise_the_guard():
+    names = lambda *a: [(w.name, round(w.first, 3), round(w.last, 3)) for w in ways(*a)]
+    assert names(0, 9.0, None) == [("raise", -math.inf, math.inf)] == names(1200, 9.0, None)
+    assert names(50130101, 10.0, None)[0] == ("protected", 10.017, 10.283)                  # a small deflect, at once
+    assert names(50130301, 10.0, None)[0] == ("protected", 10.417, 10.683)                  # a large one, 0.4 s later
+    assert names(50139910, 10.0, None)[0] == ("raise", 11.317, 12.6)                        # both recoil
+    assert names(RAISE, 10.0, (10.0, 0)) == [("shortened", 10.217, 10.335), ("raise", 10.335, math.inf)]
+    assert names(50203007, 10.0, (10.0, 3)) == [("raise", 10.335, math.inf)]
+    assert names(100202, 10.0, None)[:2] == [("struck", 10.417, 10.783), ("raise", 10.817, 12.1)]
+    assert names(201000, 10.0, None) == []                                                  # jumping
+
+
+def test_the_choice_covers_the_whole_range_or_as_much_as_it_can():
+    begins, way = defend.choose(ways(0, 0.0, None), 5.00, 5.08, 4.0)
+    assert begins + 0.2 >= 5.08 + defend.FRAME and begins <= 5.00 - defend.FRAME
+    begins, way = defend.choose(ways(100300, 4.0, None), 5.00, 5.08, 4.0)                   # reeling: the window opens 0.5 s late
+    assert way.name == "struck" and begins + 0.5 < 5.00 and begins + 0.7 > 5.08
+    begins, way = defend.choose(ways(RAISE, 4.75, (4.75, 0)), 5.00, 5.08, 4.8)              # only the short window is left
+    assert way.name == "shortened" and begins < 5.00 and begins + 0.1 > 5.04
+    assert defend.choose(ways(0, 0.0, None), 5.00, 5.08, 5.1) is None                       # too late
+
+
+def test_attacks_never_met_borrow_the_timing_of_the_same_move():
+    assert defend.contact(3028, 7) == defend.CONTACT[3092, 7] and defend.contact(3041, 1) == defend.CONTACT[3092, 5]
+    assert defend.contact(3006, 1) == defend.UNSEEN
+    assert all((a, h) in defend.CONTACT or (a, h) not in defend.CONTACT for a, hits in defend.ORDINARY.items() for h, _ in hits)
+
+
+def test_an_arrow_deflected_over_the_raise_does_not_hide_it():
+    log = syn.Log(t0=0.0).frames(3, 0)
+    log.frame(RAISE)
+    log.frame(RAISE, 50130000).frame(RAISE, 50130000)
+    for overlays, seen in (((), 50130000), (defend.OVERLAYS, RAISE)):
+        tracker = WolfTracker(overlays)
+        for r in log.rows:
+            wolf = tracker.step([dict(r, who="wolf")])
+        assert wolf.anim == seen
+
+
+def test_the_guard_table(tmp_path):
+    table = defend.GUARDS
+    assert table[SWING] == (((0.1, 0.5), (1.1, 2.267)), None, None) and table[50130101][1] == (0.0, 0.3)
+    assert all(a < b for spans, *_ in table.values() for a, b in spans)
+    jump = lambda i, s, e: {"name": "JumpTable", "start_s": s, "end_s": e, "params": {"JumpTableID": i}}
+    own = {"id_int": 300000, "events": [jump(117, 0.1, 0.5), jump(117, 0.5, 0.7), jump(26, 0.0, 9.0), jump(117, 1.0, 2.0)]}
+    (tmp_path / "a50.json").write_text(json.dumps({"animations": [own, {"id_int": 7, "imports_from": "a050_300000", "events": []}]}))
+    known = guard_table.animations(tmp_path)
+    assert known[50_000_007] == known[50_300_000] == own["events"]
+    assert guard_table.spans(own["events"], lambda e: e["params"]["JumpTableID"] == 117) == "0.1-0.7 1-2"

@@ -1,0 +1,69 @@
+"""The A3 program from the first sample to the summary, against the simulated fight; the hits are read back by the product's
+own analysis. No game, no window and no real key."""
+from arena import Arena
+from research.sekiro_agent import wolf_state
+from research.sekiro_agent.game_key import tomoe_defend as game
+from research.sekiro_agent.game_key.tomoe_3004 import Finger
+from sekiro_analysis.gamelog import responses
+
+SWING = 50300000
+
+
+def play(tmp_path, arena):
+    log = tmp_path / "session.csv"
+    with open(log, "x", encoding="utf-8", newline="") as f:
+        blows = game.fight(arena, arena, f, lambda: False, lambda: arena.t + 0.001)
+    return game.results(log, arena.done, blows)
+
+
+def test_a_fight_is_deflected_recorded_and_told(tmp_path):
+    a = Arena([(1.0, 3000), (3.0, 3068), (4.75, 3092), (11.0, 3015), (13.0, 3007), (16.0, 3004)], seed=3)
+    rows = play(tmp_path, a)
+    assert len(rows) == len(a.results) == 13 and {r["by"] for r in rows} == {"program"} and all(r["pressed"] for r in rows)
+    text = game.tell(rows)
+    assert "有 13 下碰到了狼，程序完美弹开 13 下（100%）" in text and "飞渡浮舟 9/9" in text and "\n  0:" not in text
+
+
+def test_a_blow_he_could_not_guard_is_told_with_the_reason(tmp_path):
+    rows = play(tmp_path, Arena([(1.0, 3000), (3.0, 3000)], wolf=[(2.95, SWING)]))
+    assert [(r["what"], r["by"]) for r in rows] == [("deflect", "program"), ("hit", None)]
+    assert "程序完美弹开 1 下（50%）" in game.tell(rows) and "挨打（你在出刀）" in game.tell(rows)
+
+
+def test_the_owners_own_deflect_is_not_the_programs(tmp_path):
+    a = Arena([(1.0, 3000)], locked=lambda t: False)
+    frames = a.frames
+
+    def with_his_guard():
+        for rows, timing in frames():
+            if abs(a.t - 1.65) < 1e-6:
+                a.push(a.t)
+            yield rows, timing
+    a.frames = with_his_guard
+    row, = play(tmp_path, a)
+    assert a.done == [] and (row["what"], row["by"], row["pressed"]) == ("deflect", "owner", False)
+    assert "是你自己弹开的" in game.tell([row]) and "程序完美弹开 0 下" in game.tell([row])
+
+
+def test_a_blow_out_of_reach_is_not_counted(tmp_path):
+    rows = play(tmp_path, Arena([(1.0, 3000), (3.0, 3000)], lag=lambda a, b: None if a else 0, seed=2))
+    assert {r["what"] for r in rows} <= {"missed him"} and "没有可以统计的" in game.tell(rows)
+
+
+def test_the_run_stops_when_told_or_when_the_second_process_is_gone(tmp_path):
+    a = Arena([(1.0, 3000)])
+    with open(tmp_path / "a.csv", "x") as f:
+        assert game.fight(a, a, f, lambda: a.t > 0.5) == [] and a.t < 0.6
+    b = Arena([(1.0, 3000)])
+    b.gone = True
+    with open(tmp_path / "b.csv", "x") as f:
+        assert game.fight(b, b, f, lambda: False) == [] and b.t < 0.1
+
+
+def test_the_budget_of_a_run_is_its_own():
+    assert Finger(None, None, None).budget == 40 and Finger(None, None, None, budget=game.BUDGET).budget == 3000
+
+
+def test_every_reason_has_words():
+    states = {wolf_state.classify(a) for a in responses.wolf_classes()} - {"protected"}
+    assert not (states | {"", "far", "unlocked", "focus", "gap", "late", "dead"}) - set(game.WHY)

@@ -45,10 +45,15 @@ def classify(anim):
 
 
 class WolfTracker:
-    """Follow fresh base-animation writes underneath face/input layers on a 10-slot ring."""
+    """Follow fresh base-animation writes underneath face/input layers on a 10-slot ring. overlays: animations to look
+    beneath as well, though the owner's table does not call them layers."""
 
-    def __init__(self):
+    def __init__(self, overlays=()):
+        self.overlays = frozenset(overlays)
         self.reset()
+
+    def _layer(self, anim):
+        return responses.is_layer(anim) or anim in self.overlays
 
     def reset(self):
         self.prev = []
@@ -78,11 +83,11 @@ class WolfTracker:
             return Wolf(issue="wolf_stale")
         n, gap = (0, False) if cur == self.prev else _new_writes(cur, self.prev)
         starts = tuple(a for a in fights.started(self.prev, cur)
-                       if a == responses.REPRESS or not responses.is_layer(a)) if self.prev and not gap else ()
+                       if a == responses.REPRESS or not self._layer(a)) if self.prev and not gap else ()
         self.prev = cur
         # A still-visible old entry is not a new action. In particular 299060 is an
         # overlay: keep the base reaction clock separately, including on later frames.
-        base = next((e for e in cur[:n] if not responses.is_layer(e[0])), None)
+        base = next((e for e in cur[:n] if not self._layer(e[0])), None)
         if base is not None and base != self.base:
             self.base_seen = now
         if base is not None or self.base not in cur or gap:
