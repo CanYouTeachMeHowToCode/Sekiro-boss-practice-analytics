@@ -114,6 +114,11 @@ def test_no_press_without_the_window_the_lock_or_the_reach(name, value):
     assert sim.sent == [] and not play["both"] and sim.tones == ([] if name in ("front", "dist") else ["start"])
 
 
+def test_a_hit_from_just_over_three_metres_is_deflected_too():
+    play, = Fight(dist=lambda t: 3.45).run()         # as far as a first hit has landed from in the owner's fights
+    assert play["both"]
+
+
 def test_losing_the_lock_ends_that_play_only():
     sim = Fight(starts=(1.0, 6.0), locked=lambda t: not 1.4 < t < 1.6)
     plays = sim.run()

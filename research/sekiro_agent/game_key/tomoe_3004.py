@@ -29,10 +29,12 @@ from research.sekiro_agent.game_key import press_once as po                 # no
 from sekiro_analysis.gamelog import fights, responses                       # noqa: E402
 
 # Latency: 30 presses in the game, 20.6-35.3 ms (measure_delay.py). Contact: in the owner's 11 complete 3004, Wolf reacted
-# 33-84 ms after a window opened. repress_window: the 0.3 s of AddHardDeflectGuard.
-MEASURED = Profile(delay_min=0.019, delay_max=0.037, contact_max=4 * FRAME, repress_window=0.3)
+# 33-84 ms after a window opened. repress_window: the 0.3 s of AddHardDeflectGuard. Distance: he steps forward as he
+# strikes; from 3.14 and 3.45 m at the time of the press the first hit still landed (the default 3.0 cost the only miss of
+# the first live session).
+MEASURED = Profile(delay_min=0.019, delay_max=0.037, contact_max=4 * FRAME, repress_window=0.3, max_distance=4.0)
 HZ = 120
-REACH_M = 3.5
+REACH_M = 4.0
 BUDGET = 40
 LATE_S = 0.030              # an order this old is not carried out any more
 OURS_S = (0.017, 0.055)     # a guard that begins this long after a press is that press's: the latency, seen at 120 Hz
