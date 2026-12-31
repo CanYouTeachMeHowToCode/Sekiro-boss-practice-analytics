@@ -7,9 +7,12 @@ The running game is read through research/game_state/sekiro_state.py, which open
 waits for the owner to raise the guard once by hand: that shows that the binding and the reading work. Once the game has
 stayed in front and Wolf has stood still for three seconds, it presses K for 50 ms, once, and watches two more seconds.
 
-It knows one key and one press, and presses only while the game's window is in front. A second process is told before the
-key goes down and releases it if this one dies or takes too long. The game gives no receipt; the evidence is Wolf:
-raising his guard shows that the press arrived, lowering it that the release did.
+It presses once, and only while the game's window is in front. A second process is told before the key goes down and
+releases it if this one dies or takes too long. The game gives no receipt; the evidence is Wolf: raising his guard shows
+that the press arrived, lowering it that the release did.
+
+The other programs here use its parts. Together they know three keys: K for the guard, and since 2026-12-30 J for the jump
+and L for the step (the owner's leave).
 """
 import ctypes
 import gc
@@ -23,7 +26,8 @@ import threading
 import time
 
 REPO = Path(__file__).resolve().parents[3]
-SCAN_K, SCANCODE, KEYUP = 0x25, 0x8, 0x2
+KEYS = {"guard": 0x25, "jump": 0x24, "step": 0x26}      # K, J, L: scan codes, their positions on the keyboard
+SCANCODE, KEYUP = 0x8, 0x2
 HOLD_S = 0.050              # as in the own-window tests
 CAP_S = 0.100               # the second process releases at the latest this long after it was told
 STILL_S = 3.0
@@ -48,13 +52,13 @@ class _Input(ctypes.Structure):
 
 
 class Keyboard:
-    """K and nothing else, by its position on the keyboard, the way games read it."""
+    """The three KEYS and nothing else, by their position on the keyboard, the way games read them."""
 
     def __init__(self, user32=None):
         self.user32 = user32 or ctypes.WinDLL("user32")
 
-    def send(self, up):
-        event = _Input(1, _Any(key=_Key(0, SCAN_K, SCANCODE | (KEYUP if up else 0), 0, 0)))
+    def send(self, up, key="guard"):
+        event = _Input(1, _Any(key=_Key(0, KEYS[key], SCANCODE | (KEYUP if up else 0), 0, 0)))
         return self.user32.SendInput(1, ctypes.byref(event), ctypes.sizeof(event))
 
 
@@ -81,8 +85,8 @@ class Guard:
 
 
 def guard_main(folder, key, stream, out, clock=time.perf_counter):
-    """Told b"D" before the key goes down and b"U" once it is up, as often as needed. Anything else in between ends with
-    a release, and then with this process."""
+    """Told b"D" before a key goes down and b"U" once it is up, as often as needed. Anything else in between ends with
+    the release of all of them, and then with this process."""
     words = queue.Queue()
 
     def listen():
@@ -102,7 +106,7 @@ def guard_main(folder, key, stream, out, clock=time.perf_counter):
         except queue.Empty:
             word = None
         if word != b"U":
-            sent = key.send(up=True)
+            sent = [key.send(up=True, key=k) for k in KEYS]
             note = {"result": "released here", "why": "it took too long" if word is None else "the first process was gone",
                     "sent": sent, "after_ms": round((clock() - told) * 1000, 3), "in_time_before": times}
             break
@@ -190,8 +194,8 @@ def wait_until_ready(eye, signal, clock=time.perf_counter, sleep=time.sleep):
     return (hand, "ready") if wait_still(eye, STILL_S, end, clock, sleep) else (None, "never stood still")
 
 
-def press_once(eye, key, guard, clock=time.perf_counter, sleep=time.sleep, settled=None):
-    """The one press, released whatever happens. Returns (down call, up call, looks); the calls are (start, end, events
+def press_once(eye, key, guard, clock=time.perf_counter, sleep=time.sleep, settled=None, which="guard"):
+    """One press, released whatever happens. Returns (down call, up call, looks); the calls are (start, end, events
     accepted by Windows), or None if the game was not in front. Watches for WATCH_S, or until settled(look) is true."""
     looks, down, up, pressed = [], None, None, False
     guard.tell(b"D")
@@ -199,14 +203,14 @@ def press_once(eye, key, guard, clock=time.perf_counter, sleep=time.sleep, settl
         looks.append(eye.look())
         if looks[0][3]:
             start, pressed = clock(), True
-            sent = key.send(up=False)
+            sent = key.send(up=False, key=which)
             down = (start, clock(), sent)
             while clock() < start + HOLD_S:
                 looks.append(eye.look())
     finally:
         if pressed:
             start = clock()
-            sent = key.send(up=True)
+            sent = key.send(up=True, key=which)
             up = (start, clock(), sent)
         try:
             guard.tell(b"U")
@@ -285,8 +289,12 @@ def open_game(only_look=False):
     return eye
 
 
+def home():
+    return Path(os.environ["LOCALAPPDATA"]) / "A2-game"
+
+
 def new_folder(name=""):
-    folder = Path(os.environ["LOCALAPPDATA"]) / "A2-game" / (time.strftime("%Y%m%d-%H%M%S") + name)
+    folder = home() / (time.strftime("%Y%m%d-%H%M%S") + name)
     folder.mkdir(parents=True)
     return folder
 

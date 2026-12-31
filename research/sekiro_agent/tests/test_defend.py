@@ -1,4 +1,4 @@
-"""A3's decisions against a simulated Wolf who follows the game's own tables (arena.py). No game, no window, no key."""
+"""The decisions of A3 and A4 against a simulated Wolf who follows the game's own tables (arena.py). No game, no window, no key."""
 from collections import Counter
 import json
 import math
@@ -40,6 +40,62 @@ def test_every_arrow_is_deflected_from_near_and_far(anim, far):
         a = Arena([(1.0, anim)], seed=seed, dist=lambda t: far)
         a.run()
         assert outcomes(a) == {"deflect"} and len(a.done) == len(a.results) == len(defend.ARROWS[anim]), (seed, a.results)
+
+
+def test_every_thrust_and_sweep_has_its_answer_and_the_grab_none():
+    assert defend.ANSWER == {3008: "step", 3025: "step", 3062: "step", 3080: "step", 3007: "jump", 3067: "jump"}
+    assert not {3009, 3085, 3086, 3087} & set(defend.BLOWS) and all(len(hits) == 1 for hits in defend.PERILOUS.values())
+
+
+@pytest.mark.parametrize("slow", [-0.03, 0.0, 0.05])
+@pytest.mark.parametrize("anim", sorted(defend.PERILOUS))
+def test_every_thrust_is_countered_and_every_sweep_jumped_over(anim, slow):
+    good = {"step": "mikiri", "jump": "jumped"}[defend.ANSWER[anim]]
+    for seed in range(6):
+        a = Arena([(1.0, anim)], seed=seed, slow=slow)
+        d = a.run()
+        assert outcomes(a) == {good} and [p["key"] for p in a.done] == [defend.ANSWER[anim]], (seed, a.met)
+        assert [b.met for b in d.blows.values()] == ["mikiri" if good == "mikiri" else None]
+
+
+def test_a_thrust_and_a_sweep_right_behind_ordinary_blows():
+    for seed in range(8):
+        a = Arena([(1.0, 3010), (2.1, 3025), (5.0, 3068), (6.3, 3067), (9.0, 3000)], seed=seed)
+        a.run()
+        assert [m[3] for m in a.met] == ["deflect", "deflect", "mikiri", "deflect", "deflect", "jumped", "deflect"], (seed, a.met)
+        assert [p["key"] for p in a.done] == ["guard", "guard", "step", "guard", "guard", "jump", "guard"]
+
+
+@pytest.mark.parametrize("anim, near, far", [(3008, 8.0, 11.0), (3067, 5.0, 7.0)])
+def test_he_rushes_in_with_thrusts_and_sweeps_from_farther_than_a_blow_reaches(anim, near, far):
+    a = Arena([(1.0, anim)], dist=lambda t: near)
+    a.run()
+    b = Arena([(1.0, anim)], dist=lambda t: far)
+    d = b.run()
+    assert len(a.done) == 1 and b.done == [] and [x.why for x in d.blows.values()] == ["far"]
+
+
+def test_nothing_is_pressed_in_the_air_where_a_second_jump_is_a_kick():
+    a = Arena([(1.0, 3067)], wolf=[(1.8, 201001)])                  # the player has jumped already
+    d = a.run()
+    assert outcomes(a) == {"jumped"} and a.done == [] and [b.why for b in d.blows.values()] == ["busy"]
+
+
+@pytest.mark.parametrize("anim, begun, key", [(3080, .45, "step"), (3080, .65, "step"), (3007, .45, "jump"), (3007, .75, "jump"),
+                                              (3000, .30, "guard"), (3000, .50, "guard")])
+def test_a_swing_is_broken_off_before_the_moment_it_no_longer_can_be(anim, begun, key):
+    """A swing can be cancelled from 0.1 to 0.5 s after it began. The press goes early if need be, and not at the last sample."""
+    opens = 1.0 + defend.BLOWS[anim][0][1]
+    for seed in range(8):
+        a = Arena([(1.0, anim)], wolf=[(opens - begun, SWING)], seed=seed)
+        a.run()
+        assert outcomes(a) <= {"mikiri", "jumped", "deflect"} and [p["key"] for p in a.done] == [key], (seed, a.met)
+
+
+def test_a_thrust_that_comes_while_a_swing_goes_on_gets_no_step():
+    a = Arena([(1.0, 3080)], wolf=[(1.07, SWING)])
+    d = a.run()
+    assert outcomes(a) == {"hit"} and a.done == [] and [b.why for b in d.blows.values()] == ["own_attack"]
 
 
 def test_his_longest_run_of_arrows_and_the_slash_after_it():
@@ -142,7 +198,7 @@ def test_blows_that_do_not_reach_him_do_not_spoil_the_others(miss):
         assert outcomes(a) == {"deflect"} and len(a.results) == 7 - len(miss)
 
 
-@pytest.mark.parametrize("anim", [3007, 3080, 3009, 3085])
+@pytest.mark.parametrize("anim", [3009, 3085])
 def test_what_is_left_to_the_player_gets_no_press(anim):
     a = Arena([(1.0, anim)])
     assert a.run().blows == {} and a.done == []
@@ -235,6 +291,8 @@ def test_the_guard_table(tmp_path):
     table = defend.GUARDS
     assert table[SWING] == (((0.1, 0.5), (1.1, 2.267)), None, None) and table[50130101][1] == (0.0, 0.3)
     assert all(a < b for spans, *_ in table.values() for a, b in spans)
+    assert defend.MOVES[SWING] == ((0.1, 0.5), (1.1, 2.267)) and defend.MOVES[50130101] == ((0.3, 1.167),)
+    assert defend.MOVES[213300] == ((0.6, 1.433),) and not {201001, 201011, 201050, 213100} & set(defend.MOVES)
     jump = lambda i, s, e: {"name": "JumpTable", "start_s": s, "end_s": e, "params": {"JumpTableID": i}}
     own = {"id_int": 300000, "events": [jump(117, 0.1, 0.5), jump(117, 0.5, 0.7), jump(26, 0.0, 9.0), jump(117, 1.0, 2.0)]}
     (tmp_path / "a50.json").write_text(json.dumps({"animations": [own, {"id_int": 7, "imports_from": "a050_300000", "events": []}]}))

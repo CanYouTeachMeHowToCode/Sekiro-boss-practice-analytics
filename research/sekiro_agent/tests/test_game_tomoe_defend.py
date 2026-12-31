@@ -1,6 +1,7 @@
-"""The A3 program from the first sample to the summary, against the simulated fight; the hits are read back by the product's
+"""The fight program from the first sample to the summary, against the simulated fight; the hits are read back by the product's
 own analysis. No game, no window and no real key."""
 import csv
+import json
 
 from arena import Arena
 import pytest
@@ -20,7 +21,7 @@ def play(tmp_path, arena):
 
 
 def test_a_fight_is_deflected_recorded_and_told(tmp_path):
-    a = Arena([(1.0, 3000), (3.0, 3068), (4.75, 3092), (11.0, 3015), (13.0, 3007), (16.0, 3004)], seed=3)
+    a = Arena([(1.0, 3000), (3.0, 3068), (4.75, 3092), (11.0, 3015), (13.0, 3009), (16.0, 3004)], seed=3)
     rows = play(tmp_path, a)
     met = [r for r in rows if r["what"] != "missed him"]
     assert len(met) == len(a.results) == 12 and {r["by"] for r in met} == {"program"} and all(r["pressed"] for r in met)
@@ -30,7 +31,7 @@ def test_a_fight_is_deflected_recorded_and_told(tmp_path):
 
 
 def test_arrows_are_deflected_counted_apart_and_told(tmp_path):
-    a = Arena([(1.0, 3018), (4.0, 3000), (6.0, 3036), (9.0, 3014)], wolf=[(9.2, SWING)], seed=1, dist=lambda t: 2.0 if 3.5 < t < 5 else 6.0)
+    a = Arena([(1.0, 3018), (4.0, 3000), (6.0, 3036), (9.0, 3014)], wolf=[(8.9, SWING)], seed=1, dist=lambda t: 2.0 if 3.5 < t < 5 else 6.0)
     rows = play(tmp_path, a)
     assert [(r["anim"], r["blow"], r["what"], r["by"]) for r in rows] == [
         (3018, 1, "deflect", "program"), (3018, 2, "deflect", "program"), (3000, 1, "deflect", "program"),
@@ -38,6 +39,56 @@ def test_arrows_are_deflected_counted_apart_and_told(tmp_path):
     text = game.tell(rows)
     assert "他的普通攻击有 1 下碰到了狼，程序完美弹开 1 下（100%）" in text and "他的箭有 5 支碰到了狼，程序完美弹开 4 支（80%）" in text
     assert "普通射箭攻击第 1 箭，挨打（你在出刀）" in text
+
+
+def test_thrusts_and_sweeps_are_answered_counted_apart_and_told(tmp_path):
+    a = Arena([(1.0, 3080), (4.0, 3007), (7.5, 3000), (9.0, 3025), (12.0, 3067)], wolf=[(9.5, 250000)], seed=1)     # he drinks at 9.5
+    rows = play(tmp_path, a)
+    assert [(r["anim"], r["what"], r["by"]) for r in rows] == [
+        (3080, "mikiri", "program"), (3007, "jump", "program"), (3000, "deflect", "program"), (3025, "hit", None), (3067, "jump", "program")]
+    text = game.tell(rows)
+    assert "他的突刺来了 2 次，程序识破 1 次。" in text and "他的下段来了 2 次，程序跳过 2 次。" in text
+    assert "危·突刺，挨打（你在用道具）" in text and "他的普通攻击有 1 下碰到了狼，程序完美弹开 1 下（100%）" in text
+
+
+def test_a_step_to_the_side_is_told_as_the_sticks_fault(tmp_path):
+    a = Arena([(1.0, 3080)], stick=213304, lag=lambda anim, blow: None)      # it steps out of the thrust's way instead of into it
+    row, = play(tmp_path, a)
+    assert (row["what"], row["pressed"], row["by"], row["with"]) == ("missed him", True, None, 213304)
+    assert "他的突刺来了 1 次，程序识破 0 次。" in game.tell([row]) and "没识破，也没碰到狼（左摇杆没松开，垫步垫歪了）" in game.tell([row])
+
+
+def test_the_owners_own_step_and_jump_are_his(tmp_path):
+    a = Arena([(1.0, 3080), (4.0, 3007)], locked=lambda t: False)
+    frames, his = a.frames, {1.8: "step", 5.3: "jump"}
+
+    def with_his_moves():
+        for rows, timing in frames():
+            for t in [t for t in his if a.t >= t]:
+                a.push(a.t, his.pop(t))
+            yield rows, timing
+    a.frames = with_his_moves
+    rows = play(tmp_path, a)
+    assert a.done == [] and [(r["what"], r["by"]) for r in rows] == [("mikiri", "owner"), ("jump", "owner")]
+    text = game.tell(rows)
+    assert "是你自己识破的" in text and "是你自己跳过的" in text and "程序识破 0 次" in text and "程序跳过 0 次" in text
+
+
+def test_the_fight_starts_only_once_the_keys_have_passed(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(game.po, "open_game", lambda only_look=False: object())
+    monkeypatch.setattr("builtins.input", lambda *_: 1 / 0)
+    assert not game.keys_tried() and game.main([]) == 1 and "请先双击桌面上的“试垫步和跳跃”" in capsys.readouterr().out
+    for name, passed in (("1-keys", False), ("2-keys", True)):
+        folder = tmp_path / "A2-game" / name
+        folder.mkdir(parents=True)
+        (folder / "record.json").write_text(json.dumps({"passed": passed}))
+        assert game.keys_tried() is passed
+    try:
+        game.main([])
+    except ZeroDivisionError:               # it went on to the owner's Enter
+        return
+    raise AssertionError
 
 
 def test_a_blow_he_could_not_guard_is_told_with_the_reason(tmp_path):

@@ -36,7 +36,7 @@ class Sim:
     def place(self):
         return 800, self.pos(self.t)
 
-    def send(self, up):
+    def send(self, up, key="guard"):
         self.sent.append("up" if up else "down")
         if not up and self.act is not None:
             s = self.t + 2 * syn.F
@@ -119,8 +119,8 @@ def test_without_the_hand_or_without_rest_it_gives_up(monkeypatch, plan, progres
 
 @pytest.mark.parametrize("words, ends, result, sent", [
     (b"DU", True, "released in time", []), (b"DUDU", True, "released in time", []),
-    (b"D", True, "released here", ["up"]), (b"DUD", True, "released here", ["up"]),
-    (b"D", False, "released here", ["up"]), (b"", True, "nothing was pressed", [])])
+    (b"D", True, "released here", ["up"] * 3), (b"DUD", True, "released here", ["up"] * 3),
+    (b"D", False, "released here", ["up"] * 3), (b"", True, "nothing was pressed", [])])
 def test_the_second_process_releases_when_the_first_dies_or_stalls(tmp_path, words, ends, result, sent):
     r, w = os.pipe()
     os.write(w, words)
@@ -135,7 +135,7 @@ def test_the_second_process_releases_when_the_first_dies_or_stalls(tmp_path, wor
         os.close(w)
 
 
-def test_only_k_by_its_position_can_be_sent():
+def test_only_the_three_keys_by_their_position_can_be_sent():
     events = []
 
     class User32:
@@ -146,3 +146,7 @@ def test_only_k_by_its_position_can_be_sent():
     key = po.Keyboard(User32())
     assert key.send(up=False) == key.send(up=True) == 1
     assert events == [(1, 40, 1, 0, 0x25, 0x8), (1, 40, 1, 0, 0x25, 0xA)] and ctypes.sizeof(po._Input) == 40
+    key.send(up=False, key="jump"), key.send(up=False, key="step")
+    assert [e[4] for e in events[2:]] == [0x24, 0x26] and len(po.KEYS) == 3         # J and L, either side of K
+    with pytest.raises(KeyError):
+        key.send(up=False, key="attack")

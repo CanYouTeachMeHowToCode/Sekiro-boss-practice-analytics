@@ -43,15 +43,15 @@ REACTIONS = {"deflect": "deflect", "guard": "guard", "hit": "hit", "posture_brea
 
 
 class Finger(threading.Thread):
-    """Presses K for HOLD_S when asked, in a thread of its own: reading the game must never delay a release."""
+    """Presses a key for HOLD_S when asked, in a thread of its own: reading the game must never delay a release."""
 
     def __init__(self, key, guard, front, clock=time.perf_counter, sleep=time.sleep, budget=None):
         super().__init__(daemon=True)
         self.key, self.guard, self.front, self.clock, self.sleep, self.budget = key, guard, front, clock, sleep, budget or BUDGET
         self.orders, self.done, self.gone = queue.Queue(), [], False
 
-    def press(self, threat, branch):
-        self.orders.put((threat, branch, self.clock()))
+    def press(self, threat, branch, which="guard"):
+        self.orders.put((threat, branch, self.clock(), which))
 
     def run(self):
         while (order := self.orders.get()) is not None:
@@ -61,8 +61,8 @@ class Finger(threading.Thread):
         self.orders.put(None)
         self.join(2)
 
-    def carry_out(self, threat, branch, asked):
-        row = {"threat": list(threat), "branch": branch, "asked": asked}
+    def carry_out(self, threat, branch, asked, which="guard"):
+        row = {"threat": list(threat), "branch": branch, "key": which, "asked": asked}
         self.done.append(row)
         if self.gone or not self.front() or self.clock() - asked > LATE_S or sum("down" in r for r in self.done) >= self.budget:
             row["skipped"] = ("second process gone" if self.gone else "game not in front" if not self.front()
@@ -75,13 +75,13 @@ class Finger(threading.Thread):
             return
         start = self.clock()
         try:
-            sent = self.key.send(up=False)
+            sent = self.key.send(up=False, key=which)
             row["down"] = [start, self.clock(), sent]
             while (left := start + po.HOLD_S - self.clock()) > 0:
                 self.sleep(min(left, 0.002))
         finally:
             start = self.clock()
-            sent = self.key.send(up=True)
+            sent = self.key.send(up=True, key=which)
             row["up"] = [start, self.clock(), sent]
             try:
                 self.guard.tell(b"U")

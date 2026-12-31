@@ -1,4 +1,5 @@
-"""Which press of the guard answers the Way of Tomoe's next ordinary blow or arrow, and when (A3, A4). No key code here.
+"""Which press answers the Way of Tomoe's next blow, and when (A3, A4): the guard for his ordinary blows and arrows, a step for
+his thrusts, a jump for his sweeps. No key code here.
 
 One sample in, at most one press out: Defender.step(). Times are seconds on the session's clock.
 
@@ -6,12 +7,14 @@ What makes the timing arithmetic:
   - his animations run with the wall clock, through contacts too (within 3 ms over a seven-blow combo), so once an attack has
     begun the moment of each of its blows is known (CONTACT);
   - his arrows fly at one speed, so the distance tells when each arrives (ARROW);
-  - when Wolf can raise his guard is written in his own animations (wolf_guard.csv, from guard_table.py);
+  - when Wolf can raise his guard, step or jump is written in his own animations (wolf_guard.csv, from guard_table.py);
   - so is how long a raised guard deflects perfectly (wolf_presses.csv), and that pressing again while the last raise is still
-    playing shortens that (SHORTER).
-The guard is planned to begin so that its perfect window holds the whole range in which the blow can arrive, a frame to spare
-on both sides. Where that is impossible it is aimed at the middle of the range. One blow gets one press at most: no holding,
-no second try. Perilous attacks, and the Mortal Blade, which costs HP even when deflected, are left to the player.
+    playing shortens that (SHORTER);
+  - a thrust that meets him in the first part of a step is countered (Mikiri), if the left stick was at rest or pushed forward,
+    and no sweep has met him after a jump (WINDOW).
+The answer is planned to begin so that its window holds the whole range in which the blow can arrive, a frame to spare on both
+sides. Where that is impossible it is aimed at the middle of the range. One blow gets one press at most: no holding, no second
+try. The grab, and the Mortal Blade, which costs HP even when deflected, are left to the player.
 """
 from collections import Counter
 import csv
@@ -53,6 +56,13 @@ UNSEEN = (.000, .100)
 # His arrows fly at 60 m/s for 40 m (Bullet 71100500: 80 at first, but held to 60 at most). When one meets Wolf, beside distance /
 # speed: 77 arrows from 1 to 8.7 m away, whose reactions came .009-.050 s after that.
 ARROW_MPS, ARROW_M, ARROW = 60, 40, (-.025, .050)
+# His thrusts, by the same rule, from the 92 that met Wolf; the leaping one and 3080 come later from farther off. For a sweep all the
+# time its window is open.
+CONTACT |= {(3008, 1): (.000, .150), (3025, 1): (.000, .066), (3062, 1): (.000, .100), (3080, 1): (.000, .183),
+            (3007, 1): (.000, .167), (3067, 1): (.000, .167)}
+# He rushes in with a thrust: one met Wolf who stood 6.9 m away 0.2 s before it. The sweeps came from 4.4 m at most, and a jump
+# nobody needed costs nothing: his next blow comes 1.25 s after a sweep at the earliest.
+AFAR = {"step": 10.0, "jump": 6.0}
 
 
 def contact(anim, blow, far=0.0):
@@ -68,24 +78,33 @@ with open(attribution.TABLES / "genichiro_tomoe_actions.csv", encoding="utf-8") 
 _MAGIC = {(c, a) for _, c, a in responses.non_physical()}
 # his ordinary melee attacks, physical only: animation -> ((blow, when its window opens), ...)
 ORDINARY = {k[1]: v for k, v in replay.melee_table()[0].items() if k in ACTIONS and ACTIONS[k]["kind"] == "普通" and k not in _MAGIC}
+
+
+def _blows(wanted):
+    return {k[1]: tuple((n, start) for n, (_, start, _) in enumerate(responses.hit_windows(rows), 1))
+            for k, rows in attribution.tables(replay.BOSS).windows.items() if k in ACTIONS and wanted(ACTIONS[k])}
+
+
 # his plain arrows: animation -> ((shot, when it leaves the bow), ...)
-ARROWS = {k[1]: tuple((n, start) for n, (_, start, _) in enumerate(responses.hit_windows(rows), 1))
-          for k, rows in attribution.tables(replay.BOSS).windows.items() if k in ACTIONS and ACTIONS[k]["kind"] == "飞行物"}
-BLOWS = ORDINARY | ARROWS
+ARROWS = _blows(lambda r: r["kind"] == "飞行物")
+# his perilous attacks except the grab, and what answers each
+ANSWERS = {"perilous-thrust": "step", "deaths-thrust": "step", "perilous-sweep": "jump"}
+PERILOUS = _blows(lambda r: r["move_slug"] in ANSWERS)
+ANSWER = {k[1]: ANSWERS[r["move_slug"]] for k, r in ACTIONS.items() if k[1] in PERILOUS}
+BLOWS = ORDINARY | ARROWS | PERILOUS
 
 
 def _spans(text):
     return tuple(tuple(float(x) for x in w.split("-")) for w in text.split())
 
 
-def _guards():
-    """animation -> (where a guard press is taken, the protected stretch or None, the struck stretch or None)"""
-    with open(Path(__file__).with_name("wolf_guard.csv"), encoding="utf-8") as f:
-        return {int(r["anim"]): (_spans(r["accept"]), *(next(iter(_spans(r[k])), None) for k in ("layer", "struck")))
-                for r in csv.DictReader(f)}
-
-
-GUARDS = _guards()
+with open(Path(__file__).with_name("wolf_guard.csv"), encoding="utf-8") as _f:
+    _TABLE = {int(r["anim"]): r for r in csv.DictReader(_f)}
+# animation -> (where a guard press is taken, the protected stretch or None, the struck stretch or None)
+GUARDS = {a: (_spans(r["accept"]), *(next(iter(_spans(r[k])), None) for k in ("layer", "struck")))
+          for a, r in _TABLE.items() if r["accept"]}
+# animation -> where a step or a jump is taken; none in the air, where a second jump would be a kick
+MOVES = {a: _spans(r["move"]) for a, r in _TABLE.items() if r["move"] and responses.wolf_class(a) not in ("jump", "jump_kick")}
 # standing, walking, running, crouching: he can raise it at any time, so these animations carry no window
 ON_FOOT = GROUND | {a for a, (_, cls, _) in responses.wolf_classes().items()
                     if cls == "movement" and a not in GUARDS and a % 10_000_000 < 10_000}
@@ -99,17 +118,27 @@ LAYER_S = 1.0           # 299060 protects for 0.3 s but plays on this long, unle
 #                         So when a blow is deflected under it, one that follows within 0.32 s cannot be: 0 of 10 in the recordings
 OVERLAYS = {50130000, 50120000, 50142000}               # an arrow deflected or guarded, his jump attack deflected: played over
 #                                                         whatever he does, which goes on underneath
-MET = {"deflect": "deflect", "guard": "guard", "hit": "hit", "posture_break": "hit", "death": "hit", "grabbed": "hit"}
+MET = {"deflect": "deflect", "guard": "guard", "hit": "hit", "posture_break": "hit", "death": "hit", "grabbed": "hit",
+       "mikiri": "mikiri"}
+# How long after its beginning a step counters a thrust, and a jump is over a sweep. The two steps that can counter carry an effect of
+# their own for 0.4 s (100254 with 100366), and Mikiri showed .067-.317 s after 149 of them. All 83 jumps, begun .067-.58 s before a
+# sweep's window, were in time; .35 s is the longest without the kick that can follow in the air.
+WINDOW = {"step": (.05, .35), "jump": (.067, .5)}
 
 
 @dataclass(frozen=True)
 class Way:
-    """A guard that begins at r, first <= r <= last, deflects perfectly from r + opens to r + closes."""
+    """A guard that begins at r, first <= r <= last, deflects perfectly from r + opens to r + closes; so with a step or a jump."""
     name: str
     first: float
     last: float
     opens: float
     closes: float
+
+
+def _closing(spans):
+    """The stretches in which a press is taken, each without its last frame if he cannot act right after it."""
+    return [(a, b - FRAME) for a, b in spans[:-1]] + list(spans[-1:])
 
 
 def ways(anim, start, raised, shut=-math.inf):
@@ -126,7 +155,7 @@ def ways(anim, start, raised, shut=-math.inf):
         return []
     accept, protected, struck = GUARDS[anim]
     out, name_after = [], "raise"
-    for a, b in accept:
+    for a, b in _closing(accept):
         for name, stretch, window in (("protected", protected, PROTECTED), ("struck", struck, STRUCK)):
             if stretch and a <= stretch[0] < b:
                 if stretch[0] > a:
@@ -142,13 +171,22 @@ def ways(anim, start, raised, shut=-math.inf):
     return out + [Way("raise", start + accept[-1][1], math.inf, *FRESH)]
 
 
+def moves(answer, anim, start):
+    """Every way to begin a step or a jump from Wolf's animation `anim`, begun at `start`."""
+    if anim in ON_FOOT:
+        return [Way(answer, -math.inf, math.inf, *WINDOW[answer])]
+    spans = _closing(MOVES.get(anim, ()))
+    return [Way(answer, start + a + FRAME, start + b, *WINDOW[answer]) for a, b in spans] + \
+        [Way(answer, start + b, math.inf, *WINDOW[answer]) for _, b in spans[-1:]]
+
+
 def choose(options, lo, hi, earliest):
-    """(when the guard should begin, the way) for a blow that arrives between lo and hi, or None. earliest: the soonest a
-    guard can begin if the key goes down now."""
+    """(when the answer should begin, the way) for a blow that arrives between lo and hi, or None. earliest: the soonest it
+    can begin if the key goes down now."""
     best = None
     for w in options:
         first, last = max(w.first, hi + FRAME - w.closes), min(w.last, lo - FRAME - w.opens)
-        aim = min(max((first + last) / 2, w.first), w.last)
+        aim = max(min((first + last) / 2, w.last - 2 * HALF_SAMPLE), w.first)       # never left to the last sample
         begins = max(aim, earliest)
         covered = min(hi, begins + w.closes) - max(lo, begins + w.opens)
         if begins > w.last or covered <= 0:
@@ -168,9 +206,14 @@ class Blow:
     off: bool = False               # broken off before its window
     pressed: float | None = None
     way: str = ""
-    met: str | None = None          # what Wolf's body showed: deflect, guard, hit
+    met: str | None = None          # what Wolf's body showed: deflect, guard, hit, mikiri
     why: str = ""                   # what kept the program from pressing, at the last sample that asked
     wolf: int | None = None         # Wolf's animation then
+
+    @property
+    def answer(self):
+        """guard, step or jump"""
+        return ANSWER.get(self.key[3], "guard")
 
 
 class Defender:
@@ -209,7 +252,9 @@ class Defender:
             return None, ms
         now = t + ms / 1000
         earliest = max(now, self.pressed + FREE_S if self.pressed is not None else now) + LATENCY
-        plan = choose(ways(wolf.anim, self.clocks["wolf"][1], self.raised, self.shut), blow.lo, blow.hi, earliest)
+        began = self.clocks["wolf"][1]
+        options = ways(wolf.anim, began, self.raised, self.shut) if blow.answer == "guard" else moves(blow.answer, wolf.anim, began)
+        plan = choose(options, blow.lo, blow.hi, earliest)
         if plan is None:
             blow.why = wolf.state
             return None, ms
@@ -254,7 +299,7 @@ class Defender:
                 if key not in self.blows and start + window > t:
                     self.blows[key] = Blow(key, 0.0, 0.0, 0.0)
                     self.open.append(self.blows[key])
-                if key in self.blows and (anim in ORDINARY or start + window > t):      # an arrow on its way keeps its distance
+                if key in self.blows and (anim not in ARROWS or start + window > t):    # an arrow on its way keeps its distance
                     b = self.blows[key]
                     b.opens, b.lo, b.hi = start + window, start + window + lo, start + window + hi
         for b in self.open:
@@ -265,7 +310,7 @@ class Defender:
     def _blocked(self, frame, rows, wolf, steady, ms, blow, far):
         """What forbids a press now, or "". Every sample is judged anew."""
         actors = [r for r in rows if r.get("who") == "wolf" or r.get("entity") == str(ENTITY)]
-        reach = ARROW_M if blow.key[3] in ARROWS else REACH.get(blow.key[3:], self.reach)
+        reach = ARROW_M if blow.key[3] in ARROWS else AFAR.get(blow.answer) or REACH.get(blow.key[3:], self.reach)
         return ("focus" if frame.fg is not True else "unlocked" if frame.locked.get(ENTITY) is not True
                 else "gap" if not steady else "late" if not 0 <= ms <= shadow.MAX_AGE_S * 1000
                 else "dead" if not all(r.get("hp", "").isdecimal() and int(r["hp"]) > 0 for r in actors)

@@ -148,10 +148,11 @@ def test_an_attack_broken_off_early_is_not_judged_as_a_failure():
 
 class Hand:
     def __init__(self, front=True, broken=False):
-        self.events, self.is_front, self.broken = [], front, broken
+        self.events, self.keys, self.is_front, self.broken = [], [], front, broken
 
-    def send(self, up):
+    def send(self, up, key="guard"):
         self.events.append(("up" if up else "down", time.perf_counter()))
+        self.keys.append(key)
         return 1
 
     def tell(self, word):
@@ -175,6 +176,17 @@ def test_the_finger_tells_first_holds_fifty_ms_and_always_releases():
     assert [e for e, _ in hand.events] == [b"D", "down", "up", b"U"]
     held = finger.done[0]["up"][0] - finger.done[0]["down"][0]
     assert po.HOLD_S <= held < po.CAP_S
+
+
+def test_the_finger_presses_and_releases_the_key_it_was_asked_for():
+    hand = Hand()
+    finger = game.Finger(hand, hand, lambda: True)
+    finger.start()
+    for which in ("step", "guard", "jump"):
+        finger.press((1, 2, 3, 3080, 1), "step", which)
+        time.sleep(0.08)
+    finger.close()
+    assert hand.keys == ["step", "step", "guard", "guard", "jump", "jump"] and [r["key"] for r in finger.done] == ["step", "guard", "jump"]
 
 
 @pytest.mark.parametrize("hand, age, why", [(Hand(front=False), 0.0, "game not in front"), (Hand(), 0.2, "too late"),

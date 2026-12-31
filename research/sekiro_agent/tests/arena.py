@@ -1,7 +1,8 @@
-"""A simulated fight for the A3 tests: his attacks run as scripted, and Wolf answers the key the way the game does.
+"""A simulated fight for the A3 and A4 tests: his attacks run as scripted, and Wolf answers the keys the way the game does.
 
 Wolf follows the game's own tables (wolf_guard.csv, wolf_presses.csv) frame by frame, 60 a second: whether a press is taken,
-which raise it plays, how long that deflects, what a blow then does to him, and when he can act again. Nothing here comes from
+which raise it plays, how long that deflects, what a blow then does to him, and when he can act again. A step counters a thrust
+while it carries its own effect, and a jump is over a sweep as soon as any jump in the recordings was. Nothing here comes from
 defend.py's plans. The log is sampled at 120 Hz like a live one. No game, no window, no key."""
 import random
 from types import SimpleNamespace
@@ -14,6 +15,9 @@ F, IDLE, LOWER, AUTO, LAYER, STRUCK = syn.F, 0, 50203010, 50203002, responses.RE
 SMALL, MIDDLE, LARGE, RECOIL = 50130101, 50130201, 50130301, 50139910
 DEFLECTS = {3016: MIDDLE, 3019: MIDDLE, 3015: MIDDLE, 3030: LARGE, 3045: LARGE, 3032: RECOIL, (3092, 7): RECOIL} | dict.fromkeys(defend.ARROWS, MIDDLE)
 BLOCK, HIT = 50120101, 100202
+STEP, JUMP, AIRBORNE, LANDING, MIKIRI = 213300, 201001, 201011, 201050, 228511800
+COUNTERS = {213300: 0.4, 213301: 0.4}       # the steps with the effects 100254 and 100366: none to the sides or back
+OVER_S, UP_S, DOWN_S = 0.067, 0.17, 0.98    # the latest jump over a sweep, his feet off the ground, landing: after a jump began
 FOURTH = set(defend.REACH)      # this blow mostly falls short: by default it does, and he stands farther off just then
 RAISES = {50203000: 50203005, 50203002: 50203005, 50203005: 50203006, 50203006: 50203007, 50203007: 50203007}
 PRESSES = responses.PRESSES
@@ -22,14 +26,14 @@ PRESSES = responses.PRESSES
 class Arena:
     """attacks: [(when, animation)] or [(when, animation, broken off after)]; wolf: [(when, animation)] the player's own moves;
     lag(animation, blow) -> when the blow arrives after its window opens, or None if it does not reach him; slow: added to the
-    latency of the key, in s; dist(t): how far apart they stand, which an arrow has to fly. met: every contact in order, (when,
-    animation, blow, what came of it, whether only the protection stopped it)."""
+    latency of the key, in s; dist(t): how far apart they stand, which an arrow has to fly; stick: the step his left stick gives,
+    213300 at rest. met: every contact in order, (when, animation, blow, what came of it, whether only the protection stopped it)."""
 
-    def __init__(self, attacks, wolf=(), lag=None, seed=0, slow=0.0, front=lambda t: True, locked=lambda t: True, dist=None):
+    def __init__(self, attacks, wolf=(), lag=None, seed=0, slow=0.0, front=lambda t: True, locked=lambda t: True, dist=None, stick=STEP):
         self.rng = random.Random(seed)
         self.attacks = [(s, a, *(rest or [9.0])) for s, a, *rest in attacks]
         self.lag = lag or (lambda anim, blow: None if (anim, blow) in FOURTH else self.arrives(anim, blow))
-        self.wolf, self.slow, self.front, self.locked, self.dist = sorted(wolf), slow, front, locked, dist or self.near
+        self.wolf, self.slow, self.front, self.locked, self.dist, self.stick = sorted(wolf), slow, front, locked, dist or self.near, stick
         self.short = set()                          # the fourth blows that fall short: when they come
         self.far = 2.0                              # how far off he stands when the blow being scripted begins
         self.phase = self.rng.uniform(0, F)         # where the game's frames fall on the sampling clock
@@ -53,14 +57,23 @@ class Arena:
     def playing(self):
         return self.layer is not None and (self.n - self.layer) * F < 1.0
 
-    def press(self, key, way=""):
+    def press(self, key, way="", which="guard"):
         """The key goes down now: the game reads it at its next frame, and Wolf shows it a frame after that (measured)."""
-        self.done.append(dict(threat=list(key), branch=way, down=[self.t, self.t, 1], up=[self.t + .05, self.t + .05, 1]))
-        self.push(self.t)
+        self.done.append(dict(threat=list(key), branch=way, key=which, down=[self.t, self.t, 1], up=[self.t + .05, self.t + .05, 1]))
+        self.push(self.t, which)
 
-    def push(self, t):
+    def push(self, t, which="guard"):
         frame = -int(-(t + self.slow + 0.003 - self.phase) // F) + 1
-        self.keys.append((frame, frame + 3))        # held for 50 ms: three frames
+        self.keys.append((frame, frame + 3, which)) # held for 50 ms: three frames
+
+    def taken(self, which, e):
+        """A press reaches Wolf e seconds into his animation. True if the game takes it."""
+        if which == "guard":
+            return self.guard(e)
+        free = self.anim in defend.ON_FOOT or any(a - 1e-6 <= e < b for a, b in defend.MOVES.get(self.anim, ()))
+        if free:
+            self.begin(self.stick if which == "step" else JUMP)
+        return free
 
     def guard(self, e):
         """A press reaches Wolf e seconds into his animation. True if the game takes it."""
@@ -93,6 +106,15 @@ class Arena:
         guarded = self.anim in RAISES or self.anim == STRUCK or responses.wolf_class(self.anim) == "deflect"
         return perfect or kept, guarded, kept and not perfect
 
+    def meets(self, anim):
+        """What a blow that lands in this frame does, and whether only the protection stops it."""
+        (perfect, guarded, kept), answer, e = self.open(), defend.ANSWER.get(anim), (self.n - self.began) * F
+        if answer == "jump":
+            return "jumped" if self.anim == AIRBORNE or self.anim == JUMP and e >= OVER_S - 1e-6 else "hit", False
+        if answer == "step":
+            return "mikiri" if 0 < e < COUNTERS.get(self.anim, 0) - 1e-6 else "hit", False
+        return "deflect" if perfect else "guard" if guarded else "hit", kept
+
     def frame(self):
         now = self.n * F + self.phase
         for when, anim in self.wolf:
@@ -102,12 +124,14 @@ class Arena:
         ends = defend.GUARDS[self.anim][0][-1][1] if self.anim in defend.GUARDS else 9e9
         if self.anim in RAISES and e >= 0.3 - 1e-6:
             self.begin(LOWER)
+        elif self.anim == JUMP and e >= UP_S or self.anim == AIRBORNE and e >= DOWN_S - UP_S:
+            self.begin(AIRBORNE if self.anim == JUMP else LANDING)
         elif e >= ends - 1e-6:
             self.begin(IDLE)
         elif self.auto is not None and self.n >= self.auto:
             self.begin(AUTO)
         for k in list(self.keys):
-            if k[0] <= self.n and (self.n >= k[1] or self.guard((self.n - self.began) * F)):
+            if k[0] <= self.n and (self.n >= k[1] or self.taken(k[2], (self.n - self.began) * F)):
                 self.keys.remove(k)
         here = next(((i, s, a, cut) for i, (s, a, cut) in reversed(list(enumerate(self.attacks))) if s <= now < s + min(cut, self.length(a))), None)
         fresh = here is not None and now - F < here[1]
@@ -121,12 +145,13 @@ class Arena:
                         self.short.add(now - F + w)
         for blow in [b for b in self.blows if b[0] <= now]:
             self.blows.remove(blow)
-            perfect, guarded, kept = self.open()
-            self.results[blow[1:]] = what = "deflect" if perfect else "guard" if guarded else "hit"
+            what, kept = self.meets(blow[2])
+            self.results[blow[1:]] = what
             self.met.append((round(self.n * F, 3), *blow[2:], what, kept))
-            self.shown.append((self.n + self.rng.choice((0, 1, 2, 2, 2)), {
-                "deflect": DEFLECTS.get(blow[2:], DEFLECTS.get(blow[2], SMALL)), "guard": BLOCK, "hit": HIT}[what]))
-        for due in [x for x in self.shown if x[0] <= self.n]:       # his body answers up to two frames later
+            shows = {"deflect": DEFLECTS.get(blow[2:], DEFLECTS.get(blow[2], SMALL)), "guard": BLOCK, "hit": HIT, "mikiri": MIKIRI}
+            if what in shows:
+                self.shown.append((self.n + self.rng.choice((0, 1, 2, 2, 2)), shows[what]))
+        for due in [x for x in self.shown if x[0] <= self.n]:       # his body answers up to two frames later, a jump not at all
             self.shown.remove(due)
             self.begin(due[1])
         self.boss_log.frame(here[2] if here else 405010, restart=(here[2],) if fresh else ())
@@ -162,5 +187,5 @@ class Arena:
         for rows, _ in self.frames():
             blow, _ = d.step(rows, lambda: 1.0)
             if blow:
-                self.press(blow.key, blow.way)
+                self.press(blow.key, blow.way, blow.answer)
         return d
