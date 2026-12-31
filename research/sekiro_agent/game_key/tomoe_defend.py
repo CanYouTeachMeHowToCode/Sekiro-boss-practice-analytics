@@ -22,7 +22,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from research.sekiro_agent import replay, shadow                             # noqa: E402
-from research.sekiro_agent.defend import ACTIONS, ORDINARY, Defender          # noqa: E402
+from research.sekiro_agent.defend import ACTIONS, ENTITY, ORDINARY, Defender  # noqa: E402
 from research.sekiro_agent.game_key import press_once as po                  # noqa: E402
 from research.sekiro_agent.game_key.tomoe_3004 import HZ, OURS_S, Finger     # noqa: E402
 from research.sekiro_agent.game_key.tomoe_3004 import WHY as SHARED          # noqa: E402
@@ -30,6 +30,9 @@ from sekiro_analysis.gamelog import fights                                   # n
 
 BUDGET = 3000
 SAME_S = 0.1                # two readings of one blow's window agree within this
+# His full HP tells the difficulty: 2,556 times the game's two factors for the save's state (SpEffect 7986-7993). The first was read
+# from the game itself in A2's fight; the other three are computed.
+SAVES = {22141: "双难（护符交还，钟鬼敲响）", 18211: "护符交还，没有敲钟", 17923: "护符在身，钟鬼敲响", 14377: "普通（护符在身，没有敲钟）"}
 
 
 def fight(reader, finger, log, stop, clock=time.perf_counter):
@@ -45,6 +48,16 @@ def fight(reader, finger, log, stop, clock=time.perf_counter):
             finger.press(blow.key, blow.way)
         writer.writerows(dict(r, age_ms=age) for r in rows)
     return list(defender.blows.values())
+
+
+def difficulty(log):
+    """By his full HP in the recording; while he appears he has others for a moment."""
+    with open(log, encoding="utf-8", newline="") as f:
+        full = Counter(int(r["hpmax"]) for r in csv.DictReader(f) if r["entity"] == str(ENTITY) and r["hpmax"])
+    if not full:
+        return "没有遇到巴流"
+    hp = full.most_common(1)[0][0]
+    return next((name for known, name in SAVES.items() if abs(hp - known) <= 2), f"没认出来（巴流满血量 {hp}）")
 
 
 def results(log, presses, blows):
@@ -70,8 +83,9 @@ def results(log, presses, blows):
     return out
 
 
+TOO_CLOSE = "离上一下太近，游戏还不让弹"
 WHY = SHARED | {"staggered": "狼刚挨了打，还动不了", "far": "离得太远", "unlocked": "没有锁定", "focus": "只狼不在最前面", "releasing": "狼在收刀",
-                "gap": "读取中断了一下", "late": "读得太慢", "raised": "上一次举刀还没结束", "penalty": "上一次举刀还没结束", "deflect": "狼还在上一次弹开里",
+                "gap": "读取中断了一下", "late": "读得太慢", "raised": "上一次举刀还没结束", "penalty": "上一次举刀还没结束", "deflect": TOO_CLOSE,
                 "ready": "来不及了", "": "他这一下比预计的早", "dead": "已经倒下了"}
 WHAT = {"guard": "只是格挡", "hit": "挨打"}
 NAMES = {anim: r["move_zh"].split("（")[0] for (_, anim), r in ACTIONS.items()}
@@ -90,7 +104,7 @@ def tell(rows):
     lines.append("  " + "，".join(f"{m} {c[True]}/{sum(c.values())}" for m, c in sorted(by.items(), key=lambda kv: -sum(kv[1].values()))))
     lost = [r for r in met if r["by"] != "program"]
     for r in lost[:15]:
-        why = ("按了，但没成" if r["pressed"] else WHY.get(r["why"], "没读清楚"))
+        why = WHY.get(r["why"], "没读清楚") if not r["pressed"] else TOO_CLOSE if r["way"] == "after_protection" else "按了，但没成"
         what = "是你自己弹开的" if r["by"] == "owner" else f"{WHAT[r['what']]}（{why}）"
         lines.append(f"  {int(r['at'] // 60)}:{r['at'] % 60:04.1f} {NAMES[r['anim']]}第 {r['blow']} 下，{what}")
     if len(lost) > 15:
@@ -122,12 +136,12 @@ def main(argv):
         blows = fight(shadow.GameReader(eye.g, eye.ss, HZ), finger, log, ended.is_set)
     finger.close()
     (folder / "record.json").write_text(json.dumps(
-        {"when": time.strftime("%Y-%m-%d %H:%M:%S"), "blows": [asdict(b) for b in blows], "presses": finger.done,
-         "guard": guard.verdict()}, ensure_ascii=False), encoding="utf-8")
+        {"when": time.strftime("%Y-%m-%d %H:%M:%S"), "version": replay.git("describe", "--always", "--dirty"), "hz": HZ,
+         "blows": [asdict(b) for b in blows], "presses": finger.done, "guard": guard.verdict()}, ensure_ascii=False), encoding="utf-8")
     print("\n正在看结果……", flush=True)
     rows = results(folder / "session.csv", finger.done, blows)
     (folder / "results.json").write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
-    print(tell(rows))
+    print(f"难度：{difficulty(folder / 'session.csv')}\n{tell(rows)}")
     if finger.gone:
         print("保底进程中途退出了，所以程序提前停下，没有再按键。")
     print("回到 Claude 那边说一声“跑完了”就行。")

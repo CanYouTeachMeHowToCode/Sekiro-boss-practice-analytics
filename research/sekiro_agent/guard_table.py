@@ -3,7 +3,7 @@
     python -B research/sekiro_agent/guard_table.py FOLDER       FOLDER: c0000's TAE dumped as aNN.json (tae_dump.py), local
 
 Three facts per animation, in seconds from its start, for every animation a boss fight can have (wolf_classes.csv):
-  accept   the cancel window for the guard, JumpTable 117. In 106 local logs all 2,759 guard raises that came out of an
+  accept   the cancel window for the guard, JumpTable 117. In 81 local logs all 1,575 guard raises that came out of an
            animation with such a window fall inside it, the earliest one frame after it opens. Landings and the ends of
            deathblows have JumpTable 16 in its place, never both, beside the same other cancels (6 of the raises)
   layer    SpEffect 100285, deflects only: a press here plays the layer 299060, whose perfect-deflect window opens at once and

@@ -28,21 +28,23 @@ LATENCY = 0.028                 # from the call to the guard, the middle of 19-3
 HOLD_S = 0.050
 FREE_S = HOLD_S + 2 * FRAME     # the game must see the key released before the next press
 REACH_M = 4.5                   # in the owner's fights no blow met Wolf from farther than 3.98 m, 0.15 s before it
-REACH = {(3092, 4): 3.0}        # met from 0.97 and 1.69 m, 13 times not met, always from 3.01 m on; a vain press spoils blow 5
+# The fourth blow of the seven met Wolf four times, from 1.69 m at most, and 16 times not, from 2.53 m on. A vain press for it can
+# spoil the fifth.
+REACH = {(3092, 4): 2.5, (3028, 4): 2.5, (3040, 4): 2.5}
 LAYERS = range(9000, 10000)     # 95xx-97xx and the 9999 that ends them: his body's answer to a contact, over an attack that goes on
 SHOWS_S = 0.05                  # Wolf's reaction is seen this long after a contact at most
 HALF_SAMPLE = 0.004             # at 120 Hz: press at the sample nearest to the plan
 PAUSE_S = 0.03                  # an animation this far behind its clock was paused
 
-# When a blow meets Wolf after its window opens, from the 285 ordinary blows in the owner's eight fights with him. Wolf's
+# When a blow meets Wolf after its window opens, from the 253 ordinary blows that met him in ten recorded fights. Wolf's
 # reaction shows 0-34 ms after the contact, so the range runs from the earliest reaction less 34 ms to the latest one; with
-# fewer than five examples it is 15 ms wider on both sides.
+# fewer than five examples it is 15 ms wider on both sides. All 45 blows of the first two live runs came within these ranges.
 CONTACT = {
     (3000, 1): (.074, .149), (3001, 1): (.010, .074), (3003, 1): (.033, .126), (3004, 1): (.000, .068), (3004, 2): (.007, .086),
     (3005, 1): (.000, .101), (3015, 1): (.166, .233), (3016, 1): (.000, .075), (3019, 1): (.000, .082), (3029, 1): (.000, .048),
     (3029, 2): (.026, .100), (3030, 1): (.000, .067), (3032, 1): (.001, .065), (3045, 1): (.000, .051), (3050, 1): (.059, .150),
-    (3063, 1): (.033, .084), (3063, 2): (.000, .067), (3068, 1): (.032, .100), (3068, 2): (.000, .052), (3076, 1): (.117, .181),
-    (3092, 1): (.000, .076), (3092, 2): (.000, .084), (3092, 3): (.018, .115), (3092, 4): (.000, .066), (3092, 5): (.007, .102),
+    (3063, 1): (.033, .084), (3063, 2): (.000, .067), (3068, 1): (.015, .100), (3068, 2): (.000, .085), (3076, 1): (.117, .181),
+    (3092, 1): (.000, .076), (3092, 2): (.000, .084), (3092, 3): (.018, .116), (3092, 4): (.000, .066), (3092, 5): (.000, .102),
     (3092, 6): (.000, .084), (3092, 7): (.033, .135)}
 # never met so far, but the same move with the same spacing: read as (animation, blows before)
 LIKE = {3028: (3092, 0), 3040: (3092, 0), 3041: (3092, 4), 3055: (3050, 0)}
@@ -82,6 +84,8 @@ STRUCK = responses.PRESSES[50206200]                    # 0.5-0.7 s: the guard r
 RAISES = {50203000: 0, 50203002: 0, 50203005: 1, 50203006: 2, 50203007: 3}
 SHORTER = {0: (0, .1), 1: (0, .0667), 2: None, 3: None}     # the next raise's window if the last one, of this level, still plays
 AGAIN_S, FULL_S = 0.217, 0.335                          # it can be pressed from there; no raise after 0.316 s was shortened
+LAYER_S = 1.0           # 299060 protects for 0.3 s but plays on this long, unless a new raise ends it, and cannot begin anew before.
+#                         So when a blow is deflected under it, one that follows within 0.32 s cannot be: 0 of 10 in the recordings
 OVERLAYS = {50130000, 50120000, 50142000}               # an arrow deflected or guarded, his jump attack deflected: played over
 #                                                         whatever he does, which goes on underneath
 MET = {"deflect": "deflect", "guard": "guard", "hit": "hit", "posture_break": "hit", "death": "hit", "grabbed": "hit"}
@@ -97,9 +101,9 @@ class Way:
     closes: float
 
 
-def ways(anim, start, raised):
+def ways(anim, start, raised, shut=-math.inf):
     """Every way to have the guard up from Wolf's animation `anim`, begun at `start`. raised: (when, level) of his last guard
-    raise, or None."""
+    raise, or None. shut: until when his last protection (299060) plays on, which no press renews."""
     if anim in ON_FOOT:
         return [Way("raise", -math.inf, math.inf, *FRESH)]
     if anim in RAISES and raised:
@@ -110,16 +114,20 @@ def ways(anim, start, raised):
     if anim not in GUARDS:
         return []
     accept, protected, struck = GUARDS[anim]
-    out = []
+    out, name_after = [], "raise"
     for a, b in accept:
         for name, stretch, window in (("protected", protected, PROTECTED), ("struck", struck, STRUCK)):
             if stretch and a <= stretch[0] < b:
                 if stretch[0] > a:
                     out.append(Way("raise", start + a + FRAME, start + stretch[0], *FRESH))
-                out.append(Way(name, start + stretch[0] + FRAME, start + stretch[1] - FRAME, *window))
+                first, last = start + stretch[0] + FRAME, start + stretch[1] - FRAME
+                if name == "protected" and shut > first:
+                    first, name_after = shut + FRAME, "after_protection"
+                if first < last:
+                    out.append(Way(name, first, last, *window))
                 a = stretch[1]
         if a < b:
-            out.append(Way("raise", start + a + FRAME, start + b, *FRESH))
+            out.append(Way(name_after, start + a + FRAME, start + b, *FRESH))
     return out + [Way("raise", start + accept[-1][1], math.inf, *FRESH)]
 
 
@@ -162,6 +170,7 @@ class Defender:
         self.stats = Counter()
         self.samples = 0
         self.last = self.pressed = self.raised = None
+        self.shut = -math.inf       # until when his last protection plays on
         self.clocks = {}            # "wolf" or one of his plays -> [animation, start, elapsed]
         self.blows = {}             # every blow announced so far
         self.open = []              # those that may still arrive
@@ -187,7 +196,7 @@ class Defender:
             return None, ms
         now = t + ms / 1000
         earliest = max(now, self.pressed + FREE_S if self.pressed is not None else now) + LATENCY
-        plan = choose(ways(wolf.anim, self.clocks["wolf"][1], self.raised), blow.lo, blow.hi, earliest)
+        plan = choose(ways(wolf.anim, self.clocks["wolf"][1], self.raised, self.shut), blow.lo, blow.hi, earliest)
         if plan is None:
             blow.why = wolf.state
             return None, ms
@@ -207,12 +216,14 @@ class Defender:
         return c[1]
 
     def _follow(self, t, wolf):
-        """Wolf's own clock, his last guard raise, and what a blow did to him."""
+        """Wolf's own clock, his last guard raise and protection, and what a blow did to him."""
         if wolf.anim is not None:
             self._time("wolf", wolf.anim, wolf.elapsed, self.wolf.base_seen)
         for a in wolf.starts:
             if a in RAISES:
-                self.raised = t, RAISES[a]
+                self.raised, self.shut = (t, RAISES[a]), -math.inf
+            elif a == responses.REPRESS:
+                self.shut = t + LAYER_S
             met = MET.get(responses.wolf_class(a))
             blow = next((b for b in self.open if not b.off and not b.met and b.lo - HALF_SAMPLE <= t <= b.hi + SHOWS_S), None)
             if met and blow:

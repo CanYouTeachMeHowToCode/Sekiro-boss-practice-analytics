@@ -1,6 +1,9 @@
 """The A3 program from the first sample to the summary, against the simulated fight; the hits are read back by the product's
 own analysis. No game, no window and no real key."""
+import csv
+
 from arena import Arena
+import pytest
 from research.sekiro_agent import wolf_state
 from research.sekiro_agent.game_key import tomoe_defend as game
 from research.sekiro_agent.game_key.tomoe_3004 import Finger
@@ -19,15 +22,30 @@ def play(tmp_path, arena):
 def test_a_fight_is_deflected_recorded_and_told(tmp_path):
     a = Arena([(1.0, 3000), (3.0, 3068), (4.75, 3092), (11.0, 3015), (13.0, 3007), (16.0, 3004)], seed=3)
     rows = play(tmp_path, a)
-    assert len(rows) == len(a.results) == 13 and {r["by"] for r in rows} == {"program"} and all(r["pressed"] for r in rows)
+    met = [r for r in rows if r["what"] != "missed him"]
+    assert len(met) == len(a.results) == 12 and {r["by"] for r in met} == {"program"} and all(r["pressed"] for r in met)
+    assert [(r["anim"], r["blow"], r["why"]) for r in rows if r not in met] == [(3092, 4, "far")]
     text = game.tell(rows)
-    assert "有 13 下碰到了狼，程序完美弹开 13 下（100%）" in text and "飞渡浮舟 9/9" in text and "\n  0:" not in text
+    assert "有 12 下碰到了狼，程序完美弹开 12 下（100%）" in text and "飞渡浮舟 8/8" in text and "\n  0:" not in text
 
 
 def test_a_blow_he_could_not_guard_is_told_with_the_reason(tmp_path):
     rows = play(tmp_path, Arena([(1.0, 3000), (3.0, 3000)], wolf=[(2.95, SWING)]))
     assert [(r["what"], r["by"]) for r in rows] == [("deflect", "program"), ("hit", None)]
     assert "程序完美弹开 1 下（50%）" in game.tell(rows) and "挨打（你在出刀）" in game.tell(rows)
+
+
+def test_a_blow_the_game_does_not_let_him_deflect_is_told_as_such(tmp_path):
+    for seed in range(12):
+        a = Arena([(1.0, 3092)], seed=seed)
+        a.lag = a.arrives
+        folder = tmp_path / str(seed)
+        folder.mkdir()
+        rows = play(folder, a)
+        if a.results[0, 3092, 6] == "guard":
+            break
+    assert next(r["what"] for r in rows if r["blow"] == 6) == "guard"
+    assert "第 6 下，只是格挡（离上一下太近，游戏还不让弹）" in game.tell(rows)
 
 
 def test_the_owners_own_deflect_is_not_the_programs(tmp_path):
@@ -43,6 +61,16 @@ def test_the_owners_own_deflect_is_not_the_programs(tmp_path):
     row, = play(tmp_path, a)
     assert a.done == [] and (row["what"], row["by"], row["pressed"]) == ("deflect", "owner", False)
     assert "是你自己弹开的" in game.tell([row]) and "程序完美弹开 0 下" in game.tell([row])
+
+
+@pytest.mark.parametrize("full, words", [
+    (["31991"] * 5 + ["22141"] * 50, "双难"), (["14378"] * 9, "普通"), (["9000"] * 9, "没认出来（巴流满血量 9000）"), ([], "没有遇到巴流")])
+def test_the_difficulty_is_told_by_his_full_hp(tmp_path, full, words):
+    with open(tmp_path / "s.csv", "x", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, ["entity", "hpmax"])
+        w.writeheader()
+        w.writerows([{"entity": "", "hpmax": "1120"}] * 200 + [{"entity": "1120830", "hpmax": hp} for hp in full])
+    assert game.difficulty(tmp_path / "s.csv").startswith(words)
 
 
 def test_a_blow_out_of_reach_is_not_counted(tmp_path):

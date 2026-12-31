@@ -1,4 +1,5 @@
 """A3's decisions against a simulated Wolf who follows the game's own tables (arena.py). No game, no window, no key."""
+from collections import Counter
 import json
 import math
 
@@ -29,14 +30,41 @@ def test_every_ordinary_attack_is_deflected_with_one_press_a_blow(anim):
         a = Arena([(1.0, anim)], seed=seed)
         a.run()
         assert outcomes(a) == {"deflect"}, (seed, a.results)
-        assert len(a.done) == len({tuple(p["threat"]) for p in a.done}) == len(defend.ORDINARY[anim]) == len(a.results)
+        assert len(a.done) == len({tuple(p["threat"]) for p in a.done}) and len(a.results) >= len(defend.ORDINARY[anim]) - 1
 
 
-def test_a_nine_blow_combo_is_deflected_whole():
+def test_his_longest_chain_is_deflected_whole():
     for seed in range(8):
-        a = Arena(COMBO, seed=seed)
+        a = Arena(COMBO, seed=seed)                 # 3092's fourth blow falls short, as it mostly does
         a.run()
-        assert outcomes(a) == {"deflect"} and len(a.results) == 9 and {p["branch"] for p in a.done} == {"raise", "protected"}
+        assert outcomes(a) == {"deflect"} and len(a.results) == 8 and {"raise", "protected"} <= {p["branch"] for p in a.done}
+
+
+def test_a_blow_too_close_behind_a_protected_one_is_the_only_kind_he_cannot_deflect():
+    """The first live run's one guard: 3092's fourth blow reached him, the fifth was deflected under the protection, and the sixth
+    came 0.317 s later. No press renews a protection that still plays, and a new raise comes too late. The late raise can cost the
+    blow after that one too."""
+    lost, saved = Counter(), 0
+    for seed in range(40):
+        a = Arena([(1.0, 3092)], seed=seed)
+        a.lag = a.arrives
+        a.run()
+        assert len(a.met) == 7
+        for before, now in zip(a.met, a.met[1:]):
+            close = before[3] == "deflect" and before[4] and now[0] - before[0] < 0.32 + 2 * defend.FRAME     # his body answers late
+            saved += now[2] == 6 and now[3] == "deflect"
+            if now[3] != "deflect":
+                assert close or before[3] != "deflect", (seed, a.met)
+                lost[now[2]] += 1
+    assert set(lost) <= {5, 6} and lost[6] > 5 and saved > 5
+
+
+def test_a_protection_that_still_plays_is_not_counted_on():
+    deflect, start = 50130102, 10.0
+    names = lambda shut: [(w.name, round(w.first, 3)) for w in ways(deflect, start, None, shut)]
+    assert names(-math.inf)[:2] == [("protected", 10.017), ("raise", 10.317)]
+    assert names(10.87)[0] == ("after_protection", 10.317)
+    assert names(10.1)[:2] == [("protected", 10.117), ("after_protection", 10.317)]
 
 
 @pytest.mark.parametrize("slow", [-0.03, 0.03])
@@ -49,17 +77,17 @@ def test_the_plan_leaves_room_for_a_latency_30_ms_off(slow):
 def test_the_simulated_wolf_can_lose():
     idle = Arena(COMBO, locked=lambda t: False)
     idle.run()
-    assert outcomes(idle) == {"hit"} and idle.done == [] and len(idle.results) == 9
+    assert outcomes(idle) == {"hit"} and idle.done == [] and len(idle.results) == 8
     late = Arena(COMBO, slow=0.15)
     late.run()
     assert "hit" in outcomes(late) and list(late.results.values()).count("deflect") < 5
 
 
-@pytest.mark.parametrize("miss", [(3,), (3, 4), (3, 4, 6), (1, 2)])
+@pytest.mark.parametrize("miss", [(4,), (3, 4), (3, 4, 6), (1, 2, 4)])
 def test_blows_that_do_not_reach_him_do_not_spoil_the_others(miss):
     for seed in range(5):
         a = Arena([(1.0, 3092)], seed=seed)
-        a.lag = lambda anim, blow: None if blow in miss else a.rng.uniform(*defend.contact(anim, blow))
+        a.lag = lambda anim, blow: None if blow in miss else a.arrives(anim, blow)
         a.run()
         assert outcomes(a) == {"deflect"} and len(a.results) == 7 - len(miss)
 

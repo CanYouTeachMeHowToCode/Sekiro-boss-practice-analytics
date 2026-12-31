@@ -14,7 +14,7 @@ Read the repository instructions and [ARCHITECTURE.md](ARCHITECTURE.md). Report 
 - A check that cannot be read blocks, the observation's age included. A replay checks the inputs a live run recorded (`age_ms`, `slot`), never the replaying machine's clock or the live answer. `shadow check` verifies a live run before its result is reported.
 - A1 may read the running game only through `research/game_state/sekiro_state.py` (ReadProcessMemory) and ask Windows which window is in the foreground. It has no controller, OS input, key sending, gameplay automation, training, server, network or background service. Every record says `sent: false`, and a test scans the agent and its reader for input and memory-writing calls. Use the Python standard library plus pytest for tests. A3 and later are design context only until the owner starts them.
 - Keep A0's offline replay and its tests unchanged in behaviour; A1 builds on `ThreatTracker` and `replay` without changing them.
-- Keep the released companion read-only. Keep game files, private logs, recordings, credentials and generated traces out of Git. Never use the reserved M8 blind set for agent development.
+- Keep the released companion read-only. Keep game files, private logs, recordings, credentials and generated traces out of Git. Never use the reserved M8 blind set for agent development. It lies beside the ordinary logs (`~/.sekiro-research/work/m8/formal*` and `round2*`), and so do testers' logs, so a study names the files it reads and never searches the whole folder.
 
 ## Behavioral invariants
 
