@@ -37,56 +37,80 @@ HZ = 120
 REACH_M = 4.0
 BUDGET = 40
 LATE_S = 0.030              # an order this old is not carried out any more
+WALK_S, BEAT_S = 0.050, 0.020       # W stays down this long after it was last asked for; the second process hears of it this often
 OURS_S = (0.017, 0.055)     # a guard that begins this long after a press is that press's: the latency, seen at 120 Hz
 PLAY_S = 1.7                # both hits and Wolf's reaction to the second are over by then
 REACTIONS = {"deflect": "deflect", "guard": "guard", "hit": "hit", "posture_break": "hit", "death": "hit", "grabbed": "hit"}
 
 
 class Finger(threading.Thread):
-    """Presses a key for HOLD_S when asked, in a thread of its own: reading the game must never delay a release."""
+    """Presses a key for HOLD_S when asked, in a thread of its own: reading the game must never delay a release. walk() keeps W down
+    for as long as it is asked for again and again, and any other press ends it first. One order at a time, so never two keys but
+    those of a step back."""
 
     def __init__(self, key, guard, front, clock=time.perf_counter, sleep=time.sleep, budget=None):
         super().__init__(daemon=True)
         self.key, self.guard, self.front, self.clock, self.sleep, self.budget = key, guard, front, clock, sleep, budget or BUDGET
-        self.orders, self.done, self.gone = queue.Queue(), [], False
+        self.orders, self.done, self.gone, self.walking, self.until = queue.Queue(), [], False, False, 0.0
 
     def press(self, threat, branch, which="guard"):
         self.orders.put((threat, branch, self.clock(), which))
 
+    def walk(self, on):
+        """Asked at every sample: W down from now on, or up."""
+        self.until = self.clock() + WALK_S if on else 0.0
+        if on != self.walking and self.orders.empty():
+            self.orders.put(((), "", self.clock(), "forward") if on else "stand")
+
     def run(self):
-        while (order := self.orders.get()) is not None:
-            self.carry_out(*order)
+        order = self.orders.get()
+        while order != "close":
+            order = (self.carry_out(*order) if order != "stand" else None) or self.orders.get()
 
     def close(self):
-        self.orders.put(None)
+        self.orders.put("close")
         self.join(2)
 
     def carry_out(self, threat, branch, asked, which="guard"):
-        row = {"threat": list(threat), "branch": branch, "key": which, "asked": asked}
+        """Returns the order that ended a walk, if one did."""
+        asked = self.until - WALK_S if which == "forward" else asked        # a walk: when it was last asked for
+        row, order = {"threat": list(threat), "branch": branch, "key": which, "asked": asked}, None
         self.done.append(row)
         if self.gone or not self.front() or self.clock() - asked > LATE_S or sum("down" in r for r in self.done) >= self.budget:
             row["skipped"] = ("second process gone" if self.gone else "game not in front" if not self.front()
                               else "too late" if self.clock() - asked > LATE_S else "budget")
-            return
+            return None
         try:
             self.guard.tell(b"D")
         except OSError:
             self.gone, row["skipped"] = True, "second process gone"
-            return
-        start = self.clock()
+            return None
         try:
-            sent = self.key.send(up=False, key=which)
-            row["down"] = [start, self.clock(), sent]
-            while (left := start + po.HOLD_S - self.clock()) > 0:
+            row["down"] = list(po.go_down(self.key, which, self.clock, self.sleep))
+            if which == "forward":
+                order = self.hold()
+            while which != "forward" and (left := row["down"][0] + po.HOLD_S - self.clock()) > 0:
                 self.sleep(min(left, 0.002))
         finally:
-            start = self.clock()
-            sent = self.key.send(up=True, key=which)
-            row["up"] = [start, self.clock(), sent]
+            row["up"], self.walking = list(po.come_up(self.key, which, self.clock)), False
             try:
                 self.guard.tell(b"U")
             except OSError:
                 self.gone = True
+        return order
+
+    def hold(self):
+        """W is down: wait for the next order, or until nobody asks for it any more or the game is not in front."""
+        self.walking = True
+        while self.clock() < self.until and self.front() and not self.gone:
+            try:
+                return self.orders.get(timeout=BEAT_S)
+            except queue.Empty:
+                try:
+                    self.guard.tell(b"D")
+                except OSError:
+                    self.gone = True
+        return None
 
 
 class Watcher:

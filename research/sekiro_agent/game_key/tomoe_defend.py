@@ -1,12 +1,13 @@
-"""Answer the Way of Tomoe's attacks with real presses, in a fight the owner fights (A3, A4): K deflects his ordinary blows and
-arrows, L steps into his thrusts (Mikiri) and out of his Mortal Blade, J jumps over his sweeps.
+"""Fight the Way of Tomoe with real presses (A3-A5). K deflects his ordinary blows and arrows, L steps into his thrusts (Mikiri) and
+out of his Mortal Blade, J jumps over his sweeps, S with L steps back out of the middle of the seven and away from his grab. U
+strikes and gives the deathblow, W walks up to him.
 
     python tomoe_defend.py          started by the owner, in person; --check only looks, and presses nothing
 
-The owner fights with the controller, locked on, and does everything else: moving, attacking, healing, and what the program
-leaves to them, his grab. Which press answers which attack, and when, is defend.py's decision, made anew on every sample. Nothing
-is pressed unless the game is in front and the Way of Tomoe is locked on, alive and near. tomoe_3004.py's thread presses the keys,
-and press_once.py's second process releases them if this program dies. try_keys.py must have passed.
+The owner locks on to him and lays the controller down; reviving is theirs, and nobody drinks. Which press answers which attack, and
+when, is defend.py's decision, when to strike attack.py's, both made anew on every sample. Nothing is pressed unless the game is in
+front and the Way of Tomoe is locked on and alive. tomoe_3004.py's thread presses the keys, and press_once.py's second process
+releases them if this program dies. try_keys.py must have passed.
 
 The run ends when the owner presses Enter in this window. The recording is then read by the product's own hit analysis, which
 knows nothing of the program's plans: what came of each attack, and whether one of the program's presses was behind it.
@@ -15,6 +16,7 @@ from collections import Counter, defaultdict
 import csv
 import ctypes
 from dataclasses import asdict
+import functools
 import json
 from pathlib import Path
 import sys
@@ -23,19 +25,25 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from research.sekiro_agent import replay, shadow                             # noqa: E402
+from research.sekiro_agent.attack import DOWN, Attacker                      # noqa: E402
 from research.sekiro_agent.defend import ACTIONS, ANSWER, ARROWS, ENTITY, ORDINARY, Defender, button  # noqa: E402
 from research.sekiro_agent.game_key import press_once as po                  # noqa: E402
 from research.sekiro_agent.game_key.tomoe_3004 import HZ, OURS_S, Finger     # noqa: E402
 from research.sekiro_agent.game_key.tomoe_3004 import WHY as SHARED          # noqa: E402
+from research.sekiro_agent.game_key.try_keys import ORDER                    # noqa: E402
 from sekiro_analysis.gamelog import fights, responses                        # noqa: E402
 
-BUDGET = 3000
+BUDGET = 6000
 SAME_S = 0.1                # two readings of one blow's window agree within this
 BEFORE_S = 0.7              # a step or a jump begun this long before a window was still for that attack
 MOVE_S = (0.017, 0.105)     # a step or a jump that begins this long after a press is that press's: try_keys.py's limit, seen at 120 Hz
 SIDEWAYS = range(213302, 213305)                # steps back, left and right: none of them counters a thrust
+STRUCK_S = 0.7                                  # a blow of Wolf's lands, or is thrown back, this long after its beginning at most
+CLASH = dict.fromkeys(range(50140000, 50160000), "clash")           # his guard or deflect throws Wolf's sword back
+# What Wolf begins, by its animation. The steps up from the ground are steps too; the second part of a blow is no beginning.
 BEGAN = {a: "step" for a, (_, cls, _) in responses.wolf_classes().items() if cls == "step"} | \
-    dict.fromkeys((201000, 201001, *range(201100, 201108)), "jump")             # the steps up from the ground are steps too
+    {a: "attack" for a, (state, cls, _) in responses.wolf_classes().items() if cls.startswith("own_attack") and "Release" not in state} | \
+    CLASH | dict.fromkeys((201000, 201001, *range(201100, 201108)), "jump")
 # His full HP tells the difficulty: 2,556 times the game's two factors for the save's state (SpEffect 7986-7993). The first was read
 # from the game itself in A2's fight; the other three are computed.
 SAVES = {22141: "双难（护符交还，钟鬼敲响）", 18211: "护符交还，没有敲钟", 17923: "护符在身，钟鬼敲响", 14377: "普通（护符在身，没有敲钟）"}
@@ -44,6 +52,7 @@ SAVES = {22141: "双难（护符交还，钟鬼敲响）", 18211: "护符交还�
 def fight(reader, finger, log, stop, clock=time.perf_counter):
     """The decisions, carried out, until stop(). Returns every blow that was announced."""
     defender = Defender()
+    attacker = Attacker(defender)
     writer = csv.DictWriter(log, shadow.FIELDS)
     writer.writeheader()
     for rows, timing in reader.frames():
@@ -52,7 +61,13 @@ def fight(reader, finger, log, stop, clock=time.perf_counter):
         blow, age = defender.step(rows, lambda: (clock() - timing.start) * 1000)
         if blow:
             finger.press(blow.key, blow.way, button(blow.answer))
+        else:
+            act, why = attacker.step()
+            if act == "attack":
+                finger.press((), why, "attack")
+            finger.walk(act == "walk")
         writer.writerows(dict(r, age_ms=age) for r in rows)
+    finger.walk(False)
     return list(defender.blows.values())
 
 
@@ -67,7 +82,7 @@ def difficulty(log):
 
 
 def moved(log):
-    """Every step and jump Wolf began in the recording: [(when, "step" or "jump", the animation)]"""
+    """What Wolf began in the recording: [(when, "step", "jump", "attack" or "clash", the animation)]"""
     out, before = [], []
     with open(log, encoding="utf-8", newline="") as f:
         for r in csv.DictReader(f):
@@ -78,28 +93,60 @@ def moved(log):
     return out
 
 
+@functools.lru_cache
+def analysed(log):
+    return fights.analyze(log, replay.BOSS)
+
+
+def fought(log, presses):
+    """One row for every fight: how long it took, whether he was beaten, how often Wolf lost HP, and what came of the program's own blows."""
+    zero, boss, hp, hurt, broken = None, [], 0, [], []
+    with open(log, encoding="utf-8", newline="") as f:
+        for r in csv.DictReader(f):
+            zero = float(r["t_perf"]) if zero is None else zero
+            if r["entity"] == str(ENTITY) and r["raw"]:
+                t, now, left = float(r["t_perf"]), fights.entries(r["raw"]), int(r["hp"] or 0)
+                broken += [t for a in fights.started(boss, now) if boss and a in DOWN]
+                hurt += [t] if 0 < left < hp else []
+                boss, hp = now, left
+    moves, blows = moved(log), []
+    for p in presses:
+        if p["key"] == "attack" and "down" in p:
+            blows += [m[0] for m in moves if m[1] == "attack" and MOVE_S[0] <= m[0] - p["down"][0] <= MOVE_S[1]][:1]
+    clashes = [m[0] for m in moves if m[1] == "clash"]
+    out = []
+    for n, f in enumerate(analysed(log), 1):
+        start, end = zero + f.start_s, zero + f.start_s + f.duration_s
+        came = Counter("hurt" if any(t < x <= t + STRUCK_S for x in hurt) else "clash" if any(t < x <= t + STRUCK_S for x in clashes) else "missed"
+                       for t in blows if start <= t <= end)
+        out.append({"fight": n, "seconds": round(f.duration_s, 1), "won": f.won, "drops": len(f.hp_drops),
+                    "broken": sum(start <= t <= end for t in broken), **came})
+    return out
+
+
 def results(log, presses, blows):
     """Every attack that came, blow by blow, by the product's own analysis of the recording, with what the program did."""
     with open(log, encoding="utf-8", newline="") as f:
         zero = float(next(csv.DictReader(f))["t_perf"])
     moves, out = moved(log), []
-    for n, f in enumerate(fights.analyze(log, replay.BOSS), 1):
+    for n, f in enumerate(analysed(log), 1):
         for h in f.hits:
             if h.animation not in (ARROWS if h.kind == "bullet" else ORDINARY | ANSWER):
                 continue
             opened = zero + f.start_s + h.time_s
             contact = None if h.contact_s is None else zero + f.start_s + h.contact_s
-            answer = ANSWER.get(h.animation, "guard")
+            plan = next((b for b in blows if b.key[3:] == (h.animation, h.number) and abs(b.opens - opened) < SAME_S), None)
+            answer = plan.answer if plan else ANSWER.get(h.animation, "guard")
             key = button(answer)
             if key == "guard":                      # when his guard, step or jump began, and its animation
                 began, anim = None if h.press_s is None else (contact or opened) - h.press_s, h.press
             else:
-                last = [m for m in moves if m[1] == key and opened - BEFORE_S < m[0] <= (contact or opened + SAME_S)][-1:]
+                last = [m for m in moves if m[1] == key.split()[0] and opened - BEFORE_S < m[0] <= (contact or opened + SAME_S)][-1:]
                 began, anim = (last[0][0], last[0][2]) if last else (None, None)
             soon, late = OURS_S if key == "guard" else MOVE_S
             ours = began is not None and any(soon <= began - p["down"][0] <= late for p in presses if "down" in p and p["key"] == key)
-            plan = next((b for b in blows if b.key[3:] == (h.animation, h.number) and abs(b.opens - opened) < SAME_S), None)
-            what = (answer if contact is None and answer in ("jump", "dodge") and answer == h.response else "missed him" if contact is None
+            clear = contact is None and (answer == "back" and began is not None or answer in ("jump", "dodge") and answer == h.response)
+            what = (answer if clear else "missed him" if contact is None
                     else h.response if h.response in ("deflect", "guard", "mikiri") else "hit")
             out.append({"fight": n, "anim": h.animation, "blow": h.number, "at": round(opened - zero, 3), "what": what,
                         "response": h.response, "outcomes": list(h.outcomes),
@@ -110,11 +157,12 @@ def results(log, presses, blows):
     return out
 
 
-WHY = SHARED | {"staggered": "狼刚挨了打，还动不了", "far": "离得太远", "unlocked": "没有锁定", "focus": "只狼不在最前面", "releasing": "狼在收刀",
+WHY = {k: v.replace("你", "狼") for k, v in SHARED.items()} | {
+                "staggered": "狼刚挨了打，还动不了", "far": "离得太远", "unlocked": "没有锁定", "focus": "只狼不在最前面", "releasing": "狼在收刀",
                 "gap": "读取中断了一下", "late": "读得太慢", "raised": "上一次举刀还没结束", "penalty": "上一次举刀还没结束", "deflect": "离上一下太近，来不及",
                 "ready": "来不及了", "": "他这一下比预计的早", "dead": "已经倒下了"}
 WHAT = {"guard": "只是格挡", "hit": "挨打", "missed him": "没识破，也没碰到狼"}
-OWN = {"deflect": "是你自己弹开的", "mikiri": "是你自己识破的", "jump": "是你自己跳过的", "dodge": "是你自己躲开的"}
+OWN = {"deflect": "是你自己弹开的", "mikiri": "是你自己识破的", "jump": "是你自己跳过的", "dodge": "是你自己躲开的", "back": "是你自己退开的"}
 NAMES = {anim: r["move_zh"].split("（")[0] for (_, anim), r in ACTIONS.items()}
 
 
@@ -132,8 +180,15 @@ def reason(r):
     return "按晚了" if r["late"] == "ready" else f"{words[r['late']]}，按晚了"
 
 
+def tell_fights(rows):
+    return "\n".join(f"第 {r['fight']} 局：{r['seconds'] // 60:.0f} 分 {r['seconds'] % 60:.0f} 秒，{'赢了' if r['won'] else '没有打完或没有赢'}，"
+                     f"{'掉血 ' + str(r['drops']) + ' 次' if r['drops'] else '一次都没掉血'}。"
+                     f"程序出刀 {sum(r.get(k, 0) for k in ('hurt', 'clash', 'missed'))} 次：砍中 {r.get('hurt', 0)}，被他挡开 {r.get('clash', 0)}，"
+                     f"落空 {r.get('missed', 0)}。打破架势 {r['broken']} 次。" for r in rows)
+
+
 def tell(rows):
-    """The summary for the owner."""
+    """The summary for the owner: what he did, and what the program did about it."""
     met = [r for r in rows if r["what"] != "missed him" or r["pressed"] and ANSWER.get(r["anim"]) == "step"]
     if not met:
         return "这一场他没有碰到狼，没有可以统计的。"
@@ -141,14 +196,17 @@ def tell(rows):
     for name, unit, group in (("普通攻击", "下", ORDINARY), ("箭", "支", ARROWS)):
         by = defaultdict(Counter)
         for r in met:
-            if r["anim"] in group:
+            if r["anim"] in group and r["what"] != "back":
                 by[NAMES[r["anim"]]][r["by"] == "program"] += 1
         if by:
             ours, every = sum(c[True] for c in by.values()), sum(sum(c.values()) for c in by.values())
             lines.append(f"他的{name}有 {every} {unit}碰到了狼，程序完美弹开 {ours} {unit}（{ours / every:.0%}）。")
         if by and group is ORDINARY:
             lines.append("  " + "，".join(f"{m} {c[True]}/{sum(c.values())}" for m, c in sorted(by.items(), key=lambda kv: -sum(kv[1].values()))))
-    for name, done, answer in (("突刺", "识破", "step"), ("下段", "跳过", "jump"), ("不死斩", "躲开", "dodge")):
+    left = sum(r["anim"] in ORDINARY and r["what"] == "back" and r["by"] == "program" for r in met)
+    if left:
+        lines.append(f"飞渡浮舟的第三、四下，程序垫步退开了 {left} 下。")
+    for name, done, answer in (("突刺", "识破", "step"), ("下段", "跳过", "jump"), ("不死斩", "躲开", "dodge"), ("投技", "躲开", "back")):
         came = [r["by"] == "program" for r in met if ANSWER.get(r["anim"]) == answer]
         if came:
             lines.append(f"他的{name}来了 {len(came)} 次，程序{done} {sum(came)} 次。")
@@ -163,28 +221,25 @@ def tell(rows):
 
 
 def keys_tried():
-    """Whether try_keys.py has passed on this computer."""
-    return any(json.loads(p.read_text(encoding="utf-8"))["passed"] for p in po.home().glob("*-keys/record.json"))
+    """Whether try_keys.py has passed on this computer, with every key it tries now."""
+    records = (json.loads(p.read_text(encoding="utf-8")) for p in po.home().glob("*-keys/record.json"))
+    return any(r["passed"] and {x["key"] for x in r["rows"]} >= set(ORDER) for r in records)
 
 
 def main(argv):
-    print("巴流弦一郎实战：他的普通攻击、箭、突刺、下段和不死斩都由程序来应付。\n")
+    print("巴流弦一郎实战：防守和进攻都由程序来。\n")
     eye = po.open_game("--check" in argv)
     if eye is None or "--check" in argv:
         return int(eye is None)
     if not keys_tried():
-        print("请先双击桌面上的“试垫步和跳跃”，通过以后再来打。")
+        print("请先双击桌面上的“试按键”，通过以后再来打。")
         return 1
-    print("请先确认：要打的是巴流弦一郎，开打后全程锁定他。键盘上防御是 K，跳跃是 J，垫步是 L。\n"
-          "如果装了战技，建议先卸下：程序按防御的那一瞬间你正好出刀，会变成放战技。\n"
-          "  1. 按回车，然后切回只狼，用手柄打。走位、出刀、喝药归你，你不要按防御。\n"
-          "     喝药时离他 5 米以上：他看到你喝药，多半马上跃起突刺，离得近会来不及垫步。\n"
-          "  2. 看到红色的“危”，或者他用不死斩：松开左摇杆，不出刀，不冲刺，也不按垫步和跳跃。\n"
-          "     突刺由程序识破，下段由程序跳过，不死斩由程序垫步躲开。跳起来以后，你可以自己再按一次跳跃去踩他。\n"
-          "     不死斩常常连着两刀，隔约 2 秒。躲开第一刀后想出刀，就马上出一刀，不要连砍。\n"
-          "  3. 他的投技（也会亮“危”）还是归你，自己躲。\n"
-          "  4. 他拉弓时你不用躲，站着或走着就行，先别出刀、喝药或用义手。\n"
-          "  5. 想结束就切回这个窗口按回车，等几秒看结果。\n")
+    print("请先确认：要打的是巴流弦一郎；战技已经卸下；键盘设置没有动过（试按键时的那一套）。\n"
+          "  1. 按回车，切回只狼，用手柄进场，锁定他，然后放下手柄，也别碰键盘和鼠标。\n"
+          "     从锁定的那一刻起，走位、出刀、防御、垫步、跳跃和忍杀都由程序来。\n"
+          "  2. 不用喝药。要是狼倒下了，你来复活，重新锁定，再放下手柄。\n"
+          "  3. 锁定丢了，程序就什么都不按。你重新锁定，它会接着打。\n"
+          "  4. 想随时停下，切回这个窗口就行，它不会再按。按回车就结束，等几秒看结果。\n")
     input("准备好后按回车开始。")
     ctypes.WinDLL("winmm").timeBeginPeriod(1)
     folder = po.new_folder("-defend")
@@ -201,9 +256,11 @@ def main(argv):
         {"when": time.strftime("%Y-%m-%d %H:%M:%S"), "version": replay.git("describe", "--always", "--dirty"), "hz": HZ,
          "blows": [asdict(b) for b in blows], "presses": finger.done, "guard": guard.verdict()}, ensure_ascii=False), encoding="utf-8")
     print("\n正在看结果……", flush=True)
-    rows = results(folder / "session.csv", finger.done, blows)
+    log = folder / "session.csv"
+    rows, all_fights = results(log, finger.done, blows), fought(log, finger.done)
     (folder / "results.json").write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
-    print(f"难度：{difficulty(folder / 'session.csv')}\n{tell(rows)}")
+    (folder / "fights.json").write_text(json.dumps(all_fights), encoding="utf-8")
+    print(f"难度：{difficulty(log)}\n{tell_fights(all_fights)}\n{tell(rows)}")
     if finger.gone:
         print("保底进程中途退出了，所以程序提前停下，没有再按键。")
     print("回到 Claude 那边说一声“跑完了”就行。")

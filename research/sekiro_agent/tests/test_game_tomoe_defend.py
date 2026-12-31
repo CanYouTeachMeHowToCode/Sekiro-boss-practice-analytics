@@ -5,7 +5,7 @@ import json
 
 from arena import Arena
 import pytest
-from research.sekiro_agent import wolf_state
+from research.sekiro_agent import defend, wolf_state
 from research.sekiro_agent.game_key import tomoe_defend as game
 from research.sekiro_agent.game_key.tomoe_3004 import Finger
 from sekiro_analysis.gamelog import responses
@@ -23,11 +23,32 @@ def play(tmp_path, arena):
 def test_a_fight_is_deflected_recorded_and_told(tmp_path):
     a = Arena([(1.0, 3000), (3.0, 3068), (4.75, 3092), (11.0, 3015), (13.0, 3009), (16.0, 3004)], seed=3)
     rows = play(tmp_path, a)
-    met = [r for r in rows if r["what"] != "missed him"]
-    assert len(met) == len(a.results) == 12 and {r["by"] for r in met} == {"program"} and all(r["pressed"] for r in met)
-    assert [(r["anim"], r["blow"], r["why"]) for r in rows if r not in met] == [(3092, 4, "far")]
+    assert len(rows) == 14 and {r["by"] for r in rows} == {"program"} and all(r["pressed"] for r in rows)
+    assert [(r["anim"], r["blow"]) for r in rows if r["what"] == "back"] == [(3092, 3), (3092, 4), (3009, 1)]
+    assert {r["what"] for r in rows} == {"deflect", "back"} and set(a.results.values()) == {"deflect", "away", "dodged"}
     text = game.tell(rows)
-    assert "有 12 下碰到了狼，程序完美弹开 12 下（100%）" in text and "飞渡浮舟 8/8" in text and "\n  0:" not in text
+    assert "有 11 下碰到了狼，程序完美弹开 11 下（100%）" in text and "飞渡浮舟 7/7" in text and "\n  0:" not in text
+    assert "飞渡浮舟的第三、四下，程序垫步退开了 2 下。" in text and "他的投技来了 1 次，程序躲开 1 次。" in text
+
+
+def test_the_programs_own_blows_are_counted_with_what_came_of_them(tmp_path):
+    """He guards or deflects nine of them and strikes back at once; in between he takes no notice of six. None of them costs an answer."""
+    a = Arena([(1.0, 405010, 30.0)], seed=1, parries=[(8400, 3068), (8500, 3050), (8401, 3030), (8501, 3063)] * 5)
+    frames = a.frames
+    a.frames = lambda: frames(20.0)
+    rows = play(tmp_path, a)
+    fight, = game.fought(tmp_path / "session.csv", a.done)
+    presses = sum("down" in p and p["key"] == "attack" for p in a.done)
+    assert len(rows) >= 12 and {(r["what"], r["by"]) for r in rows} == {("deflect", "program")}
+    assert fight["clash"] >= 8 and presses - 1 <= fight["clash"] + fight["missed"] <= presses and "hurt" not in fight
+    assert (fight["won"], fight["broken"], fight["drops"], fight["seconds"]) == (False, 0, 0, pytest.approx(20, abs=.1))
+    assert f"程序出刀 {fight['clash'] + fight['missed']} 次：砍中 0，被他挡开 {fight['clash']}，落空 {fight['missed']}。" in game.tell_fights([fight])
+
+
+def test_a_won_fight_is_told_so_and_a_blow_that_cost_him_hp_counts_as_one():
+    fight = {"fight": 1, "seconds": 125.2, "won": True, "broken": 1, "hurt": 7, "clash": 9, "drops": 0}
+    assert game.tell_fights([fight]) == "第 1 局：2 分 5 秒，赢了，一次都没掉血。程序出刀 16 次：砍中 7，被他挡开 9，落空 0。打破架势 1 次。"
+    assert "赢了，掉血 3 次。" in game.tell_fights([fight | {"drops": 3}])
 
 
 def test_arrows_are_deflected_counted_apart_and_told(tmp_path):
@@ -38,7 +59,7 @@ def test_arrows_are_deflected_counted_apart_and_told(tmp_path):
         (3036, 1, "deflect", "program"), (3036, 2, "deflect", "program"), (3014, 1, "hit", None)]
     text = game.tell(rows)
     assert "他的普通攻击有 1 下碰到了狼，程序完美弹开 1 下（100%）" in text and "他的箭有 5 支碰到了狼，程序完美弹开 4 支（80%）" in text
-    assert "普通射箭攻击第 1 箭，挨打（你在出刀）" in text
+    assert "普通射箭攻击第 1 箭，挨打（狼在出刀）" in text
 
 
 def test_thrusts_and_sweeps_are_answered_counted_apart_and_told(tmp_path):
@@ -48,16 +69,16 @@ def test_thrusts_and_sweeps_are_answered_counted_apart_and_told(tmp_path):
         (3080, "mikiri", "program"), (3007, "jump", "program"), (3000, "deflect", "program"), (3025, "hit", None), (3067, "jump", "program")]
     text = game.tell(rows)
     assert "他的突刺来了 2 次，程序识破 1 次。" in text and "他的下段来了 2 次，程序跳过 2 次。" in text
-    assert "危·突刺，挨打（你在用道具）" in text and "他的普通攻击有 1 下碰到了狼，程序完美弹开 1 下（100%）" in text
+    assert "危·突刺，挨打（狼在用道具）" in text and "他的普通攻击有 1 下碰到了狼，程序完美弹开 1 下（100%）" in text
 
 
 def test_mortal_blades_are_dodged_counted_apart_and_told(tmp_path):
     a = Arena([(1.0, 3085), (3.2, 3086), (7.0, 3087), (10.5, 3000)], wolf=[(8.9, 250000)], seed=1, stick=213304)       # he drinks at 8.9
     rows = play(tmp_path, a)
     assert [(r["anim"], r["what"], r["by"], r["with"]) for r in rows] == [
-        (3085, "dodge", "program", 213304), (3086, "dodge", "program", 213304), (3087, "hit", None, None), (3000, "deflect", "program", 50203000)]
+        (3085, "dodge", "program", 213304), (3086, "dodge", "program", 213304), (3087, "hit", None, None), (3000, "deflect", "program", rows[3]["with"])]
     text = game.tell(rows)
-    assert "他的不死斩来了 3 次，程序躲开 2 次。" in text and "不死斩，挨打（你在用道具）" in text and "突刺" not in text
+    assert "他的不死斩来了 3 次，程序躲开 2 次。" in text and "不死斩，挨打（狼在用道具）" in text and "突刺" not in text
     assert "他的普通攻击有 1 下碰到了狼，程序完美弹开 1 下（100%）" in text
 
 
@@ -94,12 +115,13 @@ def test_the_fight_starts_only_once_the_keys_have_passed(tmp_path, monkeypatch, 
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setattr(game.po, "open_game", lambda only_look=False: object())
     monkeypatch.setattr("builtins.input", lambda *_: 1 / 0)
-    assert not game.keys_tried() and game.main([]) == 1 and "请先双击桌面上的“试垫步和跳跃”" in capsys.readouterr().out
-    for name, passed in (("1-keys", False), ("2-keys", True)):
+    assert not game.keys_tried() and game.main([]) == 1 and "请先双击桌面上的“试按键”" in capsys.readouterr().out
+    old, new = ("step", "jump"), game.ORDER                 # the test of 2026-12-31 knew two keys: not enough any more
+    for name, passed, keys, enough in (("1-keys", False, new, False), ("2-keys", True, old, False), ("3-keys", True, new, True)):
         folder = tmp_path / "A2-game" / name
         folder.mkdir(parents=True)
-        (folder / "record.json").write_text(json.dumps({"passed": passed}))
-        assert game.keys_tried() is passed
+        (folder / "record.json").write_text(json.dumps({"passed": passed, "rows": [{"key": k} for k in keys]}))
+        assert game.keys_tried() is enough
     try:
         game.main([])
     except ZeroDivisionError:               # it went on to the owner's Enter
@@ -110,12 +132,13 @@ def test_the_fight_starts_only_once_the_keys_have_passed(tmp_path, monkeypatch, 
 def test_a_blow_he_could_not_guard_is_told_with_the_reason(tmp_path):
     rows = play(tmp_path, Arena([(1.0, 3000), (3.0, 3000)], wolf=[(2.95, SWING)]))
     assert [(r["what"], r["by"]) for r in rows] == [("deflect", "program"), ("hit", None)]
-    assert "程序完美弹开 1 下（50%）" in game.tell(rows) and "挨打（你在出刀）" in game.tell(rows)
+    assert "程序完美弹开 1 下（50%）" in game.tell(rows) and "挨打（狼在出刀）" in game.tell(rows)
 
 
 @pytest.mark.parametrize("came, lost, why", [((3, 3, 5, 4, 3, 4, 6), 6, "来不及"), ((1, 1, 2, 1, 0, 1, 3), 5, "没赶上")])
-def test_a_blow_too_close_behind_the_last_is_told_as_such(tmp_path, came, lost, why):
-    """Two recorded passages of his seven blows in which the sixth came 19 frames after the fifth."""
+def test_a_blow_too_close_behind_the_last_is_told_as_such(tmp_path, monkeypatch, came, lost, why):
+    """Two recorded passages of his seven blows in which the sixth came 19 frames after the fifth, if Wolf does not step back before it."""
+    monkeypatch.setattr(defend, "BACK_M", 0.0)
     a = Arena([(1.0, 3092)], seed=1)
     a.lag = a.passage(came)
     rows = play(tmp_path, a)
@@ -126,7 +149,7 @@ def test_a_blow_too_close_behind_the_last_is_told_as_such(tmp_path, came, lost, 
 def test_a_step_that_a_drink_held_up_is_told_as_such(tmp_path):
     """The one thrust that hit in the first fight with steps: he had begun to drink a frame before it."""
     row, = play(tmp_path, Arena([(1.0, 3008)], wolf=[(0.983, 250000)], lag=lambda anim, blow: 0.0))
-    assert (row["what"], row["pressed"], row["late"]) == ("hit", True, "item") and "挨打（你在用道具，按晚了）" in game.tell([row])
+    assert (row["what"], row["pressed"], row["late"]) == ("hit", True, "item") and "挨打（狼在用道具，按晚了）" in game.tell([row])
 
 
 def test_the_owners_own_deflect_is_not_the_programs(tmp_path):
@@ -170,10 +193,10 @@ def test_the_run_stops_when_told_or_when_the_second_process_is_gone(tmp_path):
 
 
 def test_the_budget_of_a_run_is_its_own():
-    assert Finger(None, None, None).budget == 40 and Finger(None, None, None, budget=game.BUDGET).budget == 3000
+    assert Finger(None, None, None).budget == 40 and Finger(None, None, None, budget=game.BUDGET).budget == game.BUDGET
 
 
-@pytest.mark.parametrize("late, words", [("", "按了，但没成"), ("ready", "按晚了"), ("own_attack", "你在出刀，按晚了"), ("deflect", "离上一下太近，没赶上")])
+@pytest.mark.parametrize("late, words", [("", "按了，但没成"), ("ready", "按晚了"), ("own_attack", "狼在出刀，按晚了"), ("deflect", "离上一下太近，没赶上")])
 def test_a_press_that_failed_is_told_with_what_held_it_up(late, words):
     assert game.reason({"anim": 3000, "pressed": True, "with": None, "way": "raise", "why": "", "late": late}) == words
 

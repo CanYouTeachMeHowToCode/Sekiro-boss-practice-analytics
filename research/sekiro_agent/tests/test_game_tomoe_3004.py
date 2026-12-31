@@ -195,6 +195,70 @@ def test_the_finger_presses_and_releases_the_key_it_was_asked_for(unhurried):
     assert hand.keys == ["step", "step", "guard", "guard", "jump", "jump"] and [r["key"] for r in finger.done] == ["step", "guard", "jump"]
 
 
+def walk(hand, seconds, finger=None, every=0.008):
+    """W asked for at every sample, for so long."""
+    finger = finger or game.Finger(hand, hand, lambda: hand.is_front)
+    if not finger.is_alive():
+        finger.start()
+    end = time.perf_counter() + seconds
+    while time.perf_counter() < end:
+        finger.walk(True)
+        time.sleep(every)
+    return finger
+
+
+def test_w_stays_down_while_it_is_asked_for_and_the_second_process_keeps_hearing_of_it(unhurried):
+    hand = Hand()
+    finger = walk(hand, 0.4)
+    finger.walk(False)
+    time.sleep(0.05)
+    finger.close()
+    said = [e for e, _ in hand.events]
+    assert hand.keys == ["forward"] * 2 and [e for e in said if e in ("down", "up")] == ["down", "up"]
+    assert said[0] == b"D" and said[-1] == b"U" and said.count(b"D") >= 8
+    beats = [t for e, t in hand.events if e == b"D"]
+    assert max(b - a for a, b in zip(beats, beats[1:])) < po.CAP_S
+    row, = finger.done
+    assert row["key"] == "forward" and 0.3 < row["up"][0] - row["down"][0] < 0.5
+
+
+def test_a_walk_asked_for_during_a_press_begins_once_and_after_it(unhurried):
+    hand = Hand()
+    finger = walk(hand, 0.0)
+    finger.press((), "swing", "attack")
+    walk(hand, 0.15, finger)
+    finger.close()
+    acts = [e for e, _ in hand.events if e in ("down", "up")]
+    assert list(zip(hand.keys, acts)) == [("attack", "down"), ("attack", "up"), ("forward", "down"), ("forward", "up")]
+    assert [("skipped" in r) for r in finger.done] == [False, False]
+
+
+def test_w_comes_up_by_itself_when_nobody_asks_any_more_or_the_game_is_not_in_front(unhurried):
+    for leave in (False, True):
+        hand = Hand()
+        finger = walk(hand, 0.15)
+        asked = time.perf_counter()
+        hand.is_front = not leave
+        time.sleep(0.2)
+        assert [e for e, _ in hand.events][-2:] == ["up", b"U"] and hand.events[-2][1] - asked < po.CAP_S and not finger.walking
+        finger.close()
+
+
+def test_a_press_ends_the_walk_first_and_the_walk_goes_on_when_it_is_asked_for_again(unhurried):
+    hand = Hand()
+    finger = walk(hand, 0.1)
+    finger.press((1, 2, 3, 3000, 1), "raise")
+    time.sleep(0.09)
+    walk(hand, 0.1, finger)
+    finger.press((1, 2, 3, 3092, 3), "back", "step back")
+    time.sleep(0.12)
+    finger.close()
+    acts = [e for e, _ in hand.events if e in ("down", "up")]
+    assert list(zip(hand.keys, acts)) == [("forward", "down"), ("forward", "up"), ("guard", "down"), ("guard", "up"), ("forward", "down"),
+                                          ("forward", "up"), ("back", "down"), ("step", "down"), ("step", "up"), ("back", "up")]
+    assert finger.done[1]["down"][0] - finger.done[1]["asked"] < 0.01
+
+
 def test_an_order_too_old_is_refused():
     hand = Hand()
     assert order(hand, age=0.2).done[0]["skipped"] == "too late" and hand.events == []

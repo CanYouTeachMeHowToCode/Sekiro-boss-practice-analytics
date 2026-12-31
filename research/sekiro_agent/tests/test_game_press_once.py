@@ -3,10 +3,13 @@ import ctypes
 import io
 import json
 import os
+import threading
+import time
 
 import pytest
 
 import test_synthetic as syn
+from research.sekiro_agent import defend
 from research.sekiro_agent.game_key import press_once as po
 
 RAISE, LOWER, LAYER = 50203000, 50203010, 790040
@@ -118,9 +121,9 @@ def test_without_the_hand_or_without_rest_it_gives_up(monkeypatch, plan, progres
 
 
 @pytest.mark.parametrize("words, ends, result, sent", [
-    (b"DU", True, "released in time", []), (b"DUDU", True, "released in time", []),
-    (b"D", True, "released here", ["up"] * 3), (b"DUD", True, "released here", ["up"] * 3),
-    (b"D", False, "released here", ["up"] * 3), (b"", True, "nothing was pressed", [])])
+    (b"DU", True, "released in time", []), (b"DUDU", True, "released in time", []), (b"DDDUDU", True, "released in time", []),
+    (b"D", True, "released here", ["up"] * 6), (b"DUD", True, "released here", ["up"] * 6),
+    (b"D", False, "released here", ["up"] * 6), (b"DDD", False, "released here", ["up"] * 6), (b"", True, "nothing was pressed", [])])
 def test_the_second_process_releases_when_the_first_dies_or_stalls(tmp_path, words, ends, result, sent):
     r, w = os.pipe()
     os.write(w, words)
@@ -135,7 +138,30 @@ def test_the_second_process_releases_when_the_first_dies_or_stalls(tmp_path, wor
         os.close(w)
 
 
-def test_only_the_three_keys_by_their_position_can_be_sent():
+def test_a_key_held_longer_stays_down_only_while_the_second_process_hears_of_it(tmp_path):
+    r, w = os.pipe()
+    key, start = Sim(), time.perf_counter()
+    second = threading.Thread(target=po.guard_main, args=(tmp_path, key, os.fdopen(r, "rb", buffering=0), io.StringIO()))
+    second.start()
+    while time.perf_counter() - start < 3 * po.CAP_S:
+        os.write(w, b"D")
+        time.sleep(0.02)
+    assert key.sent == [] and second.is_alive()
+    second.join(5)                                          # nothing more is said: it steps in by itself
+    assert key.sent == ["up"] * 6 and not second.is_alive()
+    os.close(w)
+
+
+def test_a_step_back_is_two_keys_the_first_one_first():
+    sim, sent = Sim(), []
+    sim.send = lambda up, key: sent.append((key, "up" if up else "down", round(sim.t, 3))) or 1
+    down, up, looks = po.press_once(sim, sim, sim, sim.clock, sim.sleep, which="step back")
+    assert [x[:2] for x in sent] == [("back", "down"), ("step", "down"), ("step", "up"), ("back", "up")]
+    assert sent[1][2] - sent[0][2] == pytest.approx(po.LEAD_S, abs=.002) and up[0] - down[0] == pytest.approx(po.HOLD_S, abs=.001)
+    assert po.LEAD_S == defend.LEAD_S and po.LEAD_S + po.HOLD_S < po.CAP_S
+
+
+def test_only_the_six_keys_by_their_position_can_be_sent():
     events = []
 
     class User32:
@@ -146,7 +172,8 @@ def test_only_the_three_keys_by_their_position_can_be_sent():
     key = po.Keyboard(User32())
     assert key.send(up=False) == key.send(up=True) == 1
     assert events == [(1, 40, 1, 0, 0x25, 0x8), (1, 40, 1, 0, 0x25, 0xA)] and ctypes.sizeof(po._Input) == 40
-    key.send(up=False, key="jump"), key.send(up=False, key="step")
-    assert [e[4] for e in events[2:]] == [0x24, 0x26] and len(po.KEYS) == 3         # J and L, either side of K
+    for which in ("jump", "step", "attack", "forward", "back"):
+        key.send(up=False, key=which)
+    assert [e[4] for e in events[2:]] == [0x24, 0x26, 0x16, 0x11, 0x1F] and len(po.KEYS) == 6       # J, L, U, W, S
     with pytest.raises(KeyError):
-        key.send(up=False, key="attack")
+        key.send(up=False, key="heal")

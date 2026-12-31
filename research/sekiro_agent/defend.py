@@ -1,5 +1,6 @@
 """Which press answers the Way of Tomoe's next blow, and when (A3, A4): the guard for his ordinary blows and arrows, a step for
-his thrusts and out of his Mortal Blade, a jump for his sweeps. No key code here.
+his thrusts and out of his Mortal Blade, a jump for his sweeps, a step back out of the middle of the seven and away from the grab.
+No key code here.
 
 One sample in, at most one press out: Defender.step(). Times are seconds on the session's clock.
 
@@ -14,7 +15,7 @@ What makes the timing arithmetic:
     the Mortal Blade passes him in the first part of any step, and no sweep has met him after a jump (WINDOW).
 The answer is planned to begin so that its window holds the whole range in which the blow can arrive, a frame to spare on both
 sides. Where that is impossible it is aimed at the middle of the range. One blow gets one press at most: no holding, no second
-try. The grab is left to the player.
+try.
 """
 from collections import Counter
 import csv
@@ -29,6 +30,7 @@ from .wolf_state import GROUND, WolfTracker
 from sekiro_analysis.gamelog import attribution, responses
 
 LATENCY = 0.028                 # from the call to the guard, the middle of 19-37 ms (30 presses: 20.6-35.3 ms)
+LEAD_S = 0.020                  # for a step back S goes down this long before L: the step goes where the game sees him pushed
 HOLD_S = 0.050
 FREE_S = HOLD_S + 2 * FRAME     # the game must see the key released before the next press
 REACH_M = 4.5                   # in the owner's fights no blow met Wolf from farther than 3.98 m, 0.15 s before it
@@ -64,7 +66,7 @@ CONTACT |= {(3008, 1): (.000, .150), (3025, 1): (.000, .066), (3062, 1): (.000, 
 CONTACT |= {(3085, 1): (.000, .067), (3086, 1): (.000, .100), (3087, 1): (.000, .067)}
 # He rushes in: a thrust met Wolf who had stood 6.9 m away 0.2 s before it, the Mortal Blade 5.9 m. The sweeps came from 4.4 m at most. A
 # step or a jump nobody needed costs nothing: his next blow comes 1.25 s after a sweep at the earliest, 1.9 s after the Mortal Blade.
-AFAR = {"step": 10.0, "dodge": 10.0, "jump": 6.0}
+AFAR = {"step": 10.0, "dodge": 10.0, "jump": 6.0, "back": 8.0}
 
 
 def contact(anim, blow, far=0.0):
@@ -91,15 +93,23 @@ def _blows(wanted):
 ARROWS = _blows(lambda r: r["kind"] == "飞行物")
 # what a guard is no answer to, and what is one: his perilous attacks except the grab, and the Mortal Blade, which costs HP even
 # when deflected
-ANSWERS = {"perilous-thrust": "step", "deaths-thrust": "step", "perilous-sweep": "jump", "mortal-blade": "dodge"}
-PERILOUS = _blows(lambda r: r["move_slug"] in ANSWERS)
+ANSWERS = {"perilous-thrust": "step", "deaths-thrust": "step", "perilous-sweep": "jump", "mortal-blade": "dodge", "perilous-grab": "back"}
+PERILOUS = _blows(lambda r: r["move_slug"] in ANSWERS and r["kind"] != "投技")       # 投技: the throw itself, once he has caught him
+# The grab reaches for Wolf from .83 to 2.47 s, and he runs after him all the time. Of the six recorded ones two steps back, .77-.88 and
+# 1.60-1.73 s after its beginning, got Wolf away both times.
+PERILOUS[3009] = ((1, .833), (2, 1.667))
+CONTACT |= {(3009, 1): (.000, .150), (3009, 2): (.000, .150)}
 ANSWER = {k[1]: ANSWERS[r["move_slug"]] for k, r in ACTIONS.items() if k[1] in PERILOUS}
 BLOWS = ORDINARY | ARROWS | PERILOUS
 
 
 def button(answer):
-    """The key for an answer: guard, step or jump. A dodge is a step too."""
-    return "step" if answer == "dodge" else answer
+    """The key for an answer: guard, step or jump, or the two of a step back. A dodge is a step too."""
+    return {"dodge": "step", "back": "step back"}.get(answer, answer)
+
+
+def _latency(answer):
+    return LATENCY + LEAD_S * (answer == "back")
 
 
 def _spans(text):
@@ -113,6 +123,8 @@ GUARDS = {a: (_spans(r["accept"]), *(next(iter(_spans(r[k])), None) for k in ("l
           for a, r in _TABLE.items() if r["accept"]}
 # animation -> where a step or a jump is taken; none in the air, where a second jump would be a kick
 MOVES = {a: _spans(r["move"]) for a, r in _TABLE.items() if r["move"] and responses.wolf_class(a) not in ("jump", "jump_kick")}
+# animation -> where a swing of his sword is taken
+SWINGS = {a: _spans(r["swing"]) for a, r in _TABLE.items() if r["swing"]}
 # standing, walking, running, crouching: he can raise it at any time, so these animations carry no window
 ON_FOOT = GROUND | {a for a, (_, cls, _) in responses.wolf_classes().items()
                     if cls == "movement" and a not in GUARDS and a % 10_000_000 < 10_000}
@@ -130,6 +142,11 @@ LAYER_S = 1.0           # 299060 protects for 0.3 s but plays on this long, unle
 # follows it by 17 to 19 frames, and at 19 one of the two is lost. The fifth of the seven in two parts may open too late for a protection to
 # be taken at all, which ends with the 17th frame of the deflect: hence ROOM_S.
 FIFTH, NEAR_M, ROOM_S = {(3092, 5), (3028, 5), (3041, 1)}, 1.85, 16 * FRAME
+# The owner's way through the seven: the first two deflected, a step back out of the third and the fourth, and the last three deflected. The
+# third and the fourth missed all 46 of their steps back that began 2 to 7 frames before the third's window, and 16 of the 29 begun 8 to
+# 10 frames before it. Such a step is taken from the 18th frame of the second's deflect, and is due 22 to 26 after it. From 3.1 m on the
+# fourth falls short by itself (it met Wolf from 2.93 m at most), and the third is deflected as well.
+BACK, BACK_M = {(3092, 3), (3028, 3), (3040, 3)}, 3.1
 OVERLAYS = {50130000, 50120000, 50142000}               # an arrow deflected or guarded, his jump attack deflected: played over
 #                                                         whatever he does, which goes on underneath
 MET = {"deflect": "deflect", "guard": "guard", "hit": "hit", "posture_break": "hit", "death": "hit", "grabbed": "hit",
@@ -139,7 +156,7 @@ MET = {"deflect": "deflect", "guard": "guard", "hit": "hit", "posture_break": "h
 # sweep's window, were in time; .35 s is the longest without the kick that can follow in the air. A step is invincible from its second
 # frame on, for .3 s with the left stick at rest or forward, for .2 s to the other sides (TAE event 954). 56 recorded steps were so for
 # all the time the Mortal Blade was out, and none of them cost HP.
-WINDOW = {"step": (.05, .35), "dodge": (FRAME, .2), "jump": (.067, .5)}
+WINDOW = {"step": (.05, .35), "dodge": (FRAME, .2), "jump": (.067, .5), "back": (FRAME, 8 * FRAME)}
 
 
 @dataclass(frozen=True)
@@ -226,11 +243,7 @@ class Blow:
     why: str = ""                   # what kept the program from pressing, at the last sample that asked
     wolf: int | None = None         # Wolf's animation then
     late: str = ""                  # Wolf's state at the press, if the answer could no longer begin before the blow can arrive
-
-    @property
-    def answer(self):
-        """guard, step (into a thrust), dodge (a step too) or jump"""
-        return ANSWER.get(self.key[3], "guard")
+    answer: str = "guard"           # or step (into a thrust), dodge (a step too), jump, back (a step back)
 
 
 class Defender:
@@ -244,6 +257,8 @@ class Defender:
         self.far = 5.0              # the last distance read
         self.shut = -math.inf       # until when his last protection plays on
         self.clocks = {}            # "wolf" or one of his plays -> [animation, start, elapsed]
+        self.his = 0, 0.0           # what he is doing beneath the contact layers, and since when
+        self.seen = None            # the last sample as _blocked() wants it, for attack.py
         self.blows = {}             # every blow announced so far
         self.open = []              # those that may still arrive
 
@@ -262,28 +277,44 @@ class Defender:
         self._expect(t)
         blow = min((b for b in self.open if not b.off and not b.met and t < b.hi), key=lambda b: b.lo, default=None)
         ms = round(age(), 3)
+        self.seen = frame, rows, wolf, steady, ms, far
         if blow is None or blow.pressed is not None:
             return None, ms
-        blow.why, blow.wolf = self._blocked(frame, rows, wolf, steady, ms, blow, far), wolf.anim
+        reach = ARROW_M if blow.key[3] in ARROWS else AFAR.get(blow.answer) or REACH.get(blow.key[3:], self.reach)
+        blow.why, blow.wolf = self._blocked(*self.seen, reach), wolf.anim
         if blow.why:
             return None, ms
         now = t + ms / 1000
-        earliest = max(now, self.pressed + FREE_S if self.pressed is not None else now) + LATENCY
-        began = self.clocks["wolf"][1]
-        options = ways(wolf.anim, began, self.raised, self.shut) if blow.answer == "guard" else moves(blow.answer, wolf.anim, began)
-        plan = choose(options, blow.lo, blow.hi, earliest)
-        if blow.key[3:] in FIFTH and options and options[0].name == "protected" and earliest < options[0].last + FRAME:
-            begins = min(blow.opens + 2 * FRAME * (self.far > NEAR_M), began + ROOM_S)
-            plan = begins - FRAME + LATENCY, options[0]                         # the key goes down a frame before
+        free = max(now, self.pressed + FREE_S if self.pressed is not None else now)
+        plan = self._plan(blow, wolf.anim, free)
+        if plan is None and blow.key[3:] in BACK and blow.answer == "back":     # too late to step out of it
+            blow.answer = "guard"
+            plan = self._plan(blow, wolf.anim, free)
         if plan is None:
             blow.why = wolf.state
             return None, ms
         begins, way = plan
-        if earliest > now + LATENCY or begins > now + LATENCY + HALF_SAMPLE:
+        latency = _latency(blow.answer)
+        if free > now or begins > now + latency + HALF_SAMPLE:
             return None, ms
         blow.pressed, blow.way, self.pressed = now, way.name, now
-        blow.late = wolf.state if now + LATENCY + way.opens > blow.lo else ""
+        blow.late = wolf.state if now + latency + way.opens > blow.lo else ""
+        for b in self.open if blow.key[3:] in BACK and blow.answer == "back" else ():       # the same step takes him out of the next one
+            if b.key == (*blow.key[:4], blow.key[4] + 1):
+                b.pressed, b.way, b.answer = now, way.name, "back"
         return blow, ms
+
+    def _plan(self, blow, anim, free):
+        """(when the answer to this blow should begin, the way) from what Wolf is doing now, or None. free: when a key can go down."""
+        earliest, began = free + _latency(blow.answer), self.clocks["wolf"][1]
+        if blow.answer != "guard":
+            hi = blow.opens + HALF_SAMPLE if blow.key[3:] in BACK else blow.hi      # their steps are timed by the window alone
+            return choose(moves(blow.answer, anim, began), blow.opens if blow.key[3:] in BACK else blow.lo, hi, earliest)
+        options = ways(anim, began, self.raised, self.shut)
+        if blow.key[3:] in FIFTH and options and options[0].name == "protected" and earliest < options[0].last + FRAME:
+            begins = min(blow.opens + 2 * FRAME * (self.far > NEAR_M), began + ROOM_S)
+            return begins - FRAME + LATENCY, options[0]                         # the key goes down a frame before
+        return choose(options, blow.lo, blow.hi, earliest)
 
     def _time(self, who, anim, elapsed, t):
         """When this animation began, by the earliest sample that showed it this far: a sample is up to a frame late."""
@@ -313,25 +344,28 @@ class Defender:
         acting = [p for p in self.tracker.plays() if p[3] not in LAYERS]
         *play, anim, elapsed = max(acting, key=lambda p: p[2], default=(0, 0, 0, 0, 0.0))
         play = tuple(play)
+        start = self._time(play, anim, elapsed, t)
+        self.his = anim, start
         if anim in BLOWS:
-            start = self._time(play, anim, elapsed, t)
             for hit, window in BLOWS[anim]:
                 key, (lo, hi) = (*play, anim, hit), contact(anim, hit, self.far)
                 if key not in self.blows and start + window > t:
-                    self.blows[key] = Blow(key, 0.0, 0.0, 0.0)
+                    self.blows[key] = Blow(key, 0.0, 0.0, 0.0, answer=ANSWER.get(anim, "guard"))
                     self.open.append(self.blows[key])
                 if key in self.blows and (anim not in ARROWS or start + window > t):    # an arrow on its way keeps its distance
                     b = self.blows[key]
                     b.opens, b.lo, b.hi = start + window, start + window + lo, start + window + hi
+                    if (anim, hit) in BACK and b.pressed is None:
+                        b.answer = "back" if self.far < BACK_M else "guard"
         for b in self.open:
             if b.key[:3] == play or t < b.opens:
                 b.off = b.key[:3] != play
         self.open = [b for b in self.open if t <= b.hi + SHOWS_S]
 
-    def _blocked(self, frame, rows, wolf, steady, ms, blow, far):
+    @staticmethod
+    def _blocked(frame, rows, wolf, steady, ms, far, reach):
         """What forbids a press now, or "". Every sample is judged anew."""
         actors = [r for r in rows if r.get("who") == "wolf" or r.get("entity") == str(ENTITY)]
-        reach = ARROW_M if blow.key[3] in ARROWS else AFAR.get(blow.answer) or REACH.get(blow.key[3:], self.reach)
         return ("focus" if frame.fg is not True else "unlocked" if frame.locked.get(ENTITY) is not True
                 else "gap" if not steady else "late" if not 0 <= ms <= shadow.MAX_AGE_S * 1000
                 else "dead" if not all(r.get("hp", "").isdecimal() and int(r["hp"]) > 0 for r in actors)

@@ -19,6 +19,12 @@ def outcomes(arena):
     return set(arena.results.values())
 
 
+@pytest.fixture
+def no_step_back(monkeypatch):
+    """The third and the fourth of the seven are deflected too, as from farther off, or where the step back comes too late."""
+    monkeypatch.setattr(defend, "BACK_M", 0.0)
+
+
 def test_only_his_ordinary_physical_melee_attacks_are_answered():
     assert len(defend.ORDINARY) == 24 and {3000, 3004, 3092} <= set(defend.ORDINARY)
     assert not {3007, 3067, 3080, 3009, 3085, 3086, 3087, 3012} & set(defend.ORDINARY)      # sweeps, thrust, grab, magic, arrow
@@ -29,7 +35,7 @@ def test_every_ordinary_attack_is_deflected_with_one_press_a_blow(anim):
     for seed in range(5):
         a = Arena([(1.0, anim)], seed=seed)
         a.run()
-        assert outcomes(a) == {"deflect"}, (seed, a.results)
+        assert outcomes(a) == ({"deflect", "away"} if (anim, 3) in defend.BACK else {"deflect"}), (seed, a.results)
         assert len(a.done) == len({tuple(p["threat"]) for p in a.done}) and len(a.results) >= len(defend.ORDINARY[anim]) - 1
 
 
@@ -42,13 +48,22 @@ def test_every_arrow_is_deflected_from_near_and_far(anim, far):
         assert outcomes(a) == {"deflect"} and len(a.done) == len(a.results) == len(defend.ARROWS[anim]), (seed, a.results)
 
 
-def test_what_a_guard_does_not_answer_has_its_own_answer_and_the_grab_none():
+def test_what_a_guard_does_not_answer_has_its_own_answer():
     assert defend.ANSWER == {3008: "step", 3025: "step", 3062: "step", 3080: "step", 3007: "jump", 3067: "jump",
-                             3085: "dodge", 3086: "dodge", 3087: "dodge"}
-    assert 3009 not in defend.BLOWS and all(len(hits) == 1 for hits in defend.PERILOUS.values())
+                             3085: "dodge", 3086: "dodge", 3087: "dodge", 3009: "back"}
+    assert all(len(hits) == (2 if a == 3009 else 1) for a, hits in defend.PERILOUS.items()) and 4110 not in defend.BLOWS
 
 
-@pytest.mark.parametrize("anim, slow", [(a, s) for a in sorted(defend.PERILOUS) for s in (-.03, 0, .03 if a in MORTAL else .05)])
+@pytest.mark.parametrize("slow", [-.03, 0, .03])
+def test_two_steps_back_from_the_grab_when_the_recorded_ones_that_got_away_were(slow):
+    for seed in range(6):
+        a = Arena([(1.0, 3009)], seed=seed, slow=slow)
+        a.run()
+        begun = [p["down"][0] + defend.LATENCY + slow - 1.0 for p in a.done]
+        assert [p["key"] for p in a.done] == ["step back"] * 2 and .77 <= begun[0] <= .90 and 1.60 <= begun[1] <= 1.75, (seed, begun)
+
+
+@pytest.mark.parametrize("anim, slow", [(a, s) for a in sorted(set(defend.PERILOUS) - {3009}) for s in (-.03, 0, .03 if a in MORTAL else .05)])
 def test_every_thrust_is_countered_every_sweep_jumped_over_and_every_mortal_blade_dodged(anim, slow):
     good, key = {"step": ("mikiri", "step"), "jump": ("jumped", "jump"), "dodge": ("dodged", "step")}[defend.ANSWER[anim]]
     for seed in range(6):
@@ -160,7 +175,7 @@ def test_his_longest_chain_is_deflected_whole():
     for seed in range(8):
         a = Arena(COMBO, seed=seed)                 # 3092's fourth blow falls short, as it mostly does
         a.run()
-        assert outcomes(a) == {"deflect"} and len(a.results) == 8 and {"raise", "protected"} <= {p["branch"] for p in a.done}
+        assert outcomes(a) == {"deflect", "away"} and len(a.results) == 8 and {"raise", "protected"} <= {p["branch"] for p in a.done}
 
 
 PARTS = [(1.0, 3040), (4.3011, 3041)], [(1.0, 3040), (4.3332, 3041)]       # the seven in two animations, as recorded twice
@@ -169,9 +184,33 @@ PARTS = [(1.0, 3040), (4.3011, 3041)], [(1.0, 3040), (4.3332, 3041)]       # the
 SOON, LATER = [x for x in SEVEN if x[5] <= x[4]], [x for x in SEVEN if x[5] > x[4]]      # the sixth 18 frames behind the fifth at most, or 19
 
 
+@pytest.mark.parametrize("script, came", [([(1.0, 3092)], SEVEN), ([(1.0, 3028)], SEVEN), (PARTS[0], [(0, 2, 2, 3, 1, 3, 4)]),
+                                          (PARTS[1], [(1, 3, 1, 3, 1, 3, 3)])])
+@pytest.mark.parametrize("slow", [-.025, 0, .025])
+def test_a_step_back_out_of_the_third_and_the_fourth_of_the_seven_leaves_none_to_lose(script, came, slow):
+    """The owner's way: the first two deflected, a step back, and the last three deflected."""
+    for seed in range(16):
+        a, seven = Arena(script, seed=seed, slow=slow), came[seed % len(came)]
+        a.lag = a.passage(seven)
+        d = a.run()
+        blows = sorted(d.blows.values(), key=lambda b: b.opens)
+        assert [b.answer for b in blows] == ["guard", "guard", "back", "back", "guard", "guard", "guard"], seed
+        assert [m[3] for m in a.met] == ["away" if n in (3, 4) else "deflect" for n, came_ in enumerate(seven, 1) if came_ is not None], (seed, a.met)
+        assert [p["key"] for p in a.done] == ["guard", "guard", "step back", "guard", "guard", "guard"]
+
+
+def test_no_step_back_where_the_fourth_falls_short_by_itself_or_the_step_would_come_too_late():
+    far = Arena([(1.0, 3092)], dist=lambda t: 3.2)
+    far.run()
+    late = Arena([(1.0, 3092)], locked=lambda t: not 2.75 < t < 3.078)      # the lock comes back a moment before the third
+    late.run()
+    for a in (far, late):
+        assert {p["key"] for p in a.done} == {"guard"} and outcomes(a) == {"deflect"} and len(a.results) == 6, a.met
+
+
 @pytest.mark.parametrize("script, came, least", [([(1.0, 3092)], SOON, .7), ([(1.0, 3028)], SOON, .7), ([(1.0, 3092)], LATER, 0),
                                                  (PARTS[0], [(0, 2, 2, 3, 1, 3, 4)], .7), (PARTS[1], [(1, 3, 1, 3, 1, 3, 3)], 1.0)])
-def test_the_seven_when_the_fourth_blow_meets_him_too(script, came, least):
+def test_the_seven_when_the_fourth_blow_meets_him_too(script, came, least, no_step_back):
     """The fifth and the sixth come too close behind the fourth to have a protection each. One that begins a frame before the fifth arrives
     serves for both, unless the sixth is 19 frames behind it. At most one of the two is lost."""
     whole = 0
@@ -189,7 +228,7 @@ def test_the_seven_when_the_fourth_blow_meets_him_too(script, came, least):
 
 
 @pytest.mark.parametrize("far, pressed", [(2.6, True), (2.85, True), (3.05, False)])
-def test_the_fourth_blow_is_pressed_for_only_from_where_it_can_reach_him(far, pressed):
+def test_the_fourth_blow_is_pressed_for_only_from_where_it_can_reach_him(far, pressed, no_step_back):
     """In a live fight it met Wolf from 2.8 m away. In the recordings it falls short from 2.94 m on, 9 times in 10."""
     for seed in range(5):
         a = Arena([(1.0, 3092)], seed=seed, dist=lambda t: far)
@@ -211,7 +250,7 @@ def test_a_protection_that_still_plays_is_not_counted_on():
 def test_the_plan_leaves_room_for_a_latency_30_ms_off(slow):
     a = Arena(COMBO, seed=1, slow=slow)
     a.run()
-    assert outcomes(a) == {"deflect"}
+    assert outcomes(a) == {"deflect", "away"}
 
 
 def test_the_simulated_wolf_can_lose():
@@ -224,17 +263,12 @@ def test_the_simulated_wolf_can_lose():
 
 
 @pytest.mark.parametrize("miss", [(4,), (3, 4), (3, 4, 6), (1, 2, 4)])
-def test_blows_that_do_not_reach_him_do_not_spoil_the_others(miss):
+def test_blows_that_do_not_reach_him_do_not_spoil_the_others(miss, no_step_back):
     for seed in range(5):
         a = Arena([(1.0, 3092)], seed=seed)
         a.lag = lambda anim, blow: None if blow in miss else a.arrives(anim, blow)
         a.run()
         assert outcomes(a) == {"deflect"} and len(a.results) == 7 - len(miss)
-
-
-def test_the_grab_is_left_to_the_player():
-    a = Arena([(1.0, 3009)])
-    assert a.run().blows == {} and a.done == []
 
 
 def test_an_attack_broken_off_in_time_gets_no_press_and_the_next_one_does():

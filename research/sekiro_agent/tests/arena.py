@@ -1,4 +1,4 @@
-"""A simulated fight for the A3 and A4 tests: his attacks run as scripted, and Wolf answers the keys the way the game does.
+"""A simulated fight for the A3 to A5 tests: his attacks run as scripted, and Wolf answers the keys the way the game does.
 
 Wolf follows the game's own tables (wolf_guard.csv, wolf_presses.csv) frame by frame, 60 a second: whether a press is taken,
 which raise it plays, how long that deflects, what a blow then does to him, and when he can act again. A step counters a thrust
@@ -9,21 +9,34 @@ import random
 from types import SimpleNamespace
 
 import test_synthetic as syn
-from research.sekiro_agent import defend, shadow
+from research.sekiro_agent import attack, defend, shadow
 from sekiro_analysis.gamelog import responses
 
 F, IDLE, LOWER, AUTO, LAYER, STRUCK = syn.F, 0, 50203010, 50203002, responses.REPRESS, 50206200
 SMALL, MIDDLE, LARGE, RECOIL = 50130101, 50130201, 50130301, 50139910
 DEFLECTS = {3016: MIDDLE, 3019: MIDDLE, 3015: MIDDLE, 3030: LARGE, 3045: LARGE, 3032: RECOIL, (3092, 7): RECOIL} | dict.fromkeys(defend.ARROWS, MIDDLE)
 BLOCK, HIT = 50120101, 100202
-STEP, JUMP, AIRBORNE, LANDING, MIKIRI = 213300, 201001, 201011, 201050, 228511800
+STEP, BACK, JUMP, AIRBORNE, LANDING, LANDED, MIKIRI = 213300, 213302, 201001, 201011, 201050, 201040, 228511800
 COUNTERS = {213300: 0.4, 213301: 0.4}       # the steps with the effects 100254 and 100366: none to the sides or back
 # A step is invincible (TAE event 954) for .3 s with the stick at rest or forward, else for .2 s. In 1,061 recorded steps, what still hit
 # him showed in the 1st frame of the step, or from the 20th (14th) on, but for two attacks of other kinds (Owl's firecrackers, 3022).
 # Of 166 steps up from the ground, those got one in the 1st frame and one in the 38th.
 UNTOUCHED = {213300: 19, 213301: 19, 213302: 13, 213303: 13, 213304: 13, 206110: 37}
+# A swing of a tapped key: its first part, the frames it lasts, and its second, in which it strikes; and which one follows what, 50300000 if not
+# here. One in `wolf` is of a key held down: its first part goes on.
+RUN = 400
+SWINGS = {50300000: (13, 50300100), 50300010: (13, 50300110), 50304011: (13, 50304111), 50304012: (13, 50304112), 50305000: (13, 50305100),
+          50313000: (25, 50313100), 50313001: (25, 50313101)}
+FOLLOWS = {50300100: 50300010, 50300110: 50300020, 50300020: 50300030, 50304111: 50300010, 50304112: 50300010, 50305100: 50300010,
+           50130101: 50304011, 50130102: 50304012, 50140000: 50305000, 213300: 50313000, 213301: 50313001}
+STRIKES = {50300100: 14, 50300110: 8, 50300020: 26, 50300030: 20, 50304111: 8, 50304112: 8, 50305100: 8, 50313100: 8, 50313101: 8}
+# His guard and his deflect of a blow of Wolf's: how soon he can attack after it (the shortest recorded), and what Wolf's sword then does to him
+PARRIES = {8400: (0.15, 50140000), 8401: (0.15, 50140000), 8500: (0.25, 50150000), 8501: (0.25, 50150000)}
+LATE_S = 0.030                              # an order this old is not carried out any more (tomoe_3004.py)
 OVER_S, UP_S, DOWN_S = 0.067, 0.17, 0.98    # the latest jump over a sweep, his feet off the ground, landing: after a jump began
 FOURTH = set(defend.REACH)      # this blow mostly falls short: by default it does, and he stands farther off just then
+AWAY = {(a, n) for a, _ in defend.BACK for n in (3, 4)}     # what a step back takes Wolf out of, for this long: of 46 recorded ones, all
+AWAY_S = 0.75
 # The recorded passages of 3092 whose fourth blow was deflected and whose fifth and sixth met Wolf: how many frames after its window opened
 # each of the seven came (None: it did not reach him). Wolf's reaction begins a frame after a blow, by the clocks of the animations themselves.
 SEVEN = [(1, 1, 2, 1, 0, 1, 1), (1, 1, 1, 2, 0, 1, 3), (1, 1, None, 0, 0, 1, 3), (1, 1, 0, 2, 1, 1, 3), (3, None, 4, 3, 3, 2, None),
@@ -40,9 +53,12 @@ class Arena:
     """attacks: [(when, animation)] or [(when, animation, broken off after)]; wolf: [(when, animation)] the player's own moves;
     lag(animation, blow) -> when the blow arrives after its window opens, or None if it does not reach him; slow: added to the
     latency of the key, in s; dist(t): how far apart they stand, which an arrow has to fly; stick: the step his left stick gives,
-    213300 at rest. met: every contact in order, (when, animation, blow, what came of it, whether only the protection stopped it)."""
+    213300 at rest; parries: [(8400, 8401, 8500 or 8501, the attack he begins next)], what he does about Wolf's own blows, one after the
+    other, unless he is in an attack of his own. met: every contact in order, (when, animation, blow, what came of it, whether only the
+    protection stopped it)."""
 
-    def __init__(self, attacks, wolf=(), lag=None, seed=0, slow=0.0, front=lambda t: True, locked=lambda t: True, dist=None, stick=STEP):
+    def __init__(self, attacks, wolf=(), lag=None, seed=0, slow=0.0, front=lambda t: True, locked=lambda t: True, dist=None, stick=STEP,
+                 parries=()):
         self.rng = random.Random(seed)
         self.attacks = [(s, a, *(rest or [9.0])) for s, a, *rest in attacks]
         self.lag = lag or (lambda anim, blow: None if (anim, blow) in FOURTH else self.arrives(anim, blow))
@@ -54,6 +70,9 @@ class Arena:
         self.t, self.n = 0.0, 0                     # the sampling clock, the game's frame
         self.anim, self.began, self.layer, self.auto = IDLE, 0, None, None       # Wolf: animation, frame it began, layer, raise to come
         self.fading = None                          # the layer a raise has just ended, which still holds in the raise's first frame
+        self.backed = None                          # the frame his last step back began in
+        self.tapped, self.parries, self.busy = False, list(parries), 0.0        # is the swing he is in the program's; until when a key is down
+        self.walking, self.walks, self.strikes = False, [], []      # W: down now, every change; every blow of Wolf's own sword
         self.keys, self.blows, self.shown, self.results, self.met, self.done, self.gone = [], [], [], {}, [], [], False
 
     def arrives(self, anim, blow):
@@ -77,7 +96,7 @@ class Arena:
 
     # ---- Wolf, one frame of the game
     def begin(self, anim):
-        self.anim, self.began, self.auto = anim, self.n, None
+        self.anim, self.began, self.auto, self.tapped = anim, self.n, None, False
         if anim in RAISES or anim == STRUCK:
             self.fading, self.layer = self.layer, None      # only a new raise ends the protection's animation
 
@@ -85,9 +104,21 @@ class Arena:
         return self.layer is not None and (self.n - self.layer) * F < 1.0
 
     def press(self, key, way="", which="guard"):
-        """The key goes down now: the game reads it at its next frame, and Wolf shows it a frame after that (measured)."""
-        self.done.append(dict(threat=list(key), branch=way, key=which, down=[self.t, self.t, 1], up=[self.t + .05, self.t + .05, 1]))
-        self.push(self.t, which)
+        """The key goes down as soon as the last one is up, S 20 ms before L: the game reads it at its next frame, and Wolf shows it a frame
+        after that (measured)."""
+        t, row = max(self.t, self.busy) + defend.LEAD_S * (which == "step back"), dict(threat=list(key), branch=way, key=which)
+        self.done.append(row)
+        if self.busy - self.t > LATE_S:
+            row["skipped"] = "too late"
+            return
+        row.update(down=[t, t, 1], up=[t + defend.HOLD_S] * 2 + [1])
+        self.busy = t + defend.HOLD_S
+        self.push(t, which)
+
+    def walk(self, on):
+        if on != self.walking:
+            self.walking = on
+            self.walks.append((round(self.t, 3), on))
 
     def push(self, t, which="guard"):
         frame = -int(-(t + self.slow + 0.003 - self.phase) // F) + 1
@@ -97,9 +128,16 @@ class Arena:
         """A press reaches Wolf e seconds into his animation. True if the game takes it."""
         if which == "guard":
             return self.guard(e)
+        if which == "attack":
+            free = self.anim in defend.ON_FOOT or any(a - 1e-6 <= e < b for a, b in defend.SWINGS.get(self.anim, ()))
+            if free:
+                self.begin(FOLLOWS.get(self.anim, 50300000))
+                self.tapped = True
+            return free
         free = self.anim in defend.ON_FOOT or any(a - 1e-6 <= e < b for a, b in defend.MOVES.get(self.anim, ()))
         if free:
-            self.begin(self.stick if which == "step" else JUMP)
+            self.begin({"step": self.stick, "step back": BACK, "jump": JUMP}[which])
+            self.backed = self.n if self.anim == BACK else self.backed
         return free
 
     def guard(self, e):
@@ -138,14 +176,16 @@ class Arena:
         guarded = self.anim in RAISES or self.anim == STRUCK or responses.wolf_class(self.anim) == "deflect"
         return perfect or kept, guarded, kept and not perfect
 
-    def meets(self, anim):
+    def meets(self, anim, blow):
         """What a blow that landed a frame ago does, and whether only the protection stops it."""
         (perfect, guarded, kept), answer, e = self.open(), defend.ANSWER.get(anim), (self.n - 1 - self.began) * F
+        if (anim, blow) in AWAY and self.backed is not None and 2 <= self.n + 1 - self.backed <= AWAY_S / F:
+            return "away", False
         if answer == "jump":
             return "jumped" if self.anim == AIRBORNE or self.anim == JUMP and e >= OVER_S - 1e-6 else "hit", False
         if answer == "step":
             return "mikiri" if 0 < e < COUNTERS.get(self.anim, 0) - 1e-6 else "hit", False
-        if answer == "dodge":
+        if answer in ("dodge", "back"):
             return "dodged" if 2 <= self.n + 1 - self.began <= UNTOUCHED.get(self.anim, 0) else "hit", False
         return "deflect" if perfect else "guard" if guarded else "hit", kept
 
@@ -158,8 +198,14 @@ class Arena:
         ends = defend.GUARDS[self.anim][0][-1][1] if self.anim in defend.GUARDS else 9e9
         if self.anim in RAISES and e >= 0.3 - 1e-6:
             self.begin(LOWER)
+        elif self.tapped and self.anim in SWINGS and self.n - self.began >= SWINGS[self.anim][0]:
+            self.begin(SWINGS[self.anim][1])
+        elif self.anim == (IDLE if self.walking else RUN):
+            self.begin(RUN if self.walking else IDLE)
         elif self.anim == JUMP and e >= UP_S or self.anim == AIRBORNE and e >= DOWN_S - UP_S:
             self.begin(AIRBORNE if self.anim == JUMP else LANDING)
+        elif self.anim == LANDING and self.n - self.began >= 3:
+            self.begin(LANDED)
         elif e >= ends - 1e-6:
             self.begin(IDLE)
         elif self.auto is not None and self.n >= self.auto and not self.shown:      # a blow's reaction goes before it
@@ -179,12 +225,21 @@ class Arena:
                         self.short.add(now - F + w)
         for blow in [b for b in self.blows if b[0] <= now - F]:
             self.blows.remove(blow)
-            what, kept = self.meets(blow[2])
+            what, kept = self.meets(*blow[2:])
             self.results[blow[1:]] = what
             self.met.append((round(self.n * F, 3), *blow[2:], what, kept))
             shows = {"deflect": DEFLECTS.get(blow[2:], DEFLECTS.get(blow[2], SMALL)), "guard": BLOCK, "hit": HIT, "mikiri": MIKIRI}
             if what in shows:
                 self.shown.append((self.n + 1, shows[what]))
+        if self.n - self.began == STRIKES.get(self.anim):
+            self.strikes.append(round(self.n * F, 3))
+            if self.parries and not (here and here[2] in defend.BLOWS):
+                his, then = self.parries.pop(0)
+                wait, thrown = PARRIES[his]
+                if here:
+                    self.attacks[here[0]] = (*here[1:3], now - here[1])
+                self.attacks += [(now + 0.001, his, wait), (now + 0.001 + wait, then, 9.0)]
+                self.begin(thrown)
         for due in [x for x in self.shown if x[0] <= self.n]:       # his body answers in the next frame, a jump not at all
             self.shown.remove(due)
             self.begin(due[1])
@@ -215,11 +270,17 @@ class Arena:
             i += 1
             self.t = i / 120
 
-    def run(self):
-        """The decisions of a Defender carried out at once. Returns it."""
+    def run(self, attacks=False, end=None):
+        """The decisions of a Defender, and if asked for those of an Attacker, carried out at once. Returns the first."""
         d = defend.Defender()
-        for rows, _ in self.frames():
+        a = attack.Attacker(d) if attacks else None
+        for rows, _ in self.frames(end):
             blow, _ = d.step(rows, lambda: 1.0)
             if blow:
                 self.press(blow.key, blow.way, defend.button(blow.answer))
+            elif a:
+                act, why = a.step()
+                if act == "attack":
+                    self.press((), why, "attack")
+                self.walk(act == "walk")
         return d

@@ -11,8 +11,8 @@ It presses once, and only while the game's window is in front. A second process 
 releases it if this one dies or takes too long. The game gives no receipt; the evidence is Wolf: raising his guard shows
 that the press arrived, lowering it that the release did.
 
-The other programs here use its parts. Together they know three keys: K for the guard, and since 2026-12-30 J for the jump
-and L for the step (the owner's leave).
+The other programs here use its parts. Together they know six keys, each by the owner's leave: K for the guard, since
+2026-12-30 J for the jump and L for the step, since 2026-12-31 U for the attack, W forward and S back.
 """
 import ctypes
 import gc
@@ -26,10 +26,13 @@ import threading
 import time
 
 REPO = Path(__file__).resolve().parents[3]
-KEYS = {"guard": 0x25, "jump": 0x24, "step": 0x26}      # K, J, L: scan codes, their positions on the keyboard
+KEYS = {"guard": 0x25, "jump": 0x24, "step": 0x26,      # K, J, L: scan codes, their positions on the keyboard
+        "attack": 0x16, "forward": 0x11, "back": 0x1F}  # U, W, S
+TOGETHER = {"step back": ("back", "step")}              # S goes down first, LEAD_S before L; both come up together
+LEAD_S = 0.020
 SCANCODE, KEYUP = 0x8, 0x2
 HOLD_S = 0.050              # as in the own-window tests
-CAP_S = 0.100               # the second process releases at the latest this long after it was told
+CAP_S = 0.100               # the second process releases at the latest this long after it was last told
 STILL_S = 3.0
 WATCH_S = 2.0
 WAIT_S = 180.0
@@ -52,7 +55,7 @@ class _Input(ctypes.Structure):
 
 
 class Keyboard:
-    """The three KEYS and nothing else, by their position on the keyboard, the way games read them."""
+    """The six KEYS and nothing else, by their position on the keyboard, the way games read them."""
 
     def __init__(self, user32=None):
         self.user32 = user32 or ctypes.WinDLL("user32")
@@ -60,6 +63,26 @@ class Keyboard:
     def send(self, up, key="guard"):
         event = _Input(1, _Any(key=_Key(0, KEYS[key], SCANCODE | (KEYUP if up else 0), 0, 0)))
         return self.user32.SendInput(1, ctypes.byref(event), ctypes.sizeof(event))
+
+
+def go_down(key, which, clock, sleep):
+    """The key goes down, or the two of a step back. Returns (start, end, events accepted by Windows) of the last one's call."""
+    *first, last = TOGETHER.get(which, (which,))
+    for k in first:
+        key.send(up=False, key=k)
+        until = clock() + LEAD_S
+        while (left := until - clock()) > 0:
+            sleep(min(left, 0.002))
+    start = clock()
+    sent = key.send(up=False, key=last)
+    return start, clock(), sent
+
+
+def come_up(key, which, clock):
+    """The same for the release, the last one first."""
+    start = clock()
+    sent = min(key.send(up=True, key=k) for k in reversed(TOGETHER.get(which, (which,))))
+    return start, clock(), sent
 
 
 # ---------------------------------------------------------------------------------------------------- second process
@@ -85,8 +108,8 @@ class Guard:
 
 
 def guard_main(folder, key, stream, out, clock=time.perf_counter):
-    """Told b"D" before a key goes down and b"U" once it is up, as often as needed. Anything else in between ends with
-    the release of all of them, and then with this process."""
+    """Told b"D" before a key goes down, again at least every CAP_S while one is held, and b"U" once all are up. Anything
+    else in between ends with the release of all of them, and then with this process."""
     words = queue.Queue()
 
     def listen():
@@ -100,11 +123,13 @@ def guard_main(folder, key, stream, out, clock=time.perf_counter):
     out.flush()
     note, times = {"result": "nothing was pressed"}, 0
     while words.get() == b"D":
-        told = clock()
-        try:
-            word = words.get(timeout=CAP_S)
-        except queue.Empty:
-            word = None
+        word = b"D"
+        while word == b"D":
+            told = clock()
+            try:
+                word = words.get(timeout=CAP_S)
+            except queue.Empty:
+                word = None
         if word != b"U":
             sent = [key.send(up=True, key=k) for k in KEYS]
             note = {"result": "released here", "why": "it took too long" if word is None else "the first process was gone",
@@ -194,7 +219,7 @@ def wait_until_ready(eye, signal, clock=time.perf_counter, sleep=time.sleep):
     return (hand, "ready") if wait_still(eye, STILL_S, end, clock, sleep) else (None, "never stood still")
 
 
-def press_once(eye, key, guard, clock=time.perf_counter, sleep=time.sleep, settled=None, which="guard"):
+def press_once(eye, key, guard, clock=time.perf_counter, sleep=time.sleep, settled=None, which="guard", hold=HOLD_S):
     """One press, released whatever happens. Returns (down call, up call, looks); the calls are (start, end, events
     accepted by Windows), or None if the game was not in front. Watches for WATCH_S, or until settled(look) is true."""
     looks, down, up, pressed = [], None, None, False
@@ -202,16 +227,17 @@ def press_once(eye, key, guard, clock=time.perf_counter, sleep=time.sleep, settl
     try:
         looks.append(eye.look())
         if looks[0][3]:
-            start, pressed = clock(), True
-            sent = key.send(up=False, key=which)
-            down = (start, clock(), sent)
-            while clock() < start + HOLD_S:
+            pressed = True
+            down = go_down(key, which, clock, sleep)
+            told = down[0]
+            while clock() < down[0] + hold:
+                if clock() - told > CAP_S / 2:          # a key held that long: the second process wants to hear of it
+                    guard.tell(b"D")
+                    told = clock()
                 looks.append(eye.look())
     finally:
         if pressed:
-            start = clock()
-            sent = key.send(up=True, key=which)
-            up = (start, clock(), sent)
+            up = come_up(key, which, clock)
         try:
             guard.tell(b"U")
         except OSError:          # it is gone, but the key is already up
