@@ -1,5 +1,5 @@
 """Which press answers the Way of Tomoe's next blow, and when (A3, A4): the guard for his ordinary blows and arrows, a step for
-his thrusts, a jump for his sweeps. No key code here.
+his thrusts and out of his Mortal Blade, a jump for his sweeps. No key code here.
 
 One sample in, at most one press out: Defender.step(). Times are seconds on the session's clock.
 
@@ -10,11 +10,11 @@ What makes the timing arithmetic:
   - when Wolf can raise his guard, step or jump is written in his own animations (wolf_guard.csv, from guard_table.py);
   - so is how long a raised guard deflects perfectly (wolf_presses.csv), and that pressing again while the last raise is still
     playing shortens that (SHORTER);
-  - a thrust that meets him in the first part of a step is countered (Mikiri), if the left stick was at rest or pushed forward,
-    and no sweep has met him after a jump (WINDOW).
+  - a thrust that meets him in the first part of a step is countered (Mikiri), if the left stick was at rest or pushed forward;
+    the Mortal Blade passes him in the first part of any step, and no sweep has met him after a jump (WINDOW).
 The answer is planned to begin so that its window holds the whole range in which the blow can arrive, a frame to spare on both
 sides. Where that is impossible it is aimed at the middle of the range. One blow gets one press at most: no holding, no second
-try. The grab, and the Mortal Blade, which costs HP even when deflected, are left to the player.
+try. The grab is left to the player.
 """
 from collections import Counter
 import csv
@@ -60,9 +60,11 @@ ARROW_MPS, ARROW_M, ARROW = 60, 40, (-.025, .050)
 # time its window is open.
 CONTACT |= {(3008, 1): (.000, .150), (3025, 1): (.000, .066), (3062, 1): (.000, .100), (3080, 1): (.000, .183),
             (3007, 1): (.000, .167), (3067, 1): (.000, .167)}
-# He rushes in with a thrust: one met Wolf who stood 6.9 m away 0.2 s before it. The sweeps came from 4.4 m at most, and a jump
-# nobody needed costs nothing: his next blow comes 1.25 s after a sweep at the earliest.
-AFAR = {"step": 10.0, "jump": 6.0}
+# So with the Mortal Blade, where the sword itself has to meet him: 13 of 95 did, all in that time.
+CONTACT |= {(3085, 1): (.000, .067), (3086, 1): (.000, .100), (3087, 1): (.000, .067)}
+# He rushes in: a thrust met Wolf who had stood 6.9 m away 0.2 s before it, the Mortal Blade 5.9 m. The sweeps came from 4.4 m at most. A
+# step or a jump nobody needed costs nothing: his next blow comes 1.25 s after a sweep at the earliest, 1.9 s after the Mortal Blade.
+AFAR = {"step": 10.0, "dodge": 10.0, "jump": 6.0}
 
 
 def contact(anim, blow, far=0.0):
@@ -87,11 +89,17 @@ def _blows(wanted):
 
 # his plain arrows: animation -> ((shot, when it leaves the bow), ...)
 ARROWS = _blows(lambda r: r["kind"] == "飞行物")
-# his perilous attacks except the grab, and what answers each
-ANSWERS = {"perilous-thrust": "step", "deaths-thrust": "step", "perilous-sweep": "jump"}
+# what a guard is no answer to, and what is one: his perilous attacks except the grab, and the Mortal Blade, which costs HP even
+# when deflected
+ANSWERS = {"perilous-thrust": "step", "deaths-thrust": "step", "perilous-sweep": "jump", "mortal-blade": "dodge"}
 PERILOUS = _blows(lambda r: r["move_slug"] in ANSWERS)
 ANSWER = {k[1]: ANSWERS[r["move_slug"]] for k, r in ACTIONS.items() if k[1] in PERILOUS}
 BLOWS = ORDINARY | ARROWS | PERILOUS
+
+
+def button(answer):
+    """The key for an answer: guard, step or jump. A dodge is a step too."""
+    return "step" if answer == "dodge" else answer
 
 
 def _spans(text):
@@ -126,8 +134,10 @@ MET = {"deflect": "deflect", "guard": "guard", "hit": "hit", "posture_break": "h
        "mikiri": "mikiri"}
 # How long after its beginning a step counters a thrust, and a jump is over a sweep. The two steps that can counter carry an effect of
 # their own for 0.4 s (100254 with 100366), and Mikiri showed .067-.317 s after 149 of them. All 83 jumps, begun .067-.58 s before a
-# sweep's window, were in time; .35 s is the longest without the kick that can follow in the air.
-WINDOW = {"step": (.05, .35), "jump": (.067, .5)}
+# sweep's window, were in time; .35 s is the longest without the kick that can follow in the air. A step is invincible from its second
+# frame on, for .3 s with the left stick at rest or forward, for .2 s to the other sides (TAE event 954). 56 recorded steps were so for
+# all the time the Mortal Blade was out, and none of them cost HP.
+WINDOW = {"step": (.05, .35), "dodge": (FRAME, .2), "jump": (.067, .5)}
 
 
 @dataclass(frozen=True)
@@ -218,7 +228,7 @@ class Blow:
 
     @property
     def answer(self):
-        """guard, step or jump"""
+        """guard, step (into a thrust), dodge (a step too) or jump"""
         return ANSWER.get(self.key[3], "guard")
 
 

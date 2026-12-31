@@ -2,8 +2,9 @@
 
 Wolf follows the game's own tables (wolf_guard.csv, wolf_presses.csv) frame by frame, 60 a second: whether a press is taken,
 which raise it plays, how long that deflects, what a blow then does to him, and when he can act again. A step counters a thrust
-while it carries its own effect, and a jump is over a sweep as soon as any jump in the recordings was. Nothing here comes from
-defend.py's plans. The log is sampled at 120 Hz like a live one. No game, no window, no key."""
+while it carries its own effect, the Mortal Blade passes him while the step is invincible, and a jump is over a sweep as soon as any
+jump in the recordings was. Nothing here comes from defend.py's plans. The log is sampled at 120 Hz like a live one. No game, no
+window, no key."""
 import random
 from types import SimpleNamespace
 
@@ -17,6 +18,9 @@ DEFLECTS = {3016: MIDDLE, 3019: MIDDLE, 3015: MIDDLE, 3030: LARGE, 3045: LARGE, 
 BLOCK, HIT = 50120101, 100202
 STEP, JUMP, AIRBORNE, LANDING, MIKIRI = 213300, 201001, 201011, 201050, 228511800
 COUNTERS = {213300: 0.4, 213301: 0.4}       # the steps with the effects 100254 and 100366: none to the sides or back
+# A step is invincible (TAE event 954) for .3 s with the stick at rest or forward, else for .2 s. In 1,061 recorded steps, what still hit
+# him showed in the 1st frame of the step, or from the 20th (14th) on, but for two attacks of other kinds (Owl's firecrackers, 3022).
+UNTOUCHED = {213300: 19, 213301: 19, 213302: 13, 213303: 13, 213304: 13}
 OVER_S, UP_S, DOWN_S = 0.067, 0.17, 0.98    # the latest jump over a sweep, his feet off the ground, landing: after a jump began
 FOURTH = set(defend.REACH)      # this blow mostly falls short: by default it does, and he stands farther off just then
 # The recorded passages of 3092 whose fourth blow was deflected and whose fifth and sixth met Wolf: how many frames after its window opened
@@ -139,6 +143,8 @@ class Arena:
             return "jumped" if self.anim == AIRBORNE or self.anim == JUMP and e >= OVER_S - 1e-6 else "hit", False
         if answer == "step":
             return "mikiri" if 0 < e < COUNTERS.get(self.anim, 0) - 1e-6 else "hit", False
+        if answer == "dodge":
+            return "dodged" if 2 <= self.n + 1 - self.began <= UNTOUCHED.get(self.anim, 0) else "hit", False
         return "deflect" if perfect else "guard" if guarded else "hit", kept
 
     def frame(self):
@@ -213,5 +219,5 @@ class Arena:
         for rows, _ in self.frames():
             blow, _ = d.step(rows, lambda: 1.0)
             if blow:
-                self.press(blow.key, blow.way, blow.answer)
+                self.press(blow.key, blow.way, defend.button(blow.answer))
         return d

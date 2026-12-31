@@ -51,6 +51,16 @@ def test_thrusts_and_sweeps_are_answered_counted_apart_and_told(tmp_path):
     assert "危·突刺，挨打（你在用道具）" in text and "他的普通攻击有 1 下碰到了狼，程序完美弹开 1 下（100%）" in text
 
 
+def test_mortal_blades_are_dodged_counted_apart_and_told(tmp_path):
+    a = Arena([(1.0, 3085), (3.2, 3086), (7.0, 3087), (10.5, 3000)], wolf=[(8.9, 250000)], seed=1, stick=213304)       # he drinks at 8.9
+    rows = play(tmp_path, a)
+    assert [(r["anim"], r["what"], r["by"], r["with"]) for r in rows] == [
+        (3085, "dodge", "program", 213304), (3086, "dodge", "program", 213304), (3087, "hit", None, None), (3000, "deflect", "program", 50203000)]
+    text = game.tell(rows)
+    assert "他的不死斩来了 3 次，程序躲开 2 次。" in text and "不死斩，挨打（你在用道具）" in text and "突刺" not in text
+    assert "他的普通攻击有 1 下碰到了狼，程序完美弹开 1 下（100%）" in text
+
+
 def test_a_step_to_the_side_is_told_as_the_sticks_fault(tmp_path):
     a = Arena([(1.0, 3080)], stick=213304, lag=lambda anim, blow: None)      # it steps out of the thrust's way instead of into it
     row, = play(tmp_path, a)
@@ -59,8 +69,8 @@ def test_a_step_to_the_side_is_told_as_the_sticks_fault(tmp_path):
 
 
 def test_the_owners_own_step_and_jump_are_his(tmp_path):
-    a = Arena([(1.0, 3080), (4.0, 3007)], locked=lambda t: False)
-    frames, his = a.frames, {1.8: "step", 5.3: "jump"}
+    a = Arena([(1.0, 3080), (4.0, 3007), (8.0, 3085)], locked=lambda t: False)
+    frames, his = a.frames, {1.8: "step", 5.3: "jump", 9.75: "step"}
 
     def with_his_moves():
         for rows, timing in frames():
@@ -69,9 +79,9 @@ def test_the_owners_own_step_and_jump_are_his(tmp_path):
             yield rows, timing
     a.frames = with_his_moves
     rows = play(tmp_path, a)
-    assert a.done == [] and [(r["what"], r["by"]) for r in rows] == [("mikiri", "owner"), ("jump", "owner")]
+    assert a.done == [] and [(r["what"], r["by"]) for r in rows] == [("mikiri", "owner"), ("jump", "owner"), ("dodge", "owner")]
     text = game.tell(rows)
-    assert "是你自己识破的" in text and "是你自己跳过的" in text and "程序识破 0 次" in text and "程序跳过 0 次" in text
+    assert all(f"是你自己{x}的" in text and f"程序{x} 0 次" in text for x in ("识破", "跳过", "躲开"))
 
 
 def test_the_fight_starts_only_once_the_keys_have_passed(tmp_path, monkeypatch, capsys):

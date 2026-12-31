@@ -12,6 +12,7 @@ from research.sekiro_agent.wolf_state import WolfTracker
 
 COMBO = [(1.0, 3068), (2.75, 3092)]         # nine blows, as he chains them
 SWING, RAISE = 50300000, 50203000
+MORTAL = (3085, 3086, 3087)
 
 
 def outcomes(arena):
@@ -41,20 +42,48 @@ def test_every_arrow_is_deflected_from_near_and_far(anim, far):
         assert outcomes(a) == {"deflect"} and len(a.done) == len(a.results) == len(defend.ARROWS[anim]), (seed, a.results)
 
 
-def test_every_thrust_and_sweep_has_its_answer_and_the_grab_none():
-    assert defend.ANSWER == {3008: "step", 3025: "step", 3062: "step", 3080: "step", 3007: "jump", 3067: "jump"}
-    assert not {3009, 3085, 3086, 3087} & set(defend.BLOWS) and all(len(hits) == 1 for hits in defend.PERILOUS.values())
+def test_what_a_guard_does_not_answer_has_its_own_answer_and_the_grab_none():
+    assert defend.ANSWER == {3008: "step", 3025: "step", 3062: "step", 3080: "step", 3007: "jump", 3067: "jump",
+                             3085: "dodge", 3086: "dodge", 3087: "dodge"}
+    assert 3009 not in defend.BLOWS and all(len(hits) == 1 for hits in defend.PERILOUS.values())
 
 
-@pytest.mark.parametrize("slow", [-0.03, 0.0, 0.05])
-@pytest.mark.parametrize("anim", sorted(defend.PERILOUS))
-def test_every_thrust_is_countered_and_every_sweep_jumped_over(anim, slow):
-    good = {"step": "mikiri", "jump": "jumped"}[defend.ANSWER[anim]]
+@pytest.mark.parametrize("anim, slow", [(a, s) for a in sorted(defend.PERILOUS) for s in (-.03, 0, .03 if a in MORTAL else .05)])
+def test_every_thrust_is_countered_every_sweep_jumped_over_and_every_mortal_blade_dodged(anim, slow):
+    good, key = {"step": ("mikiri", "step"), "jump": ("jumped", "jump"), "dodge": ("dodged", "step")}[defend.ANSWER[anim]]
     for seed in range(6):
         a = Arena([(1.0, anim)], seed=seed, slow=slow)
         d = a.run()
-        assert outcomes(a) == {good} and [p["key"] for p in a.done] == [defend.ANSWER[anim]], (seed, a.met)
+        assert outcomes(a) == {good} and [p["key"] for p in a.done] == [key], (seed, a.met)
         assert [b.met for b in d.blows.values()] == ["mikiri" if good == "mikiri" else None]
+
+
+@pytest.mark.parametrize("stick", [213301, 213302, 213303, 213304])
+def test_the_mortal_blade_is_dodged_wherever_the_left_stick_points(stick):
+    for anim in MORTAL:
+        for seed in range(4):
+            a = Arena([(1.0, anim)], seed=seed, stick=stick)
+            a.run()
+            assert outcomes(a) == {"dodged"} and len(a.done) == 1, (anim, seed, a.met)
+
+
+def test_a_dodge_too_early_or_too_late_does_not_save_him():
+    for slow, stick in ((.12, 213300), (-.12, 213304)):             # with the stick to the side it is over sooner
+        for anim in MORTAL:
+            a = Arena([(1.0, anim)], slow=slow, stick=stick, lag=lambda anim, blow: 0.0 if slow > 0 else .067)
+            a.run()
+            assert outcomes(a) == {"hit"} and len(a.done) == 1, (anim, slow)
+
+
+def test_mortal_blades_one_after_another_and_behind_other_attacks():
+    """As he chained them: after two arrows, after the last three of the seven, after an ordinary blow, and one after another."""
+    for script, keys in (([(1.0, 3018), (4.3, 3087), (6.77, 3086)], ["guard", "guard", "step", "step"]),
+                         ([(1.0, 3041), (3.2, 3086)], ["guard"] * 3 + ["step"]),
+                         ([(1.0, 3045), (2.6, 3085), (4.8, 3086), (8.0, 3000)], ["guard", "step", "step", "guard"])):
+        for seed in range(4):
+            a = Arena(script, seed=seed)
+            a.run()
+            assert outcomes(a) == {"deflect", "dodged"} and [p["key"] for p in a.done] == keys, (script, seed, a.met)
 
 
 def test_a_thrust_and_a_sweep_right_behind_ordinary_blows():
@@ -65,8 +94,8 @@ def test_a_thrust_and_a_sweep_right_behind_ordinary_blows():
         assert [p["key"] for p in a.done] == ["guard", "guard", "step", "guard", "guard", "jump", "guard"]
 
 
-@pytest.mark.parametrize("anim, near, far", [(3008, 8.0, 11.0), (3067, 5.0, 7.0)])
-def test_he_rushes_in_with_thrusts_and_sweeps_from_farther_than_a_blow_reaches(anim, near, far):
+@pytest.mark.parametrize("anim, near, far", [(3008, 8.0, 11.0), (3067, 5.0, 7.0), (3087, 8.0, 11.0)])
+def test_he_rushes_in_from_farther_than_a_blow_reaches(anim, near, far):
     a = Arena([(1.0, anim)], dist=lambda t: near)
     a.run()
     b = Arena([(1.0, anim)], dist=lambda t: far)
@@ -81,14 +110,14 @@ def test_nothing_is_pressed_in_the_air_where_a_second_jump_is_a_kick():
 
 
 @pytest.mark.parametrize("anim, begun, key", [(3080, .45, "step"), (3080, .65, "step"), (3007, .45, "jump"), (3007, .75, "jump"),
-                                              (3000, .30, "guard"), (3000, .50, "guard")])
+                                              (3085, .30, "step"), (3086, .50, "step"), (3000, .30, "guard"), (3000, .50, "guard")])
 def test_a_swing_is_broken_off_before_the_moment_it_no_longer_can_be(anim, begun, key):
     """A swing can be cancelled from 0.1 to 0.5 s after it began. The press goes early if need be, and not at the last sample."""
     opens = 1.0 + defend.BLOWS[anim][0][1]
     for seed in range(8):
         a = Arena([(1.0, anim)], wolf=[(opens - begun, SWING)], seed=seed)
         a.run()
-        assert outcomes(a) <= {"mikiri", "jumped", "deflect"} and [p["key"] for p in a.done] == [key], (seed, a.met)
+        assert outcomes(a) <= {"mikiri", "jumped", "dodged", "deflect"} and [p["key"] for p in a.done] == [key], (seed, a.met)
 
 
 def test_a_thrust_that_comes_while_a_swing_goes_on_gets_no_step():
@@ -201,9 +230,8 @@ def test_blows_that_do_not_reach_him_do_not_spoil_the_others(miss):
         assert outcomes(a) == {"deflect"} and len(a.results) == 7 - len(miss)
 
 
-@pytest.mark.parametrize("anim", [3009, 3085])
-def test_what_is_left_to_the_player_gets_no_press(anim):
-    a = Arena([(1.0, anim)])
+def test_the_grab_is_left_to_the_player():
+    a = Arena([(1.0, 3009)])
     assert a.run().blows == {} and a.done == []
 
 
