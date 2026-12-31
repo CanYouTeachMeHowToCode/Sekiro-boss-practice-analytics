@@ -6,7 +6,7 @@ import pytest
 import test_synthetic as syn
 from research.sekiro_agent import opening_table
 from research.sekiro_agent.game_key import press_once as po
-from research.sekiro_agent.game_key import tomoe_defend
+from research.sekiro_agent.game_key import boss_fight
 from research.sekiro_agent.game_key import try_keys as game
 from test_game_press_once import LOWER, RAISE, Sim
 
@@ -42,7 +42,7 @@ def test_every_key_passes_when_wolf_does_as_he_is_told_at_once():
     rows, end = run(sim)
     one = [("back", "down"), ("step", "down"), ("step", "up"), ("back", "up")] + [(k, x) for k in ("forward", "attack", "jump", "guard") for x in ("down", "up")]
     assert end == "done" and game.passed(rows) and sim.sent == one * 3
-    assert all(33 <= r["ms"] <= 52 for r in rows) and max(game.SLOWEST_MS[k] for k in ("step back", "jump")) / 1000 < tomoe_defend.MOVE_S[1]
+    assert all(33 <= r["ms"] <= 52 for r in rows) and max(game.SLOWEST_MS[k] for k in ("step back", "jump")) / 1000 < boss_fight.MOVE_S[1]
     text = game.tell(rows, end)
     assert all(f"{x}：按了 3 次，狼做了 3 次" in text for x in ("往后垫步（S 加 L）", "往前走（W）", "出刀（U）", "跳跃（J）", "防御（K）")) and "所有按键都通过了" in text
 
@@ -98,4 +98,4 @@ def test_the_run_leaves_a_record_the_fight_program_reads(tmp_path, monkeypatch, 
     assert game.main([]) == int(not passed)
     record, = (tmp_path / "A2-game").glob("*-keys/record.json")
     text = capsys.readouterr().out
-    assert json.loads(record.read_text())["passed"] is passed and ("所有按键都通过了" in text) is passed and tomoe_defend.keys_tried() is passed
+    assert json.loads(record.read_text())["passed"] is passed and ("所有按键都通过了" in text) is passed and boss_fight.keys_tried() is passed

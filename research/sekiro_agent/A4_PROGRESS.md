@@ -33,7 +33,7 @@ A3 第一次实战里中箭 8 次，其中 5 次是第一箭或单支箭。这 5
 
 ## 第一次实战（2026-12-30）
 
-负责人本人启动 [tomoe_defend.py](game_key/tomoe_defend.py)，打了一局，约 1 分半，获胜。
+负责人本人启动 [boss_fight.py](game_key/boss_fight.py)（当时叫 `tomoe_defend.py`），打了一局，约 1 分半，获胜。
 
 | 他的攻击 | 碰到狼 | 完美弹开 |
 | --- | ---: | ---: |

@@ -2,11 +2,13 @@
 own analysis. No game, no window and no real key."""
 import csv
 import json
+from types import SimpleNamespace
 
 from arena import Arena
 import pytest
 from research.sekiro_agent import defend, wolf_state
-from research.sekiro_agent.game_key import tomoe_defend as game
+from research.sekiro_agent.foes import CASTLE, CASTLE_3, TOMOE
+from research.sekiro_agent.game_key import boss_fight as game
 from research.sekiro_agent.game_key.tomoe_3004 import Finger
 from sekiro_analysis.gamelog import responses
 
@@ -46,9 +48,9 @@ def test_the_programs_own_blows_are_counted_with_what_came_of_them(tmp_path):
 
 
 def test_a_won_fight_is_told_so_and_a_blow_that_cost_him_hp_counts_as_one():
-    fight = {"fight": 1, "seconds": 125.2, "won": True, "broken": 1, "hurt": 7, "clash": 9, "drops": 0, "kicks": 3, "landed": 2}
+    fight = {"fight": 1, "boss": "巴流弦一郎", "seconds": 125.2, "won": True, "broken": 1, "hurt": 7, "clash": 9, "drops": 0, "kicks": 3, "landed": 2}
     assert game.tell_fights([fight]) == \
-        "第 1 局：2 分 5 秒，赢了，一次都没掉血。程序出刀 16 次：砍中 7，被他挡开 9，落空 0。踩头 3 次，踩中 2 次。打破架势 1 次。"
+        "第 1 局，巴流弦一郎：2 分 5 秒，赢了，一次都没掉血。程序出刀 16 次：砍中 7，被他挡开 9，落空 0。踩头 3 次，踩中 2 次。打破架势 1 次。"
     assert "2 分 0 秒，赢了，掉血 3 次。" in game.tell_fights([fight | {"drops": 3, "seconds": 119.7}])
 
 
@@ -79,6 +81,41 @@ def test_arrows_are_deflected_counted_apart_and_told(tmp_path):
     text = game.tell(rows)
     assert "他的普通攻击有 1 下碰到了狼，程序完美弹开 1 下（100%）" in text and "他的箭有 5 支碰到了狼，程序完美弹开 4 支（80%）" in text
     assert "普通射箭攻击第 1 箭，挨打（狼在出刀）" in text
+
+
+def both(first, then, start):
+    """The two bodies of the castle as one fight: the second appears at `start`, and the first stands on where it was, its HP full."""
+    left = []
+    for rows, timing in first.frames(start):
+        left = rows[1:]
+        yield rows, timing
+    for rows, timing in then.frames():
+        at = {"t_perf": f"{float(rows[0]['t_perf']) + start:.4f}", "slot": str(int(rows[0]["slot"]) + 10_000)}
+        yield [dict(r, **at) for r in (*rows, dict(left[0], x="14", locked="0"))], SimpleNamespace(start=timing.start + start)
+
+
+def test_a_castle_fight_is_answered_in_both_bodies_recorded_and_told(tmp_path):
+    first = Arena([(1.0, 3000), (3.0, 3044), (6.5, 3037), (8.32, 3020), (11.0, 3023), (15.0, 3007), (19.0, 3025), (23.0, 3009)], seed=3, foe=CASTLE,
+                  dist=lambda t: 5.0 if t > 22 else 2.0)
+    then = Arena([(1.0, 3042), (5.0, 3039), (9.0, 3043), (13.0, 3009), (17.0, 3092)], seed=4, foe=CASTLE_3)
+    now = lambda: first if first.t < 25 else then                   # noqa: E731
+    hands = SimpleNamespace(press=lambda *a: now().press(*a), walk=lambda on: None, gone=False, frames=lambda: both(first, then, 25.0))
+    log = tmp_path / "session.csv"
+    with open(log, "x", encoding="utf-8", newline="") as f:
+        blows = game.fight(hands, hands, f, lambda: False, lambda: now().t + 0.001 + 25 * (now() is then))
+    presses = first.done + [dict(p, down=[p["down"][0] + 25, *p["down"][1:]]) for p in then.done]
+    rows = game.results(log, presses, blows)
+    assert {r["by"] for r in rows} == {"program"}, [r for r in rows if r["by"] != "program"]
+    what = {(r["entity"], r["anim"], r["blow"]): r["what"] for r in rows}
+    assert what[str(CASTLE.entity), 3009, 1] == "deflect" and what[str(CASTLE_3.entity), 3009, 1] == "back"            # an arrow there, a grab here
+    assert [what[str(CASTLE.entity), 3044, n] for n in (1, 2, 3, 4)] == ["deflect", "deflect", "slip", "deflect"]
+    assert [what[str(CASTLE_3.entity), a, 1] for a in (3039, 3042, 3043)] == ["slip"] * 3
+    text = game.tell(rows)
+    for words in ("鹰射的第三箭，程序垫步躲开了 1 支。", "他的雷来了 3 次，程序躲开 3 次。", "他的投技来了 1 次，程序躲开 1 次。", "危·投技 2/2", "他的箭有 5 支碰到了狼，程序完美弹开 5 支（100%）",
+                  "他的突刺来了 1 次，程序识破 1 次。", "他的下段来了 1 次，程序跳过 1 次。", "飞渡浮舟的第三、四下，程序垫步退开了 2 下。"):
+        assert words in text, text
+    fight, = game.fought(log, presses)
+    assert fight["boss"] == "苇名城弦一郎" and "第 1 局，苇名城弦一郎：" in game.tell_fights([fight])
 
 
 def test_thrusts_and_sweeps_are_answered_counted_apart_and_told(tmp_path):
@@ -187,12 +224,15 @@ def test_the_owners_own_deflect_is_not_the_programs(tmp_path):
 
 
 @pytest.mark.parametrize("full, words", [
-    (["31991"] * 5 + ["22141"] * 50, "双难"), (["14378"] * 9, "普通"), (["9000"] * 9, "没认出来（巴流满血量 9000）"), ([], "没有遇到巴流")])
-def test_the_difficulty_is_told_by_his_full_hp(tmp_path, full, words):
+    ({TOMOE: ["31991"] * 5 + ["22141"] * 50}, "巴流弦一郎，双难（"), ({TOMOE: ["14378"] * 9}, "巴流弦一郎，普通（"),
+    ({TOMOE: ["9000"] * 9}, "巴流弦一郎，难度没认出来（满血量 9000）"), ({}, "没有遇到会打的 Boss"),
+    ({CASTLE: ["13183"] * 9, CASTLE_3: ["23371"] * 3 + ["21087"] * 2}, "苇名城弦一郎，双难（护符交还，钟鬼敲响）"),
+    ({CASTLE: ["8389"] * 9, TOMOE: ["22141"] * 3}, "苇名城弦一郎，普通（护符在身，没有敲钟）；巴流弦一郎，双难（")])
+def test_who_he_was_and_how_hard_is_told_by_his_full_hp(tmp_path, full, words):
     with open(tmp_path / "s.csv", "x", encoding="utf-8", newline="") as f:
         w = csv.DictWriter(f, ["entity", "hpmax"])
         w.writeheader()
-        w.writerows([{"entity": "", "hpmax": "1120"}] * 200 + [{"entity": "1120830", "hpmax": hp} for hp in full])
+        w.writerows([{"entity": "", "hpmax": "1120"}] * 200 + [{"entity": str(f.entity), "hpmax": hp} for f, hps in full.items() for hp in hps])
     assert game.difficulty(tmp_path / "s.csv").startswith(words)
 
 
@@ -217,7 +257,7 @@ def test_the_budget_of_a_run_is_its_own():
 
 @pytest.mark.parametrize("late, words", [("", "按了，但没成"), ("ready", "按晚了"), ("own_attack", "狼在出刀，按晚了"), ("deflect", "离上一下太近，没赶上")])
 def test_a_press_that_failed_is_told_with_what_held_it_up(late, words):
-    assert game.reason({"anim": 3000, "pressed": True, "with": None, "way": "raise", "why": "", "late": late}) == words
+    assert game.reason({"entity": str(TOMOE.entity), "anim": 3000, "blow": 1, "pressed": True, "with": None, "way": "raise", "why": "", "late": late}) == words
 
 
 def test_every_reason_has_words():

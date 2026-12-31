@@ -8,11 +8,13 @@ import math
 from arena import AIRBORNE, BOUNCE, IDLE, KICK, Arena, F, PARRIES
 import pytest
 from research.sekiro_agent import attack, defend, opening_table
+from research.sekiro_agent.foes import CASTLE, CASTLE_3, FOES, TOMOE
 
 STANDS = 405010
 LOST = {"hit", "guard"}
 # what he began within .2 s of a guard (8400, 8401) and .35 s of a deflect (8500, 8501) in the recorded fights
-REPLIES = [(8400, 3068), (8401, 3030), (8400, 3076), (8500, 3050), (8501, 3063), (8500, 3030), (8501, 3018)]
+REPLIES = [(TOMOE, *x) for x in ((8400, 3068), (8401, 3030), (8400, 3076), (8500, 3050), (8501, 3063), (8500, 3030), (8501, 3018))] + \
+    [(CASTLE, *x) for x in ((8400, 3065), (8401, 3071), (8400, 3030), (8500, 3076), (8501, 3003), (8500, 3050))]
 
 
 def swings(a):
@@ -29,28 +31,30 @@ def begun(a, *anims):
 
 
 def spans():
-    return [(anim, lo, hi) for anim, his in attack.OPENINGS.items() for lo, hi in his]
+    return [(f, anim, lo, hi) for f in FOES for anim, his in attack.OPENINGS[f.entity].items() for lo, hi in his]
 
 
 # ---- the table
 
 def test_no_opening_lies_before_a_blow_of_the_same_animation():
     """A swing there would still go on when the answer to that blow has to begin."""
-    assert len(spans()) > 100 and all(lo < hi for _, lo, hi in spans()) and not {3009, 4110} & set(attack.OPENINGS)
-    for anim, lo, hi in spans():
-        for due in opening_table.openings(anim):
-            assert hi <= due - opening_table.NEED_S or lo > due, (anim, lo, hi, due)
+    assert len(spans()) > 300 and all(lo < hi for *_, lo, hi in spans())
+    assert not {3009, 4110} & set(attack.OPENINGS[TOMOE.entity]) and not {3009, 4110} & set(attack.OPENINGS[CASTLE_3.entity])
+    for foe, anim, lo, hi in spans():
+        for due in opening_table.openings(anim, foe):
+            assert hi <= due - opening_table.NEED_S or lo > due, (foe.entity, anim, lo, hi, due)
 
 
 def test_the_table_is_made_from_the_soonest_that_ever_came():
     need, late = opening_table.NEED_S, opening_table.LATER * F
     his = [(7000, 3.0, []), (7000, 2.0, [2.5]), (7000, 2.0, [1.0, 3.5])]        # (animation, how long, the openings to come)
-    (_, a, b, n), (_, c, d, m), (_, e, f, k) = opening_table.table(his)
+    (*_, a, b, n), (*_, c, d, m), (*_, e, f, k) = opening_table.table(his, TOMOE)
     assert (float(a), n) == (0, 3) and 1.0 - need - 3 * F < float(b) <= 1.0 - need              # before the third play's at 1.0 s
     assert float(c) == pytest.approx(1.0 + late, abs=2 * F) and m == 3 and 2.5 - need - 3 * F < float(d) <= 2.5 - need
     assert float(e) == pytest.approx(2.0 + late, abs=2 * F) and k == 1 and float(f) == pytest.approx(3.0, abs=3 * F)    # only the first went on
-    assert opening_table.table([(3009, 3.0, [])]) == []                         # the grab: none, however quiet it looks
-    assert opening_table.table([(7001, 9.0, [])]) == [(7001, "0.000", "", 1)]   # as long as it goes on
+    assert opening_table.table([(3009, 3.0, []), (4110, 3.0, [])], TOMOE) == []         # the grab: none, however quiet it looks
+    assert opening_table.table([(3022, 3.0, []), (4100, 3.0, [])], CASTLE) == []        # nor while he jumps on Wolf where he lies
+    assert opening_table.table([(7001, 9.0, [])], CASTLE) == [(CASTLE.entity, 7001, "0.000", "", 1)]    # as long as it goes on
 
 
 def test_an_attack_that_was_broken_off_counts_as_if_it_had_not_been(tmp_path):
@@ -61,7 +65,7 @@ def test_an_attack_that_was_broken_off_counts_as_if_it_had_not_been(tmp_path):
         w = csv.DictWriter(f, rows[0])
         w.writeheader()
         w.writerows(rows)
-    his = {anim: opens for anim, _, opens in opening_table.plays(tmp_path / "log.csv")}
+    his = {anim: opens for anim, _, opens in opening_table.plays(tmp_path / "log.csv", TOMOE)}
     assert his[8501] == pytest.approx([0.25 + 0.367], abs=.03) and his[3055] == pytest.approx([0.367], abs=.02) and his[8010] == []
 
 
@@ -121,6 +125,17 @@ def comes_up(a, start=25.0):
     return lambda t: max(2.0, start - 5.0 * max(0.0, t - 1.0) - 3.0 * len([p for p in pressed(a, "step forward") if p["down"][0] < t]))
 
 
+@pytest.mark.parametrize("entity, name", [("1110890", "Genichiro in the Reflection of Strength"), ("1110891", "his phase 3"), ("1120860", "Isshin")])
+@pytest.mark.parametrize("locked", [True, False])
+def test_nothing_at_all_goes_down_at_a_boss_it_does_not_know(entity, name, locked):
+    a = Arena([(1.0, 3000), (3.0, 3044), (7.0, 3025), (10.0, 3007)], foe=CASTLE, locked=lambda t: locked)
+    d = defend.Defender()
+    at = attack.Attacker(d)
+    for rows, _ in a.frames(13.0):
+        blow, _ = d.step([dict(r, entity=entity) if r["who"] == "boss" else r for r in rows], lambda: 1.0)
+        assert blow is None and at.step()[0] == ""
+
+
 @pytest.mark.parametrize("reach, keys", [(30.0, ["lock"]), (21.4, ["lock", "step forward", "lock"]), (16.0, ["lock", "step forward"] * 2 + ["lock"])])
 def test_he_locks_on_by_himself_and_steps_forward_where_that_is_too_far(reach, keys):
     a = Arena([(0.0, STANDS, 60.0)], wolf=[(0.0, 700010), (1.0, IDLE)], locked=[False], lock_m=reach)
@@ -175,18 +190,21 @@ def test_no_lock_on_in_a_scene_or_while_he_gets_up_from_the_dead(scene):
 
 # ---- when he attacks
 
-def test_no_swing_costs_an_answer_while_he_attacks_by_himself():
-    script = [(1.0, 3000), (4.0, 3068), (7.5, 3092), (15.0, 3085), (20.0, 3007), (25.0, 3080), (29.0, 3018), (32.0, 3009)]
+@pytest.mark.parametrize("foe, script", [
+    (TOMOE, [(1.0, 3000), (4.0, 3068), (7.5, 3092), (15.0, 3085), (20.0, 3007), (25.0, 3080), (29.0, 3018), (32.0, 3009)]),
+    (CASTLE, [(1.0, 3000), (4.0, 3044), (7.5, 3092), (15.0, 3037), (16.82, 3020), (20.0, 3007), (25.0, 3025), (29.0, 3018), (32.0, 3022)]),
+    (CASTLE_3, [(1.0, 3000), (4.0, 3042), (7.5, 3092), (15.0, 3043), (20.0, 3007), (25.0, 3080), (29.0, 3039), (32.0, 3009)])])
+def test_no_swing_costs_an_answer_while_he_attacks_by_himself(foe, script):
     for seed in range(6):
-        a = Arena(script, seed=seed)
+        a = Arena(script, seed=seed, foe=foe)
         a.run(attacks=True)
         assert not LOST & {m[3] for m in a.met} and len(a.strikes) >= 15, (seed, a.met)
 
 
-@pytest.mark.parametrize("reply", REPLIES)
-def test_no_swing_costs_an_answer_when_he_strikes_back_at_once(reply):
+@pytest.mark.parametrize("foe, parry, reply", REPLIES)
+def test_no_swing_costs_an_answer_when_he_strikes_back_at_once(foe, parry, reply):
     for seed in range(4):
-        a = Arena([(1.0, STANDS, 60.0)], seed=seed, parries=[reply] * 40)
+        a = Arena([(1.0, STANDS, 60.0)], seed=seed, parries=[(parry, reply)] * 40, foe=foe)
         a.run(attacks=True, end=16.0)
         assert not LOST & {m[3] for m in a.met} and len(a.met) >= 4 and len(a.strikes) >= 5, (seed, a.met, a.strikes)
         downs = sorted((p["down"][0], p["up"][0]) for p in a.done)          # and never two keys at once
@@ -204,7 +222,7 @@ def test_a_swing_is_not_begun_out_of_his_known_openings():
         elif striker.step()[0] == "attack":
             a.press((), "swing", "attack")
             his.append((d.his[0], a.t - d.his[1]))
-    assert len(his) > 5 and all(any(lo <= age <= hi + .01 for lo, hi in attack.OPENINGS[anim]) for anim, age in his)
+    assert len(his) > 5 and all(any(lo <= age <= hi + .01 for lo, hi in attack.OPENINGS[TOMOE.entity][anim]) for anim, age in his)
 
 
 # ---- he sweeps, and Wolf has jumped
@@ -213,7 +231,7 @@ def test_a_swing_is_not_begun_out_of_his_known_openings():
 @pytest.mark.parametrize("reels", [8050, 8051, None])
 def test_a_jump_over_a_sweep_goes_on_to_a_kick_and_a_blow_in_the_air(sweep, reels):
     for seed in range(4):
-        a = Arena([(1.0, sweep), (1.0 + defend.BLOWS[sweep][0][1] + 2.2, 3004)], seed=seed, reels=[reels], dist=lambda t: 1.5)
+        a = Arena([(1.0, sweep), (1.0 + TOMOE.blows[sweep][0][1] + 2.2, 3004)], seed=seed, reels=[reels], dist=lambda t: 1.5)
         a.run(attacks=True)
         jump, kick = pressed(a, "jump")
         off, = begun(a, AIRBORNE)
@@ -224,7 +242,7 @@ def test_a_jump_over_a_sweep_goes_on_to_a_kick_and_a_blow_in_the_air(sweep, reel
 
 def test_a_kick_that_misses_costs_no_answer_and_none_is_tried_from_too_far():
     for seed in range(6):                       # his next blow comes as soon as one ever did
-        script = [(1.0, 3067), (1.0 + 1.067 + 1.25 - defend.BLOWS[3000][0][1], 3000)]
+        script = [(1.0, 3067), (1.0 + 1.067 + 1.25 - TOMOE.blows[3000][0][1], 3000)]
         a = Arena(script, seed=seed, dist=lambda t: 1.5 if t < 2.3 else 4.0)
         a.run(attacks=True)
         assert len(begun(a, KICK)) == 1 and not a.kicks and [m[3] for m in a.met] == ["jumped", "deflect"], a.met
@@ -280,4 +298,4 @@ def test_what_wolf_is_doing_decides_whether_the_key_is_worth_pressing():
     in_the_air, landed = (201001, 201011, 201050, KICK), 201040
     assert not any(attack.may_swing(a, 0.0, 0.7) for a in in_the_air) and attack.may_swing(landed, 0.0, 0.2)
     assert not attack.may_swing(BOUNCE, 0.0, 0.6) and attack.may_swing(BOUNCE, 0.0, 0.7)
-    assert not attack.opening(3009, 1.0) and attack.opening(STANDS, 3.0) and not math.isinf(attack.SWING_M)
+    assert not attack.opening(TOMOE, 3009, 1.0) and attack.opening(TOMOE, STANDS, 3.0) and not math.isinf(attack.SWING_M)

@@ -1,0 +1,164 @@
+"""What each boss does, for the program that fights him (A3-A5): one Foe for every body of his, found by its entity in the rows.
+
+Which of his animations strike and when their windows open is in the product's tables, what each of them is in the owner's. When a blow then meets
+Wolf, and from how far, is measured on recorded fights. defend.py decides from this which key goes down when, attack.py when there is time for a
+swing. A new boss needs a Foe here and his rows in openings.csv (opening_table.py). No key code here.
+"""
+import csv
+from dataclasses import dataclass, field
+from functools import cached_property
+
+from . import replay                                        # sets the analysis path
+from sekiro_analysis.gamelog import attribution, bosses, responses
+
+REACH_M = 4.5                   # in the owner's fights no blow met Wolf from farther than 3.98 m, 0.15 s before it
+UNSEEN = (.000, .100)           # when a blow never met so far is taken to arrive
+# Arrows fly at one speed, and no farther than 40 m (Bullet 71100500: 80 m/s at first, but held to 60 at most). When one meets Wolf, beside
+# distance / speed: 77 arrows from 1 to 8.7 m away, whose reactions came .009-.050 s after that.
+ARROW_M, ARROW = 40, (-.025, .050)
+# From how far off he is answered. He rushes in: a thrust met Wolf who had stood 6.9 m away 0.2 s before it, the Mortal Blade 5.9 m. The sweeps
+# came from 4.4 m at most. A step or a jump nobody needed costs nothing: his next blow comes 1.25 s after a sweep at the earliest, 1.9 s after the
+# Mortal Blade, 2.0 s after his lightning.
+AFAR = {"step": 10.0, "dodge": 10.0, "slip": 40.0, "jump": 6.0, "back": 8.0}
+
+
+@dataclass(frozen=True, eq=False)
+class Foe:
+    """Blows are {animation: ((number, when its window opens), ...)}, times in seconds after the animation's beginning."""
+    name: str
+    boss: bosses.Boss               # the product's boss, whose analysis reads the fight afterwards
+    entity: int
+    full_hp: tuple                  # his full HP in each of SAVES
+    names: dict                     # animation -> the owner's name of its move
+    ordinary: dict                  # what a guard answers
+    arrows: dict                    # so what he shoots
+    perilous: dict                  # what is answered in another way
+    answer: dict                    # which: step (into a thrust), jump, dodge or slip (a step out of it), back (a step back); also of one blow
+    met: dict                       # (animation, blow) -> the earliest and the latest it meets Wolf, after its window opens
+    speed: dict                     # (animation, shot) -> metres a second
+    like: dict = field(default_factory=dict)        # animation -> (the same move, how many blows of it come before)
+    short: dict = field(default_factory=dict)       # (animation, blow) -> it does not reach him from farther than this
+    back: frozenset = frozenset()                   # the blows of his long combo that a step back takes Wolf out of
+    fifth: frozenset = frozenset()                  # and the one whose protection has to serve for the next one as well
+
+    @property
+    def character(self):
+        return self.boss.characters[self.entity]
+
+    @cached_property
+    def blows(self):
+        return self.ordinary | self.arrows | self.perilous
+
+    def answers(self, anim, blow):
+        """How this blow is answered: "guard" or one of `answer`."""
+        return self.answer.get((anim, blow)) or self.answer.get(anim, "guard")
+
+    def contact(self, anim, blow, far=0.0):
+        """(earliest, latest) in seconds after the blow's window opens, or after a shot leaves him `far` metres away."""
+        other, before = self.like.get(anim, (anim, 0))
+        if (anim, blow) in self.speed:
+            return tuple(max(0.0, far / self.speed[anim, blow] + x) for x in self.met.get((anim, blow), ARROW))
+        return self.met.get((other, blow + before), UNSEEN)
+
+    def reach(self, anim, blow):
+        """From how far off this blow is still answered."""
+        return ARROW_M if (anim, blow) in self.speed else AFAR.get(self.answers(anim, blow)) or self.short.get((anim, blow), REACH_M)
+
+
+# What the save's two factors on his HP say (SpEffect 7986-7993 for the Way of Tomoe, 7950-7957 for the castle), hardest first.
+SAVES = "双难（护符交还，钟鬼敲响）", "护符交还，没有敲钟", "护符在身，钟鬼敲响", "普通（护符在身，没有敲钟）"
+
+
+def _table(file):
+    with open(attribution.TABLES / file, encoding="utf-8") as f:
+        return {(r["character"], int(r["anim"])): r for r in csv.DictReader(f)}
+
+
+def _foe(name, boss, entity, full_hp, actions, column, answer, instead=(), slips=(), **rest):
+    """answer: what each attack that is not an ordinary blow or arrow needs, "guard" for some. slips: single blows to step out of. instead:
+    animations whose windows are taken from here. A throw itself (投技), which follows once he has caught Wolf, has no answer."""
+    char = boss.characters[entity]
+    mine = {a: r for (c, a), r in actions.items() if c == char and r["kind"] != "投技"}
+    windows, instead = attribution.tables(boss).windows, dict(instead)
+    blows = {a: instead.get(a) or tuple((n, start) for n, (_, start, _) in enumerate(responses.hit_windows(windows[char, a]), 1)) for a in mine}
+    needs = {a: answer.get(a, "guard" if r["kind"] in ("普通", "飞行物") else None) for a, r in mine.items()}
+    if None in needs.values():
+        raise ValueError(f"{name}: no answer for {[a for a, x in needs.items() if x is None]}")
+    shots = {a for a, r in mine.items() if r["kind"] == "飞行物"}
+    speeds = responses.shot_speeds()
+    return Foe(name=name, boss=boss, entity=entity, full_hp=full_hp, names={a: r[column].split("（")[0] for a, r in mine.items()},
+               ordinary={a: b for a, b in blows.items() if needs[a] == "guard" and a not in shots},
+               arrows={a: b for a, b in blows.items() if needs[a] == "guard" and a in shots},
+               perilous={a: b for a, b in blows.items() if needs[a] != "guard"},
+               answer={a: x for a, x in needs.items() if x != "guard"} | dict.fromkeys(slips, "slip"),
+               speed={(a, n): v[0] for a in mine for n, v in enumerate(speeds.get((boss.slug, char, a), ()), 1) if v}, **rest)
+
+
+# ---- Genichiro: the Way of Tomoe (c7110), and in the castle phases 1-2 (c7100) and phase 3 (c7110 again). The two models share most animations.
+# When a blow meets Wolf after its window opens, from the 253 ordinary blows of the Way of Tomoe that met him in ten recorded fights. Wolf's
+# reaction shows 0-34 ms after the contact, so the range runs from the earliest reaction less 34 ms to the latest one; with fewer than five
+# examples it is 15 ms wider on both sides. All 45 blows of the first two live runs came within these ranges.
+_SHARED = {
+    (3000, 1): (.074, .149), (3001, 1): (.010, .074), (3003, 1): (.033, .126), (3004, 1): (.000, .068), (3004, 2): (.007, .086),
+    (3005, 1): (.000, .101), (3015, 1): (.166, .233), (3016, 1): (.000, .075), (3019, 1): (.000, .082), (3029, 1): (.000, .048),
+    (3029, 2): (.026, .100), (3030, 1): (.000, .067), (3032, 1): (.001, .065), (3045, 1): (.000, .051), (3050, 1): (.059, .150),
+    (3063, 1): (.033, .084), (3063, 2): (.000, .067), (3068, 1): (.015, .100), (3068, 2): (.000, .085), (3076, 1): (.117, .181),
+    (3092, 1): (.000, .076), (3092, 2): (.000, .084), (3092, 3): (.018, .116), (3092, 4): (.000, .075), (3092, 5): (.000, .102),
+    (3092, 6): (.000, .084), (3092, 7): (.033, .135)}
+# His thrusts, by the same rule, from the 92 that met Wolf; the leaping one and 3080 come later from farther off. For a sweep all the time its
+# window is open.
+_SHARED |= {(3008, 1): (.000, .150), (3025, 1): (.000, .066), (3062, 1): (.000, .100), (3080, 1): (.000, .183),
+            (3007, 1): (.000, .167), (3067, 1): (.000, .167)}
+# The grab reaches for Wolf from .83 to 2.47 s, and he runs after him all the time. Of the six recorded ones two steps back, .77-.88 and
+# 1.60-1.73 s after its beginning, got Wolf away both times.
+_GRAB, _GRAB_MET = {3009: ((1, .833), (2, 1.667))}, dict.fromkeys(((3009, 1), (3009, 2)), (.000, .150))        # c7110 only: c7100's 3009 is an arrow
+_SEVEN = {3028: (3092, 0), 3040: (3092, 0), 3041: (3092, 4)}           # his long combo in other parts: never met so far, but the same spacing
+# The third of its seven blows having met Wolf, the fourth met him 14 times in 14 from 2.81 m at most, 0.11 s before its window, and once in 10
+# from 2.94 m on.
+_LONG_COMBO = dict(short={(3092, 4): 2.95, (3028, 4): 2.95, (3040, 4): 2.95}, back=frozenset({(3092, 3), (3028, 3), (3040, 3)}),
+                   fifth=frozenset({(3092, 5), (3028, 5), (3041, 1)}))
+_THRUSTS, _SWEEPS = dict.fromkeys((3008, 3025, 3062, 3080), "step"), dict.fromkeys((3007, 3067), "jump")
+_TOMOE, _CASTLE = _table("genichiro_tomoe_actions.csv"), _table("genichiro_v2_actions.csv")
+
+# The Mortal Blade costs HP even when deflected. The sword itself has to meet Wolf: 13 of 95 did, all in this time.
+TOMOE = _foe(
+    "巴流弦一郎", bosses.TOMOE, 1120830, (22141, 18211, 17923, 14377), _TOMOE, "move_zh",
+    answer=_THRUSTS | _SWEEPS | {3009: "back"} | dict.fromkeys((3085, 3086, 3087), "dodge"), instead=_GRAB,
+    met=_SHARED | _GRAB_MET | {(3085, 1): (.000, .067), (3086, 1): (.000, .100), (3087, 1): (.000, .067)}, like=_SEVEN | {3055: (3050, 0)}, **_LONG_COMBO)
+
+# In the castle's own recordings (his two bodies there, and the same two in the Reflection of Strength), where they say something else. The grab
+# of phases 1-2 (3020) can be deflected (the owner's table), but only perfectly: raised .17 s before it met him the guard stopped it, .23 s
+# before and lowered again it did not. A fresh raise deflects for longer than the grab's window is open, so all of that window counts. His four
+# arrows (3044) come at 40 m/s but for the last, .23 and .27 s apart. A protection stops the second, but then the game raises the guard by itself
+# .3 s after the first, which is a moment too early for the third as he leaps back: the owner deflected it 22 times in 30, and a guard of it costs
+# HP. So Wolf steps out of the third. 3022 comes only when Wolf is down (his AI asks for that); every step back that began .18-.63 s before its
+# window at .9 s got him away.
+CASTLE = _foe(
+    "苇名城弦一郎", bosses.GENICHIRO, 1110800, (13183, 10546, 9887, 8389), _CASTLE, "proposed_move",
+    answer={a: x for a, x in (_THRUSTS | _SWEEPS).items() if a not in (3008, 3080)} | {3020: "guard", 3022: "back"}, instead={3022: ((1, .5),)},
+    met=_SHARED | {
+        (3004, 2): (.000, .086), (3005, 1): (.000, .134), (3015, 1): (.050, .117), (3016, 1): (.000, .100), (3020, 1): (.000, .134),
+        (3022, 1): (.000, .150), (3030, 1): (.000, .084), (3037, 1): (.016, .118), (3045, 1): (.000, .067), (3055, 1): (.000, .067),
+        (3065, 1): (.066, .168), (3068, 1): (.000, .100), (3071, 1): (.000, .084), (3076, 1): (.066, .166),
+        (3044, 1): (-.048, .010), (3044, 2): (-.048, .010), (3044, 3): (-.048, .010)},
+    like=_SEVEN, slips=((3044, 3),), **_LONG_COMBO)
+
+# His lightning (3039 shot, 3042 slash, 3043 smash) is stepped out of. Caught in the air and sent back it takes 3,600 HP from him, but catching it
+# with a jump cost Wolf 55-81 HP every time. The four recorded steps out of the shot cost none. Nobody has stepped out of the slash or the smash
+# yet, but their parameters (AtkParam 71100361) differ from a cut's only in the kind of damage. A step with the stick at rest is invincible for
+# longer than their windows are open: all of a window counts, though the slash met Wolf .07-.15 s and the smash 0-.07 s after it opened.
+CASTLE_3 = _foe(
+    "苇名城弦一郎", bosses.GENICHIRO, 1110801, (21087, 16869, 15815, 13419), _CASTLE, "proposed_move",
+    answer=_THRUSTS | _SWEEPS | {3009: "back"} | dict.fromkeys((3039, 3042, 3043), "slip"), instead=_GRAB,
+    met=_SHARED | _GRAB_MET | {(3005, 1): (.000, .134), (3076, 1): (.066, .166), (3042, 1): (.000, .233), (3043, 1): (.000, .167)},
+    like=_SEVEN | {3055: (3050, 0)}, **_LONG_COMBO)
+for _f in (CASTLE, CASTLE_3):
+    _f.names.update({a: TOMOE.names[a] for a in (3030, 3032, 3067) if a in _f.names})      # the castle's table names them by what may follow
+
+FOES = TOMOE, CASTLE, CASTLE_3                              # of one fight, the later body after the earlier
+
+
+def present(rows):
+    """The body he fights in now: of those in the rows the latest one, or None. An earlier one can stay loaded, with its HP full."""
+    here = {r.get("entity") for r in rows if r.get("who") == "boss"}
+    return next((f for f in reversed(FOES) if str(f.entity) in here), None)

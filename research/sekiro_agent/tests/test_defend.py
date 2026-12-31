@@ -6,13 +6,20 @@ import pytest
 
 import test_synthetic as syn
 from arena import SEVEN, Arena
-from research.sekiro_agent import defend, guard_table
+from research.sekiro_agent import defend, foes, guard_table
 from research.sekiro_agent.defend import ways
+from research.sekiro_agent.foes import CASTLE, CASTLE_3, FOES, TOMOE
 from research.sekiro_agent.wolf_state import WolfTracker
+from sekiro_analysis.gamelog import attribution, responses
 
 COMBO = [(1.0, 3068), (2.75, 3092)]         # nine blows, as he chains them
 SWING, RAISE = 50300000, 50203000
 MORTAL = (3085, 3086, 3087)
+
+
+def each(group):
+    """(body, animation) for every attack of this kind."""
+    return [pytest.param(f, a, id=f"{f.entity}-{a}") for f in FOES for a in sorted(getattr(f, group))]
 
 
 def outcomes(arena):
@@ -25,33 +32,43 @@ def no_step_back(monkeypatch):
     monkeypatch.setattr(defend, "BACK_M", 0.0)
 
 
-def test_only_his_ordinary_physical_melee_attacks_are_answered():
-    assert len(defend.ORDINARY) == 24 and {3000, 3004, 3092} <= set(defend.ORDINARY)
-    assert not {3007, 3067, 3080, 3009, 3085, 3086, 3087, 3012} & set(defend.ORDINARY)      # sweeps, thrust, grab, magic, arrow
+def test_only_his_ordinary_physical_melee_attacks_are_answered_with_a_guard():
+    assert len(TOMOE.ordinary) == 24 and {3000, 3004, 3092} <= set(TOMOE.ordinary)
+    assert not {3007, 3067, 3080, 3009, 3085, 3086, 3087, 3012} & set(TOMOE.ordinary)       # sweeps, thrust, grab, magic, arrow
+    assert len(CASTLE.ordinary) == 27 and 3020 in CASTLE.ordinary and len(CASTLE_3.ordinary) == 23
+    assert 3009 in CASTLE.arrows and 3009 in CASTLE_3.perilous
 
 
-@pytest.mark.parametrize("anim", sorted(defend.ORDINARY))
-def test_every_ordinary_attack_is_deflected_with_one_press_a_blow(anim):
+@pytest.mark.parametrize("foe", FOES, ids=lambda f: str(f.entity))
+def test_no_shot_takes_over_the_arrival_of_another_bodys_attack(foe):
+    """One number can be two attacks: 3009 is an arrow in phases 1-2 of the castle and a grab after that."""
+    assert foe.speed and all((a, n) not in foe.met or foe.met[a, n][0] < 0 for a, n in foe.speed)
+    assert CASTLE.contact(3009, 1, 6.0) == pytest.approx((.075, .150)) and CASTLE_3.contact(3009, 1) == TOMOE.contact(3009, 1) == (.0, .150)
+
+
+@pytest.mark.parametrize("foe, anim", each("ordinary"))
+def test_every_ordinary_attack_is_deflected_with_one_press_a_blow(foe, anim):
     for seed in range(5):
-        a = Arena([(1.0, anim)], seed=seed)
+        a = Arena([(1.0, anim)], seed=seed, foe=foe)
         a.run()
-        assert outcomes(a) == ({"deflect", "away"} if (anim, 3) in defend.BACK else {"deflect"}), (seed, a.results)
-        assert len(a.done) == len({tuple(p["threat"]) for p in a.done}) and len(a.results) >= len(defend.ORDINARY[anim]) - 1
+        assert outcomes(a) == ({"deflect", "away"} if (anim, 3) in foe.back else {"deflect"}), (seed, a.results)
+        assert len(a.done) == len({tuple(p["threat"]) for p in a.done}) and len(a.results) >= len(foe.ordinary[anim]) - 1
 
 
 @pytest.mark.parametrize("far", [1.0, 4.0, 8.0, 15.0])
-@pytest.mark.parametrize("anim", sorted(defend.ARROWS))
-def test_every_arrow_is_deflected_from_near_and_far(anim, far):
+@pytest.mark.parametrize("foe, anim", each("arrows"))
+def test_every_arrow_is_deflected_from_near_and_far(foe, anim, far):
     for seed in range(4):
-        a = Arena([(1.0, anim)], seed=seed, dist=lambda t: far)
+        a = Arena([(1.0, anim)], seed=seed, dist=lambda t: far, foe=foe)
         a.run()
-        assert outcomes(a) == {"deflect"} and len(a.done) == len(a.results) == len(defend.ARROWS[anim]), (seed, a.results)
+        assert outcomes(a) == ({"deflect", "dodged"} if (anim, 3) in foe.answer else {"deflect"}), (seed, a.results)
+        assert len(a.done) == len(a.results) == len(foe.arrows[anim])
 
 
 def test_what_a_guard_does_not_answer_has_its_own_answer():
-    assert defend.ANSWER == {3008: "step", 3025: "step", 3062: "step", 3080: "step", 3007: "jump", 3067: "jump",
+    assert TOMOE.answer == {3008: "step", 3025: "step", 3062: "step", 3080: "step", 3007: "jump", 3067: "jump",
                              3085: "dodge", 3086: "dodge", 3087: "dodge", 3009: "back"}
-    assert all(len(hits) == (2 if a == 3009 else 1) for a, hits in defend.PERILOUS.items()) and 4110 not in defend.BLOWS
+    assert all(len(hits) == (2 if a == 3009 else 1) for a, hits in TOMOE.perilous.items()) and 4110 not in TOMOE.blows
 
 
 @pytest.mark.parametrize("slow", [-.03, 0, .03])
@@ -63,11 +80,12 @@ def test_two_steps_back_from_the_grab_when_the_recorded_ones_that_got_away_were(
         assert [p["key"] for p in a.done] == ["step back"] * 2 and .77 <= begun[0] <= .90 and 1.60 <= begun[1] <= 1.75, (seed, begun)
 
 
-@pytest.mark.parametrize("anim, slow", [(a, s) for a in sorted(set(defend.PERILOUS) - {3009}) for s in (-.03, 0, .03 if a in MORTAL else .05)])
-def test_every_thrust_is_countered_every_sweep_jumped_over_and_every_mortal_blade_dodged(anim, slow):
-    good, key = {"step": ("mikiri", "step"), "jump": ("jumped", "jump"), "dodge": ("dodged", "step")}[defend.ANSWER[anim]]
+@pytest.mark.parametrize("foe, anim, slow", [(f, a, s) for f in FOES for a in sorted(set(f.perilous) - {3009, 3022})
+                                             for s in (-.03, 0, .05 if f.answer[a] in ("step", "jump") else .03)])
+def test_every_thrust_is_countered_every_sweep_jumped_over_and_every_mortal_blade_and_lightning_dodged(foe, anim, slow):
+    good, key = {"step": ("mikiri", "step"), "jump": ("jumped", "jump"), "dodge": ("dodged", "step"), "slip": ("dodged", "step")}[foe.answer[anim]]
     for seed in range(6):
-        a = Arena([(1.0, anim)], seed=seed, slow=slow)
+        a = Arena([(1.0, anim)], seed=seed, slow=slow, foe=foe)
         d = a.run()
         assert outcomes(a) == {good} and [p["key"] for p in a.done] == [key], (seed, a.met)
         assert [b.met for b in d.blows.values()] == ["mikiri" if good == "mikiri" else None]
@@ -128,7 +146,7 @@ def test_nothing_is_pressed_in_the_air_where_a_second_jump_is_a_kick():
                                               (3085, .30, "step"), (3086, .50, "step"), (3000, .30, "guard"), (3000, .50, "guard")])
 def test_a_swing_is_broken_off_before_the_moment_it_no_longer_can_be(anim, begun, key):
     """A swing can be cancelled from 0.1 to 0.5 s after it began. The press goes early if need be, and not at the last sample."""
-    opens = 1.0 + defend.BLOWS[anim][0][1]
+    opens = 1.0 + TOMOE.blows[anim][0][1]
     for seed in range(8):
         a = Arena([(1.0, anim)], wolf=[(opens - begun, SWING)], seed=seed)
         a.run()
@@ -338,9 +356,8 @@ def test_the_choice_covers_the_whole_range_or_as_much_as_it_can():
 
 
 def test_attacks_never_met_borrow_the_timing_of_the_same_move():
-    assert defend.contact(3028, 7) == defend.CONTACT[3092, 7] and defend.contact(3041, 1) == defend.CONTACT[3092, 5]
-    assert defend.contact(3006, 1) == defend.UNSEEN
-    assert all((a, h) in defend.CONTACT or (a, h) not in defend.CONTACT for a, hits in defend.ORDINARY.items() for h, _ in hits)
+    assert TOMOE.contact(3028, 7) == TOMOE.met[3092, 7] and TOMOE.contact(3041, 1) == TOMOE.met[3092, 5]
+    assert TOMOE.contact(3006, 1) == foes.UNSEEN and CASTLE.contact(3040, 2) == CASTLE.met[3092, 2]
 
 
 def test_an_arrow_deflected_over_the_raise_does_not_hide_it():
@@ -366,3 +383,65 @@ def test_the_guard_table(tmp_path):
     known = guard_table.animations(tmp_path)
     assert known[50_000_007] == known[50_300_000] == own["events"]
     assert guard_table.spans(own["events"], lambda e: e["params"]["JumpTableID"] == 117) == "0.1-0.7 1-2"
+
+
+# ---- castle Genichiro
+
+def window(foe, anim):
+    """How long his blow can meet Wolf, by the product's table."""
+    (_, opens, closes), = responses.hit_windows(attribution.tables(foe.boss).windows[foe.character, anim])
+    return closes - opens
+
+
+@pytest.mark.parametrize("slow", [-.02, 0, .02])
+def test_the_third_of_his_four_quick_arrows_is_stepped_through(slow):
+    """He leaps back as he shoots them: the guard raised by itself after the second would not last until the third."""
+    for seed in range(8):
+        a = Arena([(1.0, 3044)], seed=seed, slow=slow, dist=lambda t: 2.5 + 2.4 * max(0.0, t - 1.6), foe=CASTLE)
+        a.run()
+        assert [m[2:4] for m in a.met] == [(1, "deflect"), (2, "deflect"), (3, "dodged"), (4, "deflect")], (seed, a.met)
+        assert [p["key"] for p in a.done] == ["guard", "guard", "step", "guard"]
+
+
+@pytest.mark.parametrize("anim", [3042, 3043])
+@pytest.mark.parametrize("slow", [-.02, 0, .02])
+def test_a_step_out_of_his_lightning_lasts_as_long_as_it_strikes(anim, slow):
+    for after in (0.0, window(CASTLE_3, anim)):
+        for seed in range(4):
+            a = Arena([(1.0, anim)], seed=seed, slow=slow, lag=lambda *_: after, foe=CASTLE_3)
+            a.run()
+            assert outcomes(a) == {"dodged"} and len(a.done) == 1, (after, seed, a.met)
+
+
+@pytest.mark.parametrize("slow", [-.012, 0, .012])
+def test_the_grab_of_phases_one_and_two_is_deflected_whenever_it_reaches_him(slow):
+    for after in (0.0, .07, window(CASTLE, 3020)):
+        for seed in range(4):
+            a = Arena([(1.0, 3037), (2.82, 3020)], seed=seed, slow=slow, lag=lambda anim, _: after if anim == 3020 else .05, foe=CASTLE)
+            a.run()
+            assert outcomes(a) == {"deflect"} and len(a.done) == 2, (after, seed, a.met)
+
+
+@pytest.mark.parametrize("slow", [-.03, 0, .03])
+def test_a_step_back_before_he_stabs_at_a_fallen_wolf_when_the_recorded_ones_that_got_away_were(slow):
+    for seed in range(4):
+        a = Arena([(1.0, 3022)], seed=seed, slow=slow, foe=CASTLE)
+        a.run()
+        press, = a.done
+        assert press["key"] == "step back" and .40 <= press["down"][0] + defend.LATENCY + slow - 1.0 <= .73
+
+
+def test_phase_three_is_another_body_and_the_first_one_that_still_stands_there_is_left_alone():
+    first = Arena([(1.0, 3000), (3.0, 3009)], foe=CASTLE)
+    d = first.run()
+    assert d.foe is CASTLE and [p["key"] for p in first.done] == ["guard", "guard"] and outcomes(first) == {"deflect"}     # 3009: here an arrow
+    left = {}
+
+    def seen(rows):
+        rows = [dict(r, t_perf=f"{float(r['t_perf']) + 20:.4f}") for r in rows]
+        left.setdefault("raw", rows[1]["raw"])
+        return [*rows, dict(rows[1], entity=str(CASTLE.entity), chr="0xC", x="14", locked="0", raw=left["raw"])]
+    then = Arena([(2.0, 3008), (6.0, 3009), (10.0, 3042), (13.0, 3000)], foe=CASTLE_3)
+    then.run(d=d, seen=seen)
+    assert d.foe is CASTLE_3 and [p["key"] for p in then.done] == ["step", "step back", "step back", "step", "guard"], then.done    # and here a grab
+    assert [m[3] for m in then.met] == ["mikiri", "dodged", "dodged", "dodged", "deflect"]

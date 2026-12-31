@@ -1,4 +1,4 @@
-"""When Wolf strikes at the Way of Tomoe, walks up to him, kicks off his head and gives the deathblow, and how he locks on to him (A5).
+"""When Wolf strikes at the boss, walks up to him, kicks off his head and gives the deathblow, and how he locks on to him (A5).
 Asked at every sample at which the defence (defend.py) has nothing to press. No key code here.
 
 As hard as it goes without costing an answer (the owner, 2026-12-31: as strong as possible first, and less where it costs a guard):
@@ -10,13 +10,13 @@ import csv
 import math
 from pathlib import Path
 
-from .defend import ANSWER, FRAME, FREE_S, LATENCY, MOVES, ON_FOOT, SWINGS
+from .defend import FRAME, FREE_S, LATENCY, MOVES, ON_FOOT, SWINGS
 from sekiro_analysis.gamelog import responses
 
 with open(Path(__file__).with_name("openings.csv"), encoding="utf-8") as _f:
-    OPENINGS = {}
+    OPENINGS = {}                   # the body's entity -> his animation -> [(from, to), ...]
     for _r in csv.DictReader(_f):
-        OPENINGS.setdefault(int(_r["anim"]), []).append((float(_r["from"]), float(_r["to"] or math.inf)))
+        OPENINGS.setdefault(int(_r["entity"]), {}).setdefault(int(_r["anim"]), []).append((float(_r["from"]), float(_r["to"] or math.inf)))
 # In 21 recorded fights a first swing met him 383 times in 402 from up to 3.5 m (Wolf leaps in while locked on), one out of a deflect 157
 # in 158; the next one of a chain 255 in 266 from up to 2.5 m, and 9 in 12 beyond.
 SWING_M, CHAIN_M = 3.3, 2.6
@@ -35,10 +35,12 @@ STEP_S, STEP_EXTRA_S = 0.7, 0.2     # a swing out of a step takes this much long
 AGAIN_S = 0.25                      # a press that did nothing is given up after this
 STAND_S = 0.35                      # no walking when a blow is this near: the stick is at rest for a step into a thrust
 # His posture is broken: from when the key gives the deathblow. After a deflect or a Mikiri the game itself draws Wolf in and waits for the
-# key; the recorded deathblows began from .28 and .52 s on, and one not asked for within 1 s was lost. After his own swing Wolf has to be near:
-# they began from .12 s on, from up to 1.65 m. After a kick the key draws him in from the air (13500), and gives the deathblow .45 s later. That
-# leaves him 1 HP and one more scene (20200), in which he waits for the last blow: the 16 recorded ones began from 1.10 s on.
-BROKEN = {12100: 0.25, 13100: 0.45, 8300: 0.12}
+# key; the recorded deathblows began from .28 and .52 s on, and one not asked for within 1 s was lost. After his own swing (8300, or
+# 8550 and 8551 if he was guarding) Wolf has to be near: they began from .10 s on, from up to 1.65 m. After a kick the key draws him in from the
+# air (13500), and gives the deathblow .45 s later. The last one leaves him 1 HP and one more scene (20200), in which he waits for the end: the
+# 16 recorded ones began from 1.10 s on.
+SWUNG = dict.fromkeys((8300, 8550, 8551), 0.12)
+BROKEN = {12100: 0.25, 13100: 0.45} | SWUNG
 DOWN = BROKEN | {13500: 0.4, 20200: 1.0}
 KILL_M = 1.7
 # Nobody is locked on. The key goes down once that has been so for LOST_S and Wolf can move. If it does nothing for LOCK_S, he steps to where the
@@ -46,9 +48,9 @@ KILL_M = 1.7
 LOST_S, LOCK_S, STEP_WAIT_S, LOCK_M = 0.1, 0.3, 0.5, 12.0
 
 
-def opening(anim, age, extra=0.0):
+def opening(foe, anim, age, extra=0.0):
     """Whether a swing begun when this animation of his is so old lets Wolf answer whatever came next in every recorded play."""
-    return any(a <= age and age + extra <= b for a, b in OPENINGS.get(anim, ()))
+    return any(a <= age and age + extra <= b for a, b in OPENINGS[foe.entity].get(anim, ()))
 
 
 def taken(spans, anim, start, now):
@@ -79,12 +81,12 @@ class Attacker:
         began = d.clocks["wolf"][1]
         ready = now >= self.struck + AGAIN_S and (d.pressed is None or now >= d.pressed + FREE_S)
         if anim in DOWN:
-            if anim == 8300 and far > KILL_M and wolf.anim not in BOUNCE:
+            if anim in SWUNG and far > KILL_M and wolf.anim not in BOUNCE:
                 return "walk", "deathblow"
             if not ready or now - start < DOWN[anim] - LATENCY:
                 return "", "deathblow"
             return self._press("attack", "deathblow", now)
-        if ANSWER.get(anim) == "jump" and wolf.anim in RISING and self.struck < began and far <= KICK_M \
+        if d.foe.answer.get(anim) == "jump" and wolf.anim in RISING and self.struck < began and far <= KICK_M \
                 and began + KICK_S[0] <= now + LATENCY <= began + KICK_S[1] and ready:
             return self._press("jump", "kick", now)
         coming = [b for b in d.open if not b.off and not b.met]
@@ -94,7 +96,7 @@ class Attacker:
         if far > reach:
             return ("", "blow") if any(b.lo - now < STAND_S for b in coming) else ("walk", "far")
         after_step = STEP_EXTRA_S * (responses.wolf_class(wolf.anim) == "step" and now - began < STEP_S)
-        if not opening(anim, now - start, after_step):
+        if not opening(d.foe, anim, now - start, after_step):
             return "", "no opening"
         if not ready or not may_swing(wolf.anim, began, now):
             return "", wolf.state

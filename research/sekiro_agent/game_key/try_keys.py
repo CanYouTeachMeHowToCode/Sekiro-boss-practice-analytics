@@ -5,7 +5,7 @@ lock-on, which shows only with an enemy there.
 
 Same conditions and safeguards as press_once.py, checked again before every single press: the game in front, Wolf standing
 still, a second process that releases the keys. Switching to another window stops it, and so do two presses of one kind that
-Wolf did not answer. tomoe_defend.py runs only once this has passed: it plans with the guard's latency, 28 ms. In the
+Wolf did not answer. boss_fight.py runs only once this has passed: it plans with the guard's latency, 28 ms. In the
 simulation a step or a jump that comes 90 ms later than that is still in time; a swing later than SLOWEST_MS could cost a guard.
 """
 import ctypes
@@ -66,7 +66,7 @@ def tell(rows, end):
             lines.append(f"{name}（{letter}）：按了 {len(mine)} 次，狼都没有{name}。请到游戏的键盘设置里确认{setting}，再双击重来。"
                          + ("如果已经是了，就换个能出刀的地方。" if which in ("step back", "attack") else ""))
     if passed(rows):
-        lines.append("所有按键都通过了。可以直接双击“巴流实战”去打。")
+        lines.append("所有按键都通过了。可以直接双击“Boss实战”去打。")
     elif end == "done":
         lines.append("按键有反应，但快慢和预计的不一样，或者漏了一次。先别去打，回到 Claude 那边说一声“试过了”。")
     elif end != "not taken":

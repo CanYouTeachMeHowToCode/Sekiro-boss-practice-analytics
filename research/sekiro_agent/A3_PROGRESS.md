@@ -96,7 +96,7 @@
 
 ## 第一次实战（2026-12-30）
 
-负责人用手柄打，程序 [tomoe_defend.py](game_key/tomoe_defend.py) 只管防御，版本 `06f28ad`。
+负责人用手柄打，程序 [boss_fight.py](game_key/boss_fight.py)（当时叫 `tomoe_defend.py`）只管防御，版本 `06f28ad`。
 
 | 招式 | 碰到狼 | 程序完美弹开 |
 | --- | ---: | ---: |

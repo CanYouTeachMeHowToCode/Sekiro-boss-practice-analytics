@@ -15,9 +15,9 @@ WINDOWS = {int(hit): (start, end) for kind, hit, start, end in
            attribution.tables(replay.BOSS).windows[replay.BOSS.characters[ENTITY], ATTACK] if kind == "attack"}
 
 
-def distance(rows):
+def distance(rows, entity=ENTITY):
     wolf = [r for r in rows if r.get("who") == "wolf"]
-    boss = [r for r in rows if r.get("who") == "boss" and r.get("entity") == str(ENTITY)]
+    boss = [r for r in rows if r.get("who") == "boss" and r.get("entity") == str(entity)]
     if len(wolf) != 1 or len(boss) != 1:
         return None
     try:
