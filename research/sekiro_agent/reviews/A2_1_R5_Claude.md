@@ -71,9 +71,9 @@
 | 后台 | 有 VS Code、Steam 客户端、iCUE、微信，负载很轻；没有游戏进程。WMI 测得开跑前 CPU 23–61%，WMI 查询本身也占用 CPU |
 
 **证据目录（都在仓库外）。**
-- `<root>` = `C:\Users\wuyil\AppData\Local\A21\A21-cab9dbdd05`：本报告、`scripts\`（独立脚本）、`analysis\`（复算输出）、`INDEX.md`、R4 红灯日志、离线回归日志。
-- 首跑证据（未改动）：`C:\Users\wuyil\AppData\Local\A21\Sekiro-A21-R5-gcjjh2v7`。
-- 离线重检（`--check-only`，另一个目录）：`C:\Users\wuyil\AppData\Local\A21\Sekiro-A21-R5-elc9hg8w`。
+- `<root>` = `%LOCALAPPDATA%\A21\A21-cab9dbdd05`：本报告、`scripts\`（独立脚本）、`analysis\`（复算输出）、`INDEX.md`、R4 红灯日志、离线回归日志。
+- 首跑证据（未改动）：`%LOCALAPPDATA%\A21\Sekiro-A21-R5-gcjjh2v7`。
+- 离线重检（`--check-only`，另一个目录）：`%LOCALAPPDATA%\A21\Sekiro-A21-R5-elc9hg8w`。
 - 其他：P1-C 实进程会话 `<root>\p1c`，P2-B 实钟 `<root>\p2b`，冷打开探针 `<root>\open_probe`。
 
 ## 3. 命令与退出码
