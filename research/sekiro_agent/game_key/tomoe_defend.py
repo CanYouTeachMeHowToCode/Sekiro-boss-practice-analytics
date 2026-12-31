@@ -1,9 +1,9 @@
-"""Deflect the Way of Tomoe's ordinary attacks with real presses of K, in a fight the owner fights (A3).
+"""Deflect the Way of Tomoe's ordinary attacks and arrows with real presses of K, in a fight the owner fights (A3, A4).
 
     python tomoe_defend.py          started by the owner, in person; --check only looks, and presses nothing
 
 The owner fights with the controller, locked on, and does everything except guarding: moving, attacking, healing, and what
-the program leaves to him: perilous attacks, the Mortal Blade and arrows. Which press answers which blow, and when, is
+the program leaves to them: perilous attacks and the Mortal Blade. Which press answers which blow or arrow, and when, is
 defend.py's decision, made anew on every sample. Nothing is pressed unless the game is in front and the Way of Tomoe is locked
 on, alive and near. tomoe_3004.py's thread presses the key, and press_once.py's second process releases it if this program dies.
 
@@ -22,7 +22,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from research.sekiro_agent import replay, shadow                             # noqa: E402
-from research.sekiro_agent.defend import ACTIONS, ENTITY, ORDINARY, Defender  # noqa: E402
+from research.sekiro_agent.defend import ACTIONS, ARROWS, ENTITY, ORDINARY, Defender  # noqa: E402
 from research.sekiro_agent.game_key import press_once as po                  # noqa: E402
 from research.sekiro_agent.game_key.tomoe_3004 import HZ, OURS_S, Finger     # noqa: E402
 from research.sekiro_agent.game_key.tomoe_3004 import WHY as SHARED          # noqa: E402
@@ -61,14 +61,14 @@ def difficulty(log):
 
 
 def results(log, presses, blows):
-    """Every ordinary blow that came, by the product's own analysis of the recording, with what the program did about it."""
+    """Every ordinary blow and arrow that came, by the product's own analysis of the recording, with what the program did."""
     with open(log, encoding="utf-8", newline="") as f:
         zero = float(next(csv.DictReader(f))["t_perf"])
     downs = [p["down"][0] for p in presses if "down" in p]
     out = []
     for n, f in enumerate(fights.analyze(log, replay.BOSS), 1):
         for h in f.hits:
-            if h.kind != "attack" or h.animation not in ORDINARY:
+            if h.animation not in (ARROWS if h.kind == "bullet" else ORDINARY):
                 continue
             opened = zero + f.start_s + h.time_s
             contact = None if h.contact_s is None else zero + f.start_s + h.contact_s
@@ -94,34 +94,39 @@ NAMES = {anim: r["move_zh"].split("（")[0] for (_, anim), r in ACTIONS.items()}
 def tell(rows):
     """The summary for the owner."""
     met = [r for r in rows if r["what"] != "missed him"]
-    ours = [r for r in met if r["by"] == "program"]
     if not met:
-        return "这一场没有普通攻击碰到狼，没有可以统计的。"
-    by = defaultdict(Counter)
-    for r in met:
-        by[NAMES[r["anim"]]][r["by"] == "program"] += 1
-    lines = [f"他的普通攻击有 {len(met)} 下碰到了狼，程序完美弹开 {len(ours)} 下（{len(ours) / len(met):.0%}）。"]
-    lines.append("  " + "，".join(f"{m} {c[True]}/{sum(c.values())}" for m, c in sorted(by.items(), key=lambda kv: -sum(kv[1].values()))))
+        return "这一场没有普通攻击或箭碰到狼，没有可以统计的。"
+    lines = []
+    for name, unit, group in (("普通攻击", "下", ORDINARY), ("箭", "支", ARROWS)):
+        by = defaultdict(Counter)
+        for r in met:
+            if r["anim"] in group:
+                by[NAMES[r["anim"]]][r["by"] == "program"] += 1
+        if by:
+            ours, every = sum(c[True] for c in by.values()), sum(sum(c.values()) for c in by.values())
+            lines.append(f"他的{name}有 {every} {unit}碰到了狼，程序完美弹开 {ours} {unit}（{ours / every:.0%}）。")
+        if by and group is ORDINARY:
+            lines.append("  " + "，".join(f"{m} {c[True]}/{sum(c.values())}" for m, c in sorted(by.items(), key=lambda kv: -sum(kv[1].values()))))
     lost = [r for r in met if r["by"] != "program"]
     for r in lost[:15]:
         why = WHY.get(r["why"], "没读清楚") if not r["pressed"] else TOO_CLOSE if r["way"] == "after_protection" else "按了，但没成"
         what = "是你自己弹开的" if r["by"] == "owner" else f"{WHAT[r['what']]}（{why}）"
-        lines.append(f"  {int(r['at'] // 60)}:{r['at'] % 60:04.1f} {NAMES[r['anim']]}第 {r['blow']} 下，{what}")
+        lines.append(f"  {int(r['at'] // 60)}:{r['at'] % 60:04.1f} {NAMES[r['anim']]}第 {r['blow']} {'箭' if r['anim'] in ARROWS else '下'}，{what}")
     if len(lost) > 15:
-        lines.append(f"  另外还有 {len(lost) - 15} 下，记录里都有。")
+        lines.append(f"  另外还有 {len(lost) - 15} 次，记录里都有。")
     return "\n".join(lines)
 
 
 def main(argv):
-    print("巴流弦一郎实战：他的普通攻击都由程序来弹。\n")
+    print("巴流弦一郎实战：他的普通攻击和箭都由程序来弹。\n")
     eye = po.open_game("--check" in argv)
     if eye is None or "--check" in argv:
         return int(eye is None)
     print("请先确认：键盘的防御键是 K，要打的是巴流弦一郎，开打后全程锁定他。\n"
           "如果装了战技，建议先卸下：程序按防御的那一瞬间你正好出刀，会变成放战技。\n"
           "  1. 按回车，然后切回只狼，用手柄打。\n"
-          "  2. 你不要按防御，其余都归你：走位、出刀、喝药，还有识破突刺、跳下段，躲开投技、不死斩和箭。\n"
-          "  3. 第一局建议只防不攻，第二局再正常出刀。死了直接再来。\n"
+          "  2. 你不要按防御，其余都归你：走位、出刀、喝药，还有识破突刺、跳下段，躲开投技和不死斩。\n"
+          "  3. 他拉弓时你不用躲，站着或走着就行，先别出刀、喝药或用义手。射完可能接不死斩，那一下归你躲。\n"
           "  4. 想结束就切回这个窗口按回车，等几秒看结果。\n")
     input("准备好后按回车开始。")
     ctypes.WinDLL("winmm").timeBeginPeriod(1)

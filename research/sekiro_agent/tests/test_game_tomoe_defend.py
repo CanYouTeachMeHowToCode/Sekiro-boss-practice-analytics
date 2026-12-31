@@ -29,6 +29,17 @@ def test_a_fight_is_deflected_recorded_and_told(tmp_path):
     assert "有 12 下碰到了狼，程序完美弹开 12 下（100%）" in text and "飞渡浮舟 8/8" in text and "\n  0:" not in text
 
 
+def test_arrows_are_deflected_counted_apart_and_told(tmp_path):
+    a = Arena([(1.0, 3018), (4.0, 3000), (6.0, 3036), (9.0, 3014)], wolf=[(9.2, SWING)], seed=1, dist=lambda t: 2.0 if 3.5 < t < 5 else 6.0)
+    rows = play(tmp_path, a)
+    assert [(r["anim"], r["blow"], r["what"], r["by"]) for r in rows] == [
+        (3018, 1, "deflect", "program"), (3018, 2, "deflect", "program"), (3000, 1, "deflect", "program"),
+        (3036, 1, "deflect", "program"), (3036, 2, "deflect", "program"), (3014, 1, "hit", None)]
+    text = game.tell(rows)
+    assert "他的普通攻击有 1 下碰到了狼，程序完美弹开 1 下（100%）" in text and "他的箭有 5 支碰到了狼，程序完美弹开 4 支（80%）" in text
+    assert "普通射箭攻击第 1 箭，挨打（你在出刀）" in text
+
+
 def test_a_blow_he_could_not_guard_is_told_with_the_reason(tmp_path):
     rows = play(tmp_path, Arena([(1.0, 3000), (3.0, 3000)], wolf=[(2.95, SWING)]))
     assert [(r["what"], r["by"]) for r in rows] == [("deflect", "program"), ("hit", None)]

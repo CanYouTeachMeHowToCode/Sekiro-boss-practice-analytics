@@ -12,7 +12,7 @@ from sekiro_analysis.gamelog import responses
 
 F, IDLE, LOWER, AUTO, LAYER, STRUCK = syn.F, 0, 50203010, 50203002, responses.REPRESS, 50206200
 SMALL, MIDDLE, LARGE, RECOIL = 50130101, 50130201, 50130301, 50139910
-DEFLECTS = {3016: MIDDLE, 3019: MIDDLE, 3015: MIDDLE, 3030: LARGE, 3045: LARGE, 3032: RECOIL, (3092, 7): RECOIL}
+DEFLECTS = {3016: MIDDLE, 3019: MIDDLE, 3015: MIDDLE, 3030: LARGE, 3045: LARGE, 3032: RECOIL, (3092, 7): RECOIL} | dict.fromkeys(defend.ARROWS, MIDDLE)
 BLOCK, HIT = 50120101, 100202
 FOURTH = set(defend.REACH)      # this blow mostly falls short: by default it does, and he stands farther off just then
 RAISES = {50203000: 50203005, 50203002: 50203005, 50203005: 50203006, 50203006: 50203007, 50203007: 50203007}
@@ -22,8 +22,8 @@ PRESSES = responses.PRESSES
 class Arena:
     """attacks: [(when, animation)] or [(when, animation, broken off after)]; wolf: [(when, animation)] the player's own moves;
     lag(animation, blow) -> when the blow arrives after its window opens, or None if it does not reach him; slow: added to the
-    latency of the key, in s. met: every contact in order, (when, animation, blow, what came of it, whether only the protection
-    stopped it)."""
+    latency of the key, in s; dist(t): how far apart they stand, which an arrow has to fly. met: every contact in order, (when,
+    animation, blow, what came of it, whether only the protection stopped it)."""
 
     def __init__(self, attacks, wolf=(), lag=None, seed=0, slow=0.0, front=lambda t: True, locked=lambda t: True, dist=None):
         self.rng = random.Random(seed)
@@ -31,6 +31,7 @@ class Arena:
         self.lag = lag or (lambda anim, blow: None if (anim, blow) in FOURTH else self.arrives(anim, blow))
         self.wolf, self.slow, self.front, self.locked, self.dist = sorted(wolf), slow, front, locked, dist or self.near
         self.short = set()                          # the fourth blows that fall short: when they come
+        self.far = 2.0                              # how far off he stands when the blow being scripted begins
         self.phase = self.rng.uniform(0, F)         # where the game's frames fall on the sampling clock
         self.boss_log, self.wolf_log = syn.Log(t0=0.0), syn.Log(t0=0.0)
         self.t, self.n = 0.0, 0                     # the sampling clock, the game's frame
@@ -38,7 +39,7 @@ class Arena:
         self.keys, self.blows, self.shown, self.results, self.met, self.done, self.gone = [], [], [], {}, [], [], False
 
     def arrives(self, anim, blow):
-        return self.rng.uniform(*defend.contact(anim, blow))
+        return self.rng.uniform(*defend.contact(anim, blow, self.far))
 
     def near(self, t):
         return 3.3 if any(-0.25 < t - s < 0.1 for s in self.short) else 2.0
@@ -111,8 +112,9 @@ class Arena:
         here = next(((i, s, a, cut) for i, (s, a, cut) in reversed(list(enumerate(self.attacks))) if s <= now < s + min(cut, self.length(a))), None)
         fresh = here is not None and now - F < here[1]
         if fresh:                                   # its clock stands at one frame after this one
-            for blow, w in defend.ORDINARY.get(here[2], ()):
+            for blow, w in defend.BLOWS.get(here[2], ()):
                 if w < here[3]:
+                    self.far = self.dist(now - F + w)
                     if (arrives := self.lag(here[2], blow)) is not None:
                         self.blows.append((now - F + w + arrives, here[0], here[2], blow))
                     elif (here[2], blow) in FOURTH:
@@ -134,7 +136,7 @@ class Arena:
 
     @staticmethod
     def length(anim):
-        return defend.ORDINARY[anim][-1][1] + 0.6 if anim in defend.ORDINARY else 2.0
+        return defend.BLOWS[anim][-1][1] + 0.6 if anim in defend.BLOWS else 2.0
 
     # ---- the game reader, as the live program sees it
     def frames(self, end=None):

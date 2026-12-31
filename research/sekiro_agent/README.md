@@ -1,12 +1,12 @@
 # Sekiro Agent
 
-**Research prototype · A0 offline replay (complete) · A1 shadow mode (live run passed 2026-12-20) · A2 perfect deflects (accepted on 2026-12-30: both hits of one `3004`, 5 of 6 in a live fight) · A3 melee defence ([his ordinary attacks](A3_PROGRESS.md): accepted on 2026-12-30, 44 of 45 blows in two live fights) · A2.1 no-device executor (simulation only, [负责人已正式验收](A2_1_CLOSURE.md)) · Genichiro, Way of Tomoe**
+**Research prototype · A0 offline replay (complete) · A1 shadow mode (live run passed 2026-12-20) · A2 perfect deflects (accepted on 2026-12-30: both hits of one `3004`, 5 of 6 in a live fight) · A3 melee defence ([his ordinary attacks](A3_PROGRESS.md): accepted on 2026-12-30, 44 of 45 blows in two live fights) · A4 projectiles ([his arrows](A4_PROGRESS.md), built and checked offline) · A2.1 no-device executor (simulation only, [负责人已正式验收](A2_1_CLOSURE.md)) · Genichiro, Way of Tomoe**
 
 Can we warn about an upcoming attack using only the frames seen so far, then cancel the pending response if the boss changes course?
 
 A0 replays an existing fight log. It reports when an attack window is approaching and whether the animation eventually reaches it. A1 runs the same tracker on the running game, read-only, and records what the agent would do for one attack. A2 proposes a virtual press and release for each eligible hit. All three paths leave the controls to the player. The Windows companion stays read-only.
 
-[A 系列开发接续](A_SERIES.md) · [A3 进度](A3_PROGRESS.md) · [A2 进度与 Windows 验证](A2_PROGRESS.md)
+[A 系列开发接续](A_SERIES.md) · [A4 进度](A4_PROGRESS.md) · [A3 进度](A3_PROGRESS.md) · [A2 进度与 Windows 验证](A2_PROGRESS.md)
 
 中文导读 ｜ 第一阶段只用巴流弦一郎的旧日志验证逐帧预警。最终目标是让高层策略选择战术，规则控制器把握时机，M8 在战后评估。[设计与验收](ARCHITECTURE.md)
 
@@ -18,7 +18,9 @@ A0 replays an existing fight log. It reports when an attack window is approachin
 
 **In a fight · [both hits of `3004`](game_key/tomoe_3004.py) · 5 of 6 on 2026-12-30.** The owner fought the Way of Tomoe on the hardest setting and let go at a tone; the program pressed K twice and both hits were perfectly deflected, without losing HP. The product's own hit analysis agrees on all ten. The one miss was a distance limit set too low, since raised. One fight so far. [Details](A2_PROGRESS.md#3004-实战2026-12-30).
 
-**In a fight · [all his ordinary melee attacks](game_key/tomoe_defend.py) · 44 of 45 on 2026-12-30.** The same press, for 24 animations and 47 blows, up to his nine-blow chain, with no tone and nothing to let go of. In two fights on the hardest setting 45 blows met Wolf and the program deflected 44 perfectly; the owner won the second. The one plain guard is a gap the game leaves: a blow that comes within about 0.32 s of one deflected under the 0.3 s protection has never been deflected (0 of 10 on record). 11 of the 24 animations came up. [defend.py](defend.py) plans each raise from when that blow has arrived in past fights and from when Wolf can raise his guard, which his own animations say: 1,575 recorded raises all fall inside [that table](wolf_guard.csv). Perilous attacks, arrows and the Mortal Blade stay with the player. [Details](A3_PROGRESS.md).
+**In a fight · [all his ordinary melee attacks](game_key/tomoe_defend.py) · 44 of 45 on 2026-12-30.** The same press, for 24 animations and 47 blows, up to his nine-blow chain, with no tone and nothing to let go of. In two fights on the hardest setting 45 blows met Wolf and the program deflected 44 perfectly; the owner won the second. The one plain guard is a gap the game leaves: a blow that comes within about 0.32 s of one deflected under the 0.3 s protection has never been deflected (0 of 10 on record). 11 of the 24 animations came up. [defend.py](defend.py) plans each raise from when that blow has arrived in past fights and from when Wolf can raise his guard, which his own animations say: 1,575 recorded raises all fall inside [that table](wolf_guard.csv). Perilous attacks and the Mortal Blade stay with the player. [Details](A3_PROGRESS.md).
+
+**Next in a fight · [his arrows](A4_PROGRESS.md) · not run in the game yet.** The same program now answers his plain arrows too: seven animations, nine arrows, two of them shot in pairs 0.267 s apart. An arrow flies at a constant 60 m/s, so the distance tells when it arrives, within 25 ms early and 50 ms late over the 77 recorded arrows that met Wolf. Replaying the recorded fights against a simulated Wolf deflects every arrow if he stands still, and 158 of 160 with the owner's own moves. That is a simulation, not a result.
 
 ## A fight worth replaying
 

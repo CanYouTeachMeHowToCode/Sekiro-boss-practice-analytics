@@ -1,16 +1,17 @@
-"""Which press of the guard answers the Way of Tomoe's next ordinary blow, and when (A3). No key code here.
+"""Which press of the guard answers the Way of Tomoe's next ordinary blow or arrow, and when (A3, A4). No key code here.
 
 One sample in, at most one press out: Defender.step(). Times are seconds on the session's clock.
 
 What makes the timing arithmetic:
   - his animations run with the wall clock, through contacts too (within 3 ms over a seven-blow combo), so once an attack has
     begun the moment of each of its blows is known (CONTACT);
+  - his arrows fly at one speed, so the distance tells when each arrives (ARROW);
   - when Wolf can raise his guard is written in his own animations (wolf_guard.csv, from guard_table.py);
   - so is how long a raised guard deflects perfectly (wolf_presses.csv), and that pressing again while the last raise is still
     playing shortens that (SHORTER).
 The guard is planned to begin so that its perfect window holds the whole range in which the blow can arrive, a frame to spare
 on both sides. Where that is impossible it is aimed at the middle of the range. One blow gets one press at most: no holding,
-no second try. Perilous attacks, arrows, and the Mortal Blade, which costs HP even when deflected, are left to the player.
+no second try. Perilous attacks, and the Mortal Blade, which costs HP even when deflected, are left to the player.
 """
 from collections import Counter
 import csv
@@ -49,9 +50,15 @@ CONTACT = {
 # never met so far, but the same move with the same spacing: read as (animation, blows before)
 LIKE = {3028: (3092, 0), 3040: (3092, 0), 3041: (3092, 4), 3055: (3050, 0)}
 UNSEEN = (.000, .100)
+# His arrows fly at 60 m/s for 40 m (Bullet 71100500: 80 at first, but held to 60 at most). When one meets Wolf, beside distance /
+# speed: 77 arrows from 1 to 8.7 m away, whose reactions came .009-.050 s after that.
+ARROW_MPS, ARROW_M, ARROW = 60, 40, (-.025, .050)
 
 
-def contact(anim, blow):
+def contact(anim, blow, far=0.0):
+    """(earliest, latest) in seconds after the blow's window opens, or after an arrow leaves the bow, `far` metres away."""
+    if anim in ARROWS:
+        return tuple(max(0.0, far / ARROW_MPS + x) for x in ARROW)
     other, before = LIKE.get(anim, (anim, 0))
     return CONTACT.get((other, blow + before), UNSEEN)
 
@@ -61,6 +68,10 @@ with open(attribution.TABLES / "genichiro_tomoe_actions.csv", encoding="utf-8") 
 _MAGIC = {(c, a) for _, c, a in responses.non_physical()}
 # his ordinary melee attacks, physical only: animation -> ((blow, when its window opens), ...)
 ORDINARY = {k[1]: v for k, v in replay.melee_table()[0].items() if k in ACTIONS and ACTIONS[k]["kind"] == "普通" and k not in _MAGIC}
+# his plain arrows: animation -> ((shot, when it leaves the bow), ...)
+ARROWS = {k[1]: tuple((n, start) for n, (_, start, _) in enumerate(responses.hit_windows(rows), 1))
+          for k, rows in attribution.tables(replay.BOSS).windows.items() if k in ACTIONS and ACTIONS[k]["kind"] == "飞行物"}
+BLOWS = ORDINARY | ARROWS
 
 
 def _spans(text):
@@ -170,6 +181,7 @@ class Defender:
         self.stats = Counter()
         self.samples = 0
         self.last = self.pressed = self.raised = None
+        self.far = 5.0              # the last distance read
         self.shut = -math.inf       # until when his last protection plays on
         self.clocks = {}            # "wolf" or one of his plays -> [animation, start, elapsed]
         self.blows = {}             # every blow announced so far
@@ -184,14 +196,15 @@ class Defender:
         steady = self.last is not None and 0 < t - self.last <= shadow.MAX_INTERVAL_S \
             and before == [self.tracker.stats[k] for k in shadow.STATE_STATS]
         self.samples, self.last = self.samples + 1, t
-        wolf = self.wolf.step(rows)
+        wolf, far = self.wolf.step(rows), distance(rows)
+        self.far = self.far if far is None else far
         self._follow(t, wolf)
         self._expect(t)
         blow = min((b for b in self.open if not b.off and not b.met and t < b.hi), key=lambda b: b.lo, default=None)
         ms = round(age(), 3)
         if blow is None or blow.pressed is not None:
             return None, ms
-        blow.why, blow.wolf = self._blocked(frame, rows, wolf, steady, ms, blow), wolf.anim
+        blow.why, blow.wolf = self._blocked(frame, rows, wolf, steady, ms, blow, far), wolf.anim
         if blow.why:
             return None, ms
         now = t + ms / 1000
@@ -234,14 +247,14 @@ class Defender:
         acting = [p for p in self.tracker.plays() if p[3] not in LAYERS]
         *play, anim, elapsed = max(acting, key=lambda p: p[2], default=(0, 0, 0, 0, 0.0))
         play = tuple(play)
-        if anim in ORDINARY:
+        if anim in BLOWS:
             start = self._time(play, anim, elapsed, t)
-            for hit, window in ORDINARY[anim]:
-                key, (lo, hi) = (*play, anim, hit), contact(anim, hit)
+            for hit, window in BLOWS[anim]:
+                key, (lo, hi) = (*play, anim, hit), contact(anim, hit, self.far)
                 if key not in self.blows and start + window > t:
                     self.blows[key] = Blow(key, 0.0, 0.0, 0.0)
                     self.open.append(self.blows[key])
-                if key in self.blows:
+                if key in self.blows and (anim in ORDINARY or start + window > t):      # an arrow on its way keeps its distance
                     b = self.blows[key]
                     b.opens, b.lo, b.hi = start + window, start + window + lo, start + window + hi
         for b in self.open:
@@ -249,12 +262,11 @@ class Defender:
                 b.off = b.key[:3] != play
         self.open = [b for b in self.open if t <= b.hi + SHOWS_S]
 
-    def _blocked(self, frame, rows, wolf, steady, ms, blow):
+    def _blocked(self, frame, rows, wolf, steady, ms, blow, far):
         """What forbids a press now, or "". Every sample is judged anew."""
         actors = [r for r in rows if r.get("who") == "wolf" or r.get("entity") == str(ENTITY)]
-        far = distance(rows)
+        reach = ARROW_M if blow.key[3] in ARROWS else REACH.get(blow.key[3:], self.reach)
         return ("focus" if frame.fg is not True else "unlocked" if frame.locked.get(ENTITY) is not True
                 else "gap" if not steady else "late" if not 0 <= ms <= shadow.MAX_AGE_S * 1000
                 else "dead" if not all(r.get("hp", "").isdecimal() and int(r["hp"]) > 0 for r in actors)
-                else wolf.issue or ("unknown_distance" if far is None
-                                    else "far" if far > REACH.get(blow.key[3:], self.reach) else ""))
+                else wolf.issue or ("unknown_distance" if far is None else "far" if far > reach else ""))

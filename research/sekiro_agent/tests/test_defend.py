@@ -33,6 +33,45 @@ def test_every_ordinary_attack_is_deflected_with_one_press_a_blow(anim):
         assert len(a.done) == len({tuple(p["threat"]) for p in a.done}) and len(a.results) >= len(defend.ORDINARY[anim]) - 1
 
 
+@pytest.mark.parametrize("far", [1.0, 4.0, 8.0, 15.0])
+@pytest.mark.parametrize("anim", sorted(defend.ARROWS))
+def test_every_arrow_is_deflected_from_near_and_far(anim, far):
+    for seed in range(4):
+        a = Arena([(1.0, anim)], seed=seed, dist=lambda t: far)
+        a.run()
+        assert outcomes(a) == {"deflect"} and len(a.done) == len(a.results) == len(defend.ARROWS[anim]), (seed, a.results)
+
+
+def test_his_longest_run_of_arrows_and_the_slash_after_it():
+    """3031, 3036, 3014 and 3015 one after another, as he shoots them: four arrows and a slash."""
+    for seed in range(8):
+        a = Arena([(1.0, 3031), (2.18, 3036), (4.46, 3014), (5.39, 3015)], seed=seed, dist=lambda t: 5.0 if t < 6 else 2.0)
+        a.run()
+        assert outcomes(a) == {"deflect"} and len(a.results) == 5, (seed, a.results)
+
+
+def test_the_second_arrow_is_deflected_when_the_first_flies_past():
+    for seed in range(12):
+        a = Arena([(1.0, 3018)], seed=seed, dist=lambda t: 5.0)
+        a.lag = lambda anim, shot: None if shot == 1 else a.arrives(anim, shot)
+        a.run()
+        assert a.results == {(0, 3018, 2): "deflect"}, seed
+
+
+@pytest.mark.parametrize("speed", [-6.0, 6.0])
+def test_an_arrow_shot_while_the_distance_changes(speed):
+    for seed in range(6):
+        a = Arena([(1.0, 3036)], seed=seed, dist=lambda t: max(1.0, 7.0 + speed * (t - 1.6)))
+        a.run()
+        assert outcomes(a) == {"deflect"} and len(a.results) == 2, (seed, a.results)
+
+
+def test_an_arrow_he_never_shoots_gets_no_press():
+    a = Arena([(1.0, 3018, 0.6)], dist=lambda t: 5.0)
+    d = a.run()
+    assert a.done == [] and [b.off for b in d.blows.values()] == [True, True]
+
+
 def test_his_longest_chain_is_deflected_whole():
     for seed in range(8):
         a = Arena(COMBO, seed=seed)                 # 3092's fourth blow falls short, as it mostly does
@@ -92,7 +131,7 @@ def test_blows_that_do_not_reach_him_do_not_spoil_the_others(miss):
         assert outcomes(a) == {"deflect"} and len(a.results) == 7 - len(miss)
 
 
-@pytest.mark.parametrize("anim", [3007, 3080, 3009, 3085, 3012])
+@pytest.mark.parametrize("anim", [3007, 3080, 3009, 3085])
 def test_what_is_left_to_the_player_gets_no_press(anim):
     a = Arena([(1.0, anim)])
     assert a.run().blows == {} and a.done == []
