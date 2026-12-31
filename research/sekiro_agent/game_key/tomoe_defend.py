@@ -1,13 +1,13 @@
 """Fight the Way of Tomoe with real presses (A3-A5). K deflects his ordinary blows and arrows, L steps into his thrusts (Mikiri) and
-out of his Mortal Blade, J jumps over his sweeps, S with L steps back out of the middle of the seven and away from his grab. U
-strikes and gives the deathblow, W walks up to him.
+out of his Mortal Blade, J jumps over his sweeps and off his head, S with L steps back out of the middle of the seven and away from his
+grab. I locks on to him, U strikes and gives both deathblows, W walks up to him.
 
     python tomoe_defend.py          started by the owner, in person; --check only looks, and presses nothing
 
-The owner locks on to him and lays the controller down; reviving is theirs, and nobody drinks. Which press answers which attack, and
-when, is defend.py's decision, when to strike attack.py's, both made anew on every sample. Nothing is pressed unless the game is in
-front and the Way of Tomoe is locked on and alive. tomoe_3004.py's thread presses the keys, and press_once.py's second process
-releases them if this program dies. try_keys.py must have passed.
+The owner goes in and lays the controller down; reviving is theirs, and nobody drinks. Which press answers which attack, and when, is
+defend.py's decision, everything else attack.py's, both made anew on every sample. Nothing is pressed unless the game is in front and
+the Way of Tomoe is there and alive, and without a lock-on nothing but I, a step towards him and a deathblow. tomoe_3004.py's thread
+presses the keys, and press_once.py's second process releases them if this program dies. try_keys.py must have passed.
 
 The run ends when the owner presses Enter in this window. The recording is then read by the product's own hit analysis, which
 knows nothing of the program's plans: what came of each attack, and whether one of the program's presses was behind it.
@@ -25,7 +25,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from research.sekiro_agent import replay, shadow                             # noqa: E402
-from research.sekiro_agent.attack import DOWN, Attacker                      # noqa: E402
+from research.sekiro_agent.attack import BOUNCE, BROKEN, Attacker            # noqa: E402
 from research.sekiro_agent.defend import ACTIONS, ANSWER, ARROWS, ENTITY, ORDINARY, Defender, button  # noqa: E402
 from research.sekiro_agent.game_key import press_once as po                  # noqa: E402
 from research.sekiro_agent.game_key.tomoe_3004 import HZ, OURS_S, Finger     # noqa: E402
@@ -39,11 +39,13 @@ BEFORE_S = 0.7              # a step or a jump begun this long before a window w
 MOVE_S = (0.017, 0.105)     # a step or a jump that begins this long after a press is that press's: try_keys.py's limit, seen at 120 Hz
 SIDEWAYS = range(213302, 213305)                # steps back, left and right: none of them counters a thrust
 STRUCK_S = 0.7                                  # a blow of Wolf's lands, or is thrown back, this long after its beginning at most
+KICKED_S = 0.75                                 # a kick lands this long after its beginning at most
+LOCKED_S = 0.3                                  # the lock-on shows this long after its key at most
 CLASH = dict.fromkeys(range(50140000, 50160000), "clash")           # his guard or deflect throws Wolf's sword back
 # What Wolf begins, by its animation. The steps up from the ground are steps too; the second part of a blow is no beginning.
 BEGAN = {a: "step" for a, (_, cls, _) in responses.wolf_classes().items() if cls == "step"} | \
     {a: "attack" for a, (state, cls, _) in responses.wolf_classes().items() if cls.startswith("own_attack") and "Release" not in state} | \
-    CLASH | dict.fromkeys((201000, 201001, *range(201100, 201108)), "jump")
+    CLASH | dict.fromkeys((201000, 201001, *range(201100, 201108)), "jump") | {213100: "kick"} | dict.fromkeys(BOUNCE, "bounce")
 # His full HP tells the difficulty: 2,556 times the game's two factors for the save's state (SpEffect 7986-7993). The first was read
 # from the game itself in A2's fight; the other three are computed.
 SAVES = {22141: "双难（护符交还，钟鬼敲响）", 18211: "护符交还，没有敲钟", 17923: "护符在身，钟鬼敲响", 14377: "普通（护符在身，没有敲钟）"}
@@ -63,8 +65,8 @@ def fight(reader, finger, log, stop, clock=time.perf_counter):
             finger.press(blow.key, blow.way, button(blow.answer))
         else:
             act, why = attacker.step()
-            if act == "attack":
-                finger.press((), why, "attack")
+            if act not in ("", "walk"):
+                finger.press((), why, act)
             finger.walk(act == "walk")
         writer.writerows(dict(r, age_ms=age) for r in rows)
     finger.walk(False)
@@ -82,7 +84,7 @@ def difficulty(log):
 
 
 def moved(log):
-    """What Wolf began in the recording: [(when, "step", "jump", "attack" or "clash", the animation)]"""
+    """What Wolf began in the recording: [(when, "step", "jump", "attack", "clash", "kick" or "bounce", the animation)]"""
     out, before = [], []
     with open(log, encoding="utf-8", newline="") as f:
         for r in csv.DictReader(f):
@@ -99,29 +101,45 @@ def analysed(log):
 
 
 def fought(log, presses):
-    """One row for every fight: how long it took, whether he was beaten, how often Wolf lost HP, and what came of the program's own blows."""
+    """One row for every fight: how long it took, whether he was beaten, how often Wolf lost HP, and what came of the program's own blows
+    and kicks."""
     zero, boss, hp, hurt, broken = None, [], 0, [], []
     with open(log, encoding="utf-8", newline="") as f:
         for r in csv.DictReader(f):
             zero = float(r["t_perf"]) if zero is None else zero
             if r["entity"] == str(ENTITY) and r["raw"]:
                 t, now, left = float(r["t_perf"]), fights.entries(r["raw"]), int(r["hp"] or 0)
-                broken += [t for a in fights.started(boss, now) if boss and a in DOWN]
+                broken += [t for a in fights.started(boss, now) if boss and a in BROKEN]
                 hurt += [t] if 0 < left < hp else []
                 boss, hp = now, left
-    moves, blows = moved(log), []
-    for p in presses:
-        if p["key"] == "attack" and "down" in p:
-            blows += [m[0] for m in moves if m[1] == "attack" and MOVE_S[0] <= m[0] - p["down"][0] <= MOVE_S[1]][:1]
-    clashes = [m[0] for m in moves if m[1] == "clash"]
+    moves = moved(log)
+
+    def when(what):
+        return [m[0] for m in moves if m[1] == what]
+
+    def ours(what, key):
+        """Those that one of the program's presses began."""
+        downs = [p["down"][0] for p in presses if p["key"] == key and "down" in p]
+        return [t for t in when(what) if any(MOVE_S[0] <= t - d <= MOVE_S[1] for d in downs)]
+    blows, kicks, clashes, bounces = ours("attack", "attack"), ours("kick", "jump"), when("clash"), when("bounce")
     out = []
     for n, f in enumerate(analysed(log), 1):
         start, end = zero + f.start_s, zero + f.start_s + f.duration_s
         came = Counter("hurt" if any(t < x <= t + STRUCK_S for x in hurt) else "clash" if any(t < x <= t + STRUCK_S for x in clashes) else "missed"
                        for t in blows if start <= t <= end)
         out.append({"fight": n, "seconds": round(f.duration_s, 1), "won": f.won, "drops": len(f.hp_drops),
-                    "broken": sum(start <= t <= end for t in broken), **came})
+                    "broken": sum(start <= t <= end for t in broken), "kicks": sum(start <= t <= end for t in kicks),
+                    "landed": sum(start <= t <= end and any(t < x <= t + KICKED_S for x in bounces) for t in kicks), **came})
     return out
+
+
+def lock_key_dead(log, presses):
+    """Whether the lock-on key went down again and again and hardly ever locked on. Once can be the owner's doing: it goes down every
+    .3 s until somebody does."""
+    downs = [p["down"][0] for p in presses if p["key"] == "lock" and "down" in p]
+    with open(log, encoding="utf-8", newline="") as f:
+        held = [float(r["t_perf"]) for r in csv.DictReader(f) if r["entity"] == str(ENTITY) and r["locked"] == "1"]
+    return len(downs) >= 5 and sum(any(0 < t - d <= LOCKED_S for t in held) for d in downs) < len(downs) / 5
 
 
 def results(log, presses, blows):
@@ -181,10 +199,10 @@ def reason(r):
 
 
 def tell_fights(rows):
-    return "\n".join(f"第 {r['fight']} 局：{r['seconds'] // 60:.0f} 分 {r['seconds'] % 60:.0f} 秒，{'赢了' if r['won'] else '没有打完或没有赢'}，"
+    return "\n".join(f"第 {r['fight']} 局：{round(r['seconds']) // 60} 分 {round(r['seconds']) % 60} 秒，{'赢了' if r['won'] else '没有打完或没有赢'}，"
                      f"{'掉血 ' + str(r['drops']) + ' 次' if r['drops'] else '一次都没掉血'}。"
                      f"程序出刀 {sum(r.get(k, 0) for k in ('hurt', 'clash', 'missed'))} 次：砍中 {r.get('hurt', 0)}，被他挡开 {r.get('clash', 0)}，"
-                     f"落空 {r.get('missed', 0)}。打破架势 {r['broken']} 次。" for r in rows)
+                     f"落空 {r.get('missed', 0)}。踩头 {r['kicks']} 次，踩中 {r['landed']} 次。打破架势 {r['broken']} 次。" for r in rows)
 
 
 def tell(rows):
@@ -234,12 +252,13 @@ def main(argv):
     if not keys_tried():
         print("请先双击桌面上的“试按键”，通过以后再来打。")
         return 1
-    print("请先确认：要打的是巴流弦一郎；战技已经卸下；键盘设置没有动过（试按键时的那一套）。\n"
-          "  1. 按回车，切回只狼，用手柄进场，锁定他，然后放下手柄，也别碰键盘和鼠标。\n"
-          "     从锁定的那一刻起，走位、出刀、防御、垫步、跳跃和忍杀都由程序来。\n"
-          "  2. 不用喝药。要是狼倒下了，你来复活，重新锁定，再放下手柄。\n"
-          "  3. 锁定丢了，程序就什么都不按。你重新锁定，它会接着打。\n"
-          "  4. 想随时停下，切回这个窗口就行，它不会再按。按回车就结束，等几秒看结果。\n")
+    print("请先确认：要打的是巴流弦一郎；战技已经卸下；键盘设置里“锁定”改成了 I，其余没有动过（试按键时的那一套）。\n"
+          "  1. 按回车，切回只狼，用手柄进场，然后放下手柄，也别碰键盘和鼠标。\n"
+          "     从他出现的那一刻起，锁定、走位、出刀、防御、垫步、跳跃和两次忍杀都由程序来。\n"
+          "  2. 要是他走到面前了还没有锁定，就是锁定键没有生效。你自己锁定一下，程序会接着打。\n"
+          "  3. 不用喝药。要是狼倒下了，你来复活，再放下手柄。\n"
+          "  4. 想随时停下，切回这个窗口就行，它不会再按（取消锁定停不下来，它会自己锁回去）。\n"
+          "     按回车就结束，等几秒看结果。\n")
     input("准备好后按回车开始。")
     ctypes.WinDLL("winmm").timeBeginPeriod(1)
     folder = po.new_folder("-defend")
@@ -261,6 +280,8 @@ def main(argv):
     (folder / "results.json").write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
     (folder / "fights.json").write_text(json.dumps(all_fights), encoding="utf-8")
     print(f"难度：{difficulty(log)}\n{tell_fights(all_fights)}\n{tell(rows)}")
+    if lock_key_dead(log, finger.done):
+        print("程序按了很多次锁定键，几乎都没有反应。请到键盘设置里确认“锁定”是 I。")
     if finger.gone:
         print("保底进程中途退出了，所以程序提前停下，没有再按键。")
     print("回到 Claude 那边说一声“跑完了”就行。")

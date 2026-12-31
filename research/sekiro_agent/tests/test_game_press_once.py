@@ -122,8 +122,8 @@ def test_without_the_hand_or_without_rest_it_gives_up(monkeypatch, plan, progres
 
 @pytest.mark.parametrize("words, ends, result, sent", [
     (b"DU", True, "released in time", []), (b"DUDU", True, "released in time", []), (b"DDDUDU", True, "released in time", []),
-    (b"D", True, "released here", ["up"] * 6), (b"DUD", True, "released here", ["up"] * 6),
-    (b"D", False, "released here", ["up"] * 6), (b"DDD", False, "released here", ["up"] * 6), (b"", True, "nothing was pressed", [])])
+    (b"D", True, "released here", ["up"] * 7), (b"DUD", True, "released here", ["up"] * 7),
+    (b"D", False, "released here", ["up"] * 7), (b"DDD", False, "released here", ["up"] * 7), (b"", True, "nothing was pressed", [])])
 def test_the_second_process_releases_when_the_first_dies_or_stalls(tmp_path, words, ends, result, sent):
     r, w = os.pipe()
     os.write(w, words)
@@ -148,20 +148,21 @@ def test_a_key_held_longer_stays_down_only_while_the_second_process_hears_of_it(
         time.sleep(0.02)
     assert key.sent == [] and second.is_alive()
     second.join(5)                                          # nothing more is said: it steps in by itself
-    assert key.sent == ["up"] * 6 and not second.is_alive()
+    assert key.sent == ["up"] * 7 and not second.is_alive()
     os.close(w)
 
 
-def test_a_step_back_is_two_keys_the_first_one_first():
+@pytest.mark.parametrize("which", ["back", "forward"])
+def test_a_step_back_or_forward_is_two_keys_the_first_one_first(which):
     sim, sent = Sim(), []
     sim.send = lambda up, key: sent.append((key, "up" if up else "down", round(sim.t, 3))) or 1
-    down, up, looks = po.press_once(sim, sim, sim, sim.clock, sim.sleep, which="step back")
-    assert [x[:2] for x in sent] == [("back", "down"), ("step", "down"), ("step", "up"), ("back", "up")]
+    down, up, looks = po.press_once(sim, sim, sim, sim.clock, sim.sleep, which=f"step {which}")
+    assert [x[:2] for x in sent] == [(which, "down"), ("step", "down"), ("step", "up"), (which, "up")]
     assert sent[1][2] - sent[0][2] == pytest.approx(po.LEAD_S, abs=.002) and up[0] - down[0] == pytest.approx(po.HOLD_S, abs=.001)
     assert po.LEAD_S == defend.LEAD_S and po.LEAD_S + po.HOLD_S < po.CAP_S
 
 
-def test_only_the_six_keys_by_their_position_can_be_sent():
+def test_only_the_seven_keys_by_their_position_can_be_sent():
     events = []
 
     class User32:
@@ -172,8 +173,8 @@ def test_only_the_six_keys_by_their_position_can_be_sent():
     key = po.Keyboard(User32())
     assert key.send(up=False) == key.send(up=True) == 1
     assert events == [(1, 40, 1, 0, 0x25, 0x8), (1, 40, 1, 0, 0x25, 0xA)] and ctypes.sizeof(po._Input) == 40
-    for which in ("jump", "step", "attack", "forward", "back"):
+    for which in ("jump", "step", "attack", "forward", "back", "lock"):
         key.send(up=False, key=which)
-    assert [e[4] for e in events[2:]] == [0x24, 0x26, 0x16, 0x11, 0x1F] and len(po.KEYS) == 6       # J, L, U, W, S
+    assert [e[4] for e in events[2:]] == [0x24, 0x26, 0x16, 0x11, 0x1F, 0x17] and len(po.KEYS) == 7     # J, L, U, W, S, I
     with pytest.raises(KeyError):
         key.send(up=False, key="heal")

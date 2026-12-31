@@ -1,10 +1,11 @@
-"""When Wolf strikes, walks up and gives the deathblow (attack.py), and the table of openings behind it. In the simulated fight he stands
-and guards, strikes back as soon as he ever did in a recorded one, or attacks by himself; no swing may cost an answer. No game, no key."""
+"""When Wolf strikes, walks up, kicks, gives the deathblow and locks on (attack.py), and the table of openings behind it. In the simulated
+fight he stands and guards, strikes back as soon as he ever did in a recorded one, or attacks by himself; no swing and no kick may cost an
+answer. No game, no key."""
 from collections import Counter
 import csv
 import math
 
-from arena import Arena, F, PARRIES
+from arena import AIRBORNE, BOUNCE, IDLE, KICK, Arena, F, PARRIES
 import pytest
 from research.sekiro_agent import attack, defend, opening_table
 
@@ -15,7 +16,16 @@ REPLIES = [(8400, 3068), (8401, 3030), (8400, 3076), (8500, 3050), (8501, 3063),
 
 
 def swings(a):
-    return [p for p in a.done if p["key"] == "attack"]
+    return pressed(a, "attack")
+
+
+def pressed(a, *keys):
+    return [p for p in a.done if p["key"] in keys]
+
+
+def begun(a, *anims):
+    """When Wolf began one of these, from the log itself."""
+    return [round(t, 3) for t, anim in a.acts if anim in anims]
 
 
 def spans():
@@ -95,11 +105,72 @@ def test_he_does_not_walk_while_a_blow_is_about_to_come():
 
 
 @pytest.mark.parametrize("why", ["unlocked", "focus"])
-def test_nothing_goes_down_when_he_is_not_locked_or_the_game_not_in_front(why):
+def test_nothing_goes_down_when_the_game_is_not_in_front_and_only_the_lock_on_when_he_is_not_locked(why):
     no = lambda t: t > 4.0                      # noqa: E731
     a = Arena([(1.0, STANDS, 20.0)], dist=lambda t: 2.0 if t > 2 else 6.0, **({"locked": no} if why == "unlocked" else {"front": no}))
     a.run(attacks=True, end=6.0)
-    assert min(p["down"][0] for p in a.done) > 4.0 and a.walks == []
+    assert min(p["down"][0] for p in swings(a)) > 4.0 and a.walks == []
+    before = [p["key"] for p in a.done if p["down"][0] < 4.0]
+    assert before == [] if why == "focus" else set(before) == {"lock"} and len(before) >= 10
+
+
+# ---- nobody is locked on
+
+def comes_up(a, start=25.0):
+    """He walks up from 25 m as he did in the recordings, and each step of Wolf's makes it 3 m less."""
+    return lambda t: max(2.0, start - 5.0 * max(0.0, t - 1.0) - 3.0 * len([p for p in pressed(a, "step forward") if p["down"][0] < t]))
+
+
+@pytest.mark.parametrize("reach, keys", [(30.0, ["lock"]), (21.4, ["lock", "step forward", "lock"]), (16.0, ["lock", "step forward"] * 2 + ["lock"])])
+def test_he_locks_on_by_himself_and_steps_forward_where_that_is_too_far(reach, keys):
+    a = Arena([(0.0, STANDS, 60.0)], wolf=[(0.0, 700010), (1.0, IDLE)], locked=[False], lock_m=reach)
+    a.dist = comes_up(a)
+    a.run(attacks=True, end=9.0)
+    mine = pressed(a, "lock", "step forward")
+    free = begun(a, IDLE)[0]
+    assert [p["key"] for p in mine] == keys and a.lock == [True] and free <= mine[0]["down"][0] < free + .05
+    for p, q in zip(mine, mine[1:]):
+        wait = attack.LOCK_S + defend.LEAD_S if p["key"] == "lock" else attack.STEP_WAIT_S - defend.LEAD_S
+        assert q["down"][0] - p["down"][0] == pytest.approx(wait, abs=.02)
+    assert all(p["down"][0] > mine[-1]["down"][0] for p in swings(a)) and len(a.strikes) >= 5
+
+
+def test_with_a_dead_key_he_goes_on_as_soon_as_the_owner_locks_on():
+    a = Arena([(0.0, STANDS, 60.0)], locked=lambda t: t > 6.0)
+    a.dist = comes_up(a)
+    a.run(attacks=True, end=9.0)
+    keys = [p["key"] for p in a.done if p["down"][0] < 6.0]
+    far = [p["down"][0] for p in pressed(a, "step forward")]
+    assert set(keys) == {"lock", "step forward"} and keys.count("lock") >= 8 and 1 <= len(far) <= 3 and min(map(a.dist, far)) > attack.LOCK_M - 3.1
+    assert all(p["down"][0] < 6.1 for p in pressed(a, "lock", "step forward")) and swings(a)[0]["down"][0] < 6.1 + attack.AGAIN_S
+
+
+def test_a_lost_lock_comes_back_at_once_and_is_not_taken_off_again():
+    a = Arena([(0.0, STANDS, 60.0)], locked=[True])
+    frames, cut = a.frames, [3.0, 5.0]
+
+    def losing(end=None):
+        for rows, timing in frames(end):
+            if cut and a.t >= cut[0]:
+                cut.pop(0)
+                a.lock[0] = False
+            yield rows, timing
+    a.frames = losing
+    a.run(attacks=True, end=8.0)
+    assert [p["down"][0] for p in pressed(a, "lock")] == pytest.approx([3.0 + attack.LOST_S, 5.0 + attack.LOST_S], abs=.03) and a.lock == [True]
+
+
+def test_a_reading_of_the_lock_that_slips_presses_nothing():
+    a = Arena([(0.0, STANDS, 60.0)], locked=lambda t: not 3.0 <= t < 3.0 + attack.LOST_S - .01)
+    a.run(attacks=True, end=5.0)
+    assert not pressed(a, "lock", "step forward") and len(swings(a)) >= 4
+
+
+@pytest.mark.parametrize("scene", [700010, 110030, 228511700])
+def test_no_lock_on_in_a_scene_or_while_he_gets_up_from_the_dead(scene):
+    a = Arena([(0.0, STANDS, 60.0)], wolf=[(0.5, scene)], locked=lambda t: t < 0.5)
+    a.run(attacks=True, end=0.5 + min(1.0, defend.GUARDS[scene][0][-1][1]))
+    assert not pressed(a, "lock", "step forward")
 
 
 # ---- when he attacks
@@ -136,15 +207,63 @@ def test_a_swing_is_not_begun_out_of_his_known_openings():
     assert len(his) > 5 and all(any(lo <= age <= hi + .01 for lo, hi in attack.OPENINGS[anim]) for anim, age in his)
 
 
+# ---- he sweeps, and Wolf has jumped
+
+@pytest.mark.parametrize("sweep", [3007, 3067])
+@pytest.mark.parametrize("reels", [8050, 8051, None])
+def test_a_jump_over_a_sweep_goes_on_to_a_kick_and_a_blow_in_the_air(sweep, reels):
+    for seed in range(4):
+        a = Arena([(1.0, sweep), (1.0 + defend.BLOWS[sweep][0][1] + 2.2, 3004)], seed=seed, reels=[reels], dist=lambda t: 1.5)
+        a.run(attacks=True)
+        jump, kick = pressed(a, "jump")
+        off, = begun(a, AIRBORNE)
+        assert not LOST & {m[3] for m in a.met} and (a.met[0][3], len(a.met)) == ("jumped", 3), a.met
+        assert kick["branch"] == "kick" and begun(a, KICK) == [pytest.approx(off + attack.KICK_S[0], abs=1.5 * F)]
+        assert len(a.kicks) == 1 and begun(a, 50308000) == [pytest.approx(begun(a, BOUNCE)[0] + .7, abs=2 * F)] or reels is None
+
+
+def test_a_kick_that_misses_costs_no_answer_and_none_is_tried_from_too_far():
+    for seed in range(6):                       # his next blow comes as soon as one ever did
+        script = [(1.0, 3067), (1.0 + 1.067 + 1.25 - defend.BLOWS[3000][0][1], 3000)]
+        a = Arena(script, seed=seed, dist=lambda t: 1.5 if t < 2.3 else 4.0)
+        a.run(attacks=True)
+        assert len(begun(a, KICK)) == 1 and not a.kicks and [m[3] for m in a.met] == ["jumped", "deflect"], a.met
+        a = Arena(script, seed=seed, dist=lambda t: 4.0 if t < 3 else 2.0)
+        a.run(attacks=True)
+        assert len(pressed(a, "jump")) == 1 and [m[3] for m in a.met] == ["jumped", "deflect"]
+
+
+def test_a_jump_over_nothing_is_no_reason_to_kick():
+    a = Arena([(1.0, STANDS, 20.0)], wolf=[(2.0, 201001)])
+    a.run(attacks=True, end=4.0)
+    assert not pressed(a, "jump") and not [p for p in swings(a) if 2.0 < p["down"][0] < 2.9]
+
+
 # ---- his posture is broken
 
 @pytest.mark.parametrize("anim", attack.DOWN)
 def test_the_deathblow_is_asked_for_in_time_and_again_until_it_comes(anim):
     a = Arena([(1.0, 3000), (2.6, anim)], seed=1, dist=lambda t: 1.6)
-    a.run(attacks=True, end=4.5)
+    a.run(attacks=True, end=5.0)
     asked = [(p["down"][0] - 2.6, p["branch"]) for p in swings(a) if p["down"][0] > 2.6]
     assert attack.DOWN[anim] - defend.LATENCY - F <= asked[0][0] < attack.DOWN[anim] and {why for _, why in asked} == {"deathblow"}
     assert len(asked) >= 5 and all(-1e-6 < b - a - attack.AGAIN_S < .02 for (a, _), (b, _) in zip(asked, asked[1:]))
+
+
+def test_the_last_blow_needs_no_lock_on():
+    a = Arena([(1.0, 20200)], locked=lambda t: t < 1.2, dist=lambda t: 1.8)
+    a.run(attacks=True, end=3.0)
+    assert {(p["key"], p["branch"]) for p in a.done if p["down"][0] > 1.0} == {("attack", "deathblow")}
+    assert attack.DOWN[20200] - defend.LATENCY - F <= min(p["down"][0] for p in a.done if p["down"][0] > 1.0) - 1.0 < attack.DOWN[20200]
+
+
+def test_a_kick_that_breaks_his_posture_is_followed_by_the_deathblow_from_the_air():
+    a = Arena([(1.0, 3007)], reels=[8300], dist=lambda t: 1.9)      # Wolf is above him: nearer than 1.7 m he never is
+    a.run(attacks=True, end=5.0)
+    landed, = a.kicks
+    after = [p for p in a.done if landed < p["down"][0] < landed + .7]          # the recorded ones were taken .5 to .6 s after it
+    assert {(p["key"], p["branch"]) for p in after} == {("attack", "deathblow")} and not [on for t, on in a.walks if on and landed < t < landed + .7]
+    assert len(after) == 3 and after[0]["down"][0] < landed + attack.DOWN[8300]
 
 
 def test_after_his_own_swing_broke_it_wolf_walks_up_to_him_first():
@@ -158,6 +277,7 @@ def test_after_his_own_swing_broke_it_wolf_walks_up_to_him_first():
 def test_what_wolf_is_doing_decides_whether_the_key_is_worth_pressing():
     assert attack.may_swing(0, 0.0, 5.0) and not attack.may_swing(50150000, 0.0, 0.2) and attack.may_swing(50150000, 0.0, 0.45)
     assert not attack.may_swing(50300000, 0.0, 0.1) and not attack.may_swing(228510100, 0.0, 0.5)
-    in_the_air, landed = (201001, 201011, 201050), 201040
-    assert not any(attack.may_swing(a, 0.0, 0.5) for a in in_the_air) and attack.may_swing(landed, 0.0, 0.2)
+    in_the_air, landed = (201001, 201011, 201050, KICK), 201040
+    assert not any(attack.may_swing(a, 0.0, 0.7) for a in in_the_air) and attack.may_swing(landed, 0.0, 0.2)
+    assert not attack.may_swing(BOUNCE, 0.0, 0.6) and attack.may_swing(BOUNCE, 0.0, 0.7)
     assert not attack.opening(3009, 1.0) and attack.opening(STANDS, 3.0) and not math.isinf(attack.SWING_M)

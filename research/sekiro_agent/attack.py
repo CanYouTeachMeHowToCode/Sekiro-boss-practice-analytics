@@ -1,5 +1,5 @@
-"""When Wolf strikes at the Way of Tomoe, walks up to him and gives the deathblow (A5). Asked at every sample at which the defence
-(defend.py) has nothing to press. No key code here.
+"""When Wolf strikes at the Way of Tomoe, walks up to him, kicks off his head and gives the deathblow, and how he locks on to him (A5).
+Asked at every sample at which the defence (defend.py) has nothing to press. No key code here.
 
 As hard as it goes without costing an answer (the owner, 2026-12-31: as strong as possible first, and less where it costs a guard):
 Wolf strikes whenever the game lets him and the boss is within reach, except where in some recorded play of what the boss is doing
@@ -10,7 +10,7 @@ import csv
 import math
 from pathlib import Path
 
-from .defend import FRAME, FREE_S, LATENCY, ON_FOOT, SWINGS
+from .defend import ANSWER, FRAME, FREE_S, LATENCY, MOVES, ON_FOOT, SWINGS
 from sekiro_analysis.gamelog import responses
 
 with open(Path(__file__).with_name("openings.csv"), encoding="utf-8") as _f:
@@ -22,16 +22,28 @@ with open(Path(__file__).with_name("openings.csv"), encoding="utf-8") as _f:
 SWING_M, CHAIN_M = 3.3, 2.6
 CHAINS = {50300020, 50300030} | {a for a, (state, cls, _) in responses.wolf_classes().items()
                                  if cls in ("own_attack", "own_attack_deflected") and "Release" in state}
-# No blow in the air: another follows it, and one more on landing. A landing itself is over in .05 s.
-AIR = {a for a, (state, cls, _) in responses.wolf_classes().items() if cls in ("jump", "jump_kick") and not state.startswith("Land")}
+# Over a sweep a second jump kicks him in the head: 340 posture, as much as two deflects, and he reels. Of the kicks begun within .14 s after Wolf
+# left the ground 26 in 31 landed, of the later ones 43 in 45, all 19 between .19 and .31 s among them; the one from more than 3.5 m did not. Wolf
+# lost no HP in the 2 s after any of the 102 recorded jumps. A kick throws him up again, and a blow of his from there met him 54 times in 59, from
+# up to 3.8 m.
+RISING, BOUNCE = {201010, 201011, *range(201110, 201118)}, range(213110, 213116)
+KICK_S, KICK_M, BOUNCE_M = (0.2, 0.3), 3.5, 3.8
+# No other blow in the air. A landing itself is over in .05 s.
+AIR = {a for a, (state, cls, _) in responses.wolf_classes().items()
+       if cls in ("jump", "jump_kick") and not state.startswith("Land") and a not in BOUNCE}
 STEP_S, STEP_EXTRA_S = 0.7, 0.2     # a swing out of a step takes this much longer than any other
 AGAIN_S = 0.25                      # a press that did nothing is given up after this
 STAND_S = 0.35                      # no walking when a blow is this near: the stick is at rest for a step into a thrust
 # His posture is broken: from when the key gives the deathblow. After a deflect or a Mikiri the game itself draws Wolf in and waits for the
 # key; the recorded deathblows began from .28 and .52 s on, and one not asked for within 1 s was lost. After his own swing Wolf has to be near:
-# they began from .12 s on, from up to 1.65 m.
-DOWN = {12100: 0.25, 13100: 0.45, 8300: 0.12}
+# they began from .12 s on, from up to 1.65 m. After a kick the key draws him in from the air (13500), and gives the deathblow .45 s later. That
+# leaves him 1 HP and one more scene (20200), in which he waits for the last blow: the 16 recorded ones began from 1.10 s on.
+BROKEN = {12100: 0.25, 13100: 0.45, 8300: 0.12}
+DOWN = BROKEN | {13500: 0.4, 20200: 1.0}
 KILL_M = 1.7
+# Nobody is locked on. The key goes down once that has been so for LOST_S and Wolf can move. If it does nothing for LOCK_S, he steps to where the
+# camera looks, and it goes down again STEP_WAIT_S later; nearer than LOCK_M without the step. In the recordings it worked from up to 21.4 m.
+LOST_S, LOCK_S, STEP_WAIT_S, LOCK_M = 0.1, 0.3, 0.5, 12.0
 
 
 def opening(anim, age, extra=0.0):
@@ -39,35 +51,46 @@ def opening(anim, age, extra=0.0):
     return any(a <= age and age + extra <= b for a, b in OPENINGS.get(anim, ()))
 
 
+def taken(spans, anim, start, now):
+    """Whether the game takes a key from Wolf's animation if it goes down now: spans is SWINGS or MOVES, for a swing or a step."""
+    return anim in ON_FOOT or any(start + a + FRAME - LATENCY <= now < start + b for a, b in spans.get(anim, ()))
+
+
 def may_swing(anim, start, now):
-    """Whether the game takes a swing from Wolf's animation if the key goes down now."""
-    return anim in ON_FOOT or anim not in AIR and any(start + a + FRAME - LATENCY <= now < start + b for a, b in SWINGS.get(anim, ()))
+    return anim not in AIR and taken(SWINGS, anim, start, now)
 
 
 class Attacker:
     def __init__(self, defender):
-        self.defender, self.struck = defender, -math.inf        # when the attack key last went down
+        self.defender, self.struck = defender, -math.inf        # when a key of its own last went down
+        self.lost, self.wait, self.tried = math.inf, -math.inf, False   # unlocked since; no lock-on before; did the last one do nothing?
 
     def step(self):
-        """("attack" or "walk" or "", why)"""
+        """(what to press: "attack", "jump", "lock" or "step forward", or "walk", or "", why)"""
         d = self.defender
         _, _, wolf, _, ms, far = d.seen
-        blocked = d._blocked(*d.seen, math.inf)
-        if blocked:
+        blocked, now, (anim, start) = d._blocked(*d.seen, math.inf), d.last + ms / 1000, d.his
+        if blocked != "unlocked":
+            self.lost, self.tried = math.inf, False
+        elif anim not in DOWN:                          # a deathblow needs no lock-on
+            return self._lock_on(now, wolf, far)
+        if blocked not in ("", "unlocked"):
             return "", blocked
-        now, (anim, start), began = d.last + ms / 1000, d.his, d.clocks["wolf"][1]
+        began = d.clocks["wolf"][1]
         ready = now >= self.struck + AGAIN_S and (d.pressed is None or now >= d.pressed + FREE_S)
         if anim in DOWN:
-            if anim == 8300 and far > KILL_M:
+            if anim == 8300 and far > KILL_M and wolf.anim not in BOUNCE:
                 return "walk", "deathblow"
             if not ready or now - start < DOWN[anim] - LATENCY:
                 return "", "deathblow"
-            self.struck = d.pressed = now               # one key at a time: the next one waits until this one is up
-            return "attack", "deathblow"
+            return self._press("attack", "deathblow", now)
+        if ANSWER.get(anim) == "jump" and wolf.anim in RISING and self.struck < began and far <= KICK_M \
+                and began + KICK_S[0] <= now + LATENCY <= began + KICK_S[1] and ready:
+            return self._press("jump", "kick", now)
         coming = [b for b in d.open if not b.off and not b.met]
         if any(b.pressed is not None or b.opens <= now for b in coming):
             return "", "blow"
-        reach = CHAIN_M if wolf.anim in CHAINS else SWING_M
+        reach = BOUNCE_M if wolf.anim in BOUNCE else CHAIN_M if wolf.anim in CHAINS else SWING_M
         if far > reach:
             return ("", "blow") if any(b.lo - now < STAND_S for b in coming) else ("walk", "far")
         after_step = STEP_EXTRA_S * (responses.wolf_class(wolf.anim) == "step" and now - began < STEP_S)
@@ -75,5 +98,18 @@ class Attacker:
             return "", "no opening"
         if not ready or not may_swing(wolf.anim, began, now):
             return "", wolf.state
-        self.struck = d.pressed = now
-        return "attack", "swing"
+        return self._press("attack", "swing", now)
+
+    def _press(self, key, why, now):
+        self.struck = self.defender.pressed = now       # one key at a time: the next one waits until this one is up
+        return key, why
+
+    def _lock_on(self, now, wolf, far):
+        """He is there and everything else is as it should be, but nobody is locked on."""
+        self.lost, stepping = min(self.lost, now), self.tried and far > LOCK_M
+        free = taken(MOVES, wolf.anim, self.defender.clocks["wolf"][1], now) if stepping else \
+            wolf.anim in ON_FOOT or wolf.state not in ("busy", "unknown")           # not in a scene, nor getting up from the dead
+        if not free or now < max(self.lost + LOST_S, self.wait):
+            return "", "unlocked"
+        self.tried, self.wait = not stepping, now + (STEP_WAIT_S if stepping else LOCK_S)
+        return self._press("step forward" if stepping else "lock", "unlocked", now)

@@ -1,4 +1,5 @@
-"""Press every key of the fight program three times in Sekiro: does the game take them, and how soon does Wolf begin?
+"""Press the keys of the fight program three times each in Sekiro: does the game take them, and how soon does Wolf begin? All but the
+lock-on, which shows only with an enemy there.
 
     python try_keys.py              started by the owner, in person; --check only looks, and presses nothing
 

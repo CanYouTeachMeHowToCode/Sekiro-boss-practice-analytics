@@ -11,8 +11,8 @@ It presses once, and only while the game's window is in front. A second process 
 releases it if this one dies or takes too long. The game gives no receipt; the evidence is Wolf: raising his guard shows
 that the press arrived, lowering it that the release did.
 
-The other programs here use its parts. Together they know six keys, each by the owner's leave: K for the guard, since
-2026-12-30 J for the jump and L for the step, since 2026-12-31 U for the attack, W forward and S back.
+The other programs here use its parts. Together they know seven keys, each by the owner's leave: K for the guard, since
+2026-12-30 J for the jump and L for the step, since 2026-12-31 U for the attack, W forward, S back and I for the lock-on.
 """
 import ctypes
 import gc
@@ -27,8 +27,8 @@ import time
 
 REPO = Path(__file__).resolve().parents[3]
 KEYS = {"guard": 0x25, "jump": 0x24, "step": 0x26,      # K, J, L: scan codes, their positions on the keyboard
-        "attack": 0x16, "forward": 0x11, "back": 0x1F}  # U, W, S
-TOGETHER = {"step back": ("back", "step")}              # S goes down first, LEAD_S before L; both come up together
+        "attack": 0x16, "forward": 0x11, "back": 0x1F, "lock": 0x17}    # U, W, S, I
+TOGETHER = {"step back": ("back", "step"), "step forward": ("forward", "step")}     # S or W goes down LEAD_S before L; both come up together
 LEAD_S = 0.020
 SCANCODE, KEYUP = 0x8, 0x2
 HOLD_S = 0.050              # as in the own-window tests
@@ -55,7 +55,7 @@ class _Input(ctypes.Structure):
 
 
 class Keyboard:
-    """The six KEYS and nothing else, by their position on the keyboard, the way games read them."""
+    """The seven KEYS and nothing else, by their position on the keyboard, the way games read them."""
 
     def __init__(self, user32=None):
         self.user32 = user32 or ctypes.WinDLL("user32")
@@ -66,7 +66,7 @@ class Keyboard:
 
 
 def go_down(key, which, clock, sleep):
-    """The key goes down, or the two of a step back. Returns (start, end, events accepted by Windows) of the last one's call."""
+    """The key goes down, or the two of a step back or forward. Returns (start, end, events accepted by Windows) of the last one's call."""
     *first, last = TOGETHER.get(which, (which,))
     for k in first:
         key.send(up=False, key=k)

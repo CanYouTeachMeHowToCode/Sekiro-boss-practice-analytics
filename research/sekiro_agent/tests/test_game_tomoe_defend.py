@@ -41,14 +41,33 @@ def test_the_programs_own_blows_are_counted_with_what_came_of_them(tmp_path):
     presses = sum("down" in p and p["key"] == "attack" for p in a.done)
     assert len(rows) >= 12 and {(r["what"], r["by"]) for r in rows} == {("deflect", "program")}
     assert fight["clash"] >= 8 and presses - 1 <= fight["clash"] + fight["missed"] <= presses and "hurt" not in fight
-    assert (fight["won"], fight["broken"], fight["drops"], fight["seconds"]) == (False, 0, 0, pytest.approx(20, abs=.1))
+    assert (fight["won"], fight["broken"], fight["drops"], fight["kicks"], fight["seconds"]) == (False, 0, 0, 0, pytest.approx(20, abs=.1))
     assert f"程序出刀 {fight['clash'] + fight['missed']} 次：砍中 0，被他挡开 {fight['clash']}，落空 {fight['missed']}。" in game.tell_fights([fight])
 
 
 def test_a_won_fight_is_told_so_and_a_blow_that_cost_him_hp_counts_as_one():
-    fight = {"fight": 1, "seconds": 125.2, "won": True, "broken": 1, "hurt": 7, "clash": 9, "drops": 0}
-    assert game.tell_fights([fight]) == "第 1 局：2 分 5 秒，赢了，一次都没掉血。程序出刀 16 次：砍中 7，被他挡开 9，落空 0。打破架势 1 次。"
-    assert "赢了，掉血 3 次。" in game.tell_fights([fight | {"drops": 3}])
+    fight = {"fight": 1, "seconds": 125.2, "won": True, "broken": 1, "hurt": 7, "clash": 9, "drops": 0, "kicks": 3, "landed": 2}
+    assert game.tell_fights([fight]) == \
+        "第 1 局：2 分 5 秒，赢了，一次都没掉血。程序出刀 16 次：砍中 7，被他挡开 9，落空 0。踩头 3 次，踩中 2 次。打破架势 1 次。"
+    assert "2 分 0 秒，赢了，掉血 3 次。" in game.tell_fights([fight | {"drops": 3, "seconds": 119.7}])
+
+
+def test_kicks_and_what_came_of_them_are_counted_and_the_jump_stays_the_programs(tmp_path):
+    a = Arena([(1.0, 3007), (5.0, 3067), (9.0, 3007), (13.0, 3000)], seed=2, reels=[8050, 8300], dist=lambda t: 1.9 if t < 10.8 else 4.4)
+    rows = play(tmp_path, a)
+    fight, = game.fought(tmp_path / "session.csv", a.done)
+    assert (fight["kicks"], fight["landed"], fight["broken"]) == (3, 2, 1) and len(a.kicks) == 2
+    assert [(r["anim"], r["what"], r["by"]) for r in rows][:3] == [(3007, "jump", "program"), (3067, "jump", "program"), (3007, "jump", "program")]
+    assert "他的下段来了 3 次，程序跳过 3 次。" in game.tell(rows) and "踩头 3 次，踩中 2 次。" in game.tell_fights([fight])
+
+
+@pytest.mark.parametrize("works", [True, False])
+def test_the_owner_is_told_when_the_lock_on_key_did_nothing(tmp_path, works):
+    a = Arena([(1.0, 3000), (5.0, 3000)], locked=[False] if works else lambda t: t > 4.0)       # the owner did it in the end
+    rows = play(tmp_path, a)
+    log = tmp_path / "session.csv"
+    assert game.lock_key_dead(log, a.done) is not works and not game.lock_key_dead(log, [])
+    assert [(r["what"], r["why"]) for r in rows] == [("deflect", "") if works else ("hit", "unlocked"), ("deflect", "")]
 
 
 def test_arrows_are_deflected_counted_apart_and_told(tmp_path):
@@ -106,7 +125,7 @@ def test_the_owners_own_step_and_jump_are_his(tmp_path):
             yield rows, timing
     a.frames = with_his_moves
     rows = play(tmp_path, a)
-    assert a.done == [] and [(r["what"], r["by"]) for r in rows] == [("mikiri", "owner"), ("jump", "owner"), ("dodge", "owner")]
+    assert {p["key"] for p in a.done} == {"lock"} and [(r["what"], r["by"]) for r in rows] == [("mikiri", "owner"), ("jump", "owner"), ("dodge", "owner")]
     text = game.tell(rows)
     assert all(f"是你自己{x}的" in text and f"程序{x} 0 次" in text for x in ("识破", "跳过", "躲开"))
 
@@ -163,7 +182,7 @@ def test_the_owners_own_deflect_is_not_the_programs(tmp_path):
             yield rows, timing
     a.frames = with_his_guard
     row, = play(tmp_path, a)
-    assert a.done == [] and (row["what"], row["by"], row["pressed"]) == ("deflect", "owner", False)
+    assert {p["key"] for p in a.done} == {"lock"} and (row["what"], row["by"], row["pressed"]) == ("deflect", "owner", False)
     assert "是你自己弹开的" in game.tell([row]) and "程序完美弹开 0 下" in game.tell([row])
 
 

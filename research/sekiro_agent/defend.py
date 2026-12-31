@@ -364,9 +364,10 @@ class Defender:
 
     @staticmethod
     def _blocked(frame, rows, wolf, steady, ms, far, reach):
-        """What forbids a press now, or "". Every sample is judged anew."""
+        """What forbids a press now, or "". Every sample is judged anew. "unlocked" is said only where nothing else does: then the
+        lock-on key may go down (attack.py)."""
         actors = [r for r in rows if r.get("who") == "wolf" or r.get("entity") == str(ENTITY)]
-        return ("focus" if frame.fg is not True else "unlocked" if frame.locked.get(ENTITY) is not True
-                else "gap" if not steady else "late" if not 0 <= ms <= shadow.MAX_AGE_S * 1000
+        return ("focus" if frame.fg is not True else "gap" if not steady else "late" if not 0 <= ms <= shadow.MAX_AGE_S * 1000
                 else "dead" if not all(r.get("hp", "").isdecimal() and int(r["hp"]) > 0 for r in actors)
-                else wolf.issue or ("unknown_distance" if far is None else "far" if far > reach else ""))
+                else wolf.issue or ("unknown_distance" if far is None else "far" if far > reach
+                                    else "unlocked" if frame.locked.get(ENTITY) is not True else ""))
