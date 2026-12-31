@@ -103,17 +103,31 @@ def results(log, presses, blows):
                         "response": h.response, "outcomes": list(h.outcomes),
                         "by": None if what not in OWN else "program" if ours else "owner",
                         "arrived": contact and round(contact - opened, 3), "began": began and round(began - opened, 3), "with": anim,
-                        "pressed": bool(plan and plan.pressed), "way": plan.way if plan else "", "why": plan.why if plan else "not seen"})
+                        "pressed": bool(plan and plan.pressed), "way": plan.way if plan else "", "why": plan.why if plan else "not seen",
+                        "late": plan.late if plan else ""})
     return out
 
 
-TOO_CLOSE = "离上一下太近，游戏还不让弹"
 WHY = SHARED | {"staggered": "狼刚挨了打，还动不了", "far": "离得太远", "unlocked": "没有锁定", "focus": "只狼不在最前面", "releasing": "狼在收刀",
-                "gap": "读取中断了一下", "late": "读得太慢", "raised": "上一次举刀还没结束", "penalty": "上一次举刀还没结束", "deflect": TOO_CLOSE,
+                "gap": "读取中断了一下", "late": "读得太慢", "raised": "上一次举刀还没结束", "penalty": "上一次举刀还没结束", "deflect": "离上一下太近，来不及",
                 "ready": "来不及了", "": "他这一下比预计的早", "dead": "已经倒下了"}
 WHAT = {"guard": "只是格挡", "hit": "挨打", "missed him": "没识破，也没碰到狼"}
 OWN = {"deflect": "是你自己弹开的", "mikiri": "是你自己识破的", "jump": "是你自己跳过的"}
 NAMES = {anim: r["move_zh"].split("（")[0] for (_, anim), r in ACTIONS.items()}
+
+
+def reason(r):
+    """Why the program's answer to this one did not come off."""
+    words = WHY | {"deflect": "离上一下太近，狼还动不了"} if r["anim"] in ANSWER else WHY
+    if not r["pressed"]:
+        return words.get(r["why"], "没读清楚")
+    if r["with"] in SIDEWAYS:
+        return "左摇杆没松开，垫步垫歪了"
+    if r["way"] == "after_protection" or r["late"] in ("deflect", "protected"):
+        return "离上一下太近，没赶上"
+    if not r["late"]:
+        return "按了，但没成"
+    return "按晚了" if r["late"] == "ready" else f"{words[r['late']]}，按晚了"
 
 
 def tell(rows):
@@ -138,10 +152,7 @@ def tell(rows):
             lines.append(f"他的{name}来了 {len(came)} 次，程序{done} {sum(came)} 次。")
     lost = [r for r in met if r["by"] != "program"]
     for r in lost[:15]:
-        words = WHY | {"deflect": "离上一下太近，狼还动不了"} if r["anim"] in ANSWER else WHY
-        why = (words.get(r["why"], "没读清楚") if not r["pressed"] else TOO_CLOSE if r["way"] == "after_protection"
-               else "左摇杆没松开，垫步垫歪了" if r["with"] in SIDEWAYS else "按了，但没成")
-        what = OWN[r["what"]] if r["by"] == "owner" else f"{WHAT[r['what']]}（{why}）"
+        what = OWN[r["what"]] if r["by"] == "owner" else f"{WHAT[r['what']]}（{reason(r)}）"
         which = "" if r["anim"] in ANSWER else f"第 {r['blow']} {'箭' if r['anim'] in ARROWS else '下'}"
         lines.append(f"  {int(r['at'] // 60)}:{r['at'] % 60:04.1f} {NAMES[r['anim']]}{which}，{what}")
     if len(lost) > 15:
@@ -165,6 +176,7 @@ def main(argv):
     print("请先确认：要打的是巴流弦一郎，开打后全程锁定他。键盘上防御是 K，跳跃是 J，垫步是 L。\n"
           "如果装了战技，建议先卸下：程序按防御的那一瞬间你正好出刀，会变成放战技。\n"
           "  1. 按回车，然后切回只狼，用手柄打。走位、出刀、喝药归你，你不要按防御。\n"
+          "     喝药时离他 5 米以上：他看到你喝药，多半马上跃起突刺，离得近会来不及垫步。\n"
           "  2. 看到红色的“危”：松开左摇杆，不出刀，不冲刺，也不按垫步和跳跃。突刺由程序识破，下段由程序跳过。\n"
           "     跳起来以后，你可以自己再按一次跳跃去踩他。\n"
           "  3. 他的投技（也会亮“危”）和不死斩还是归你，自己躲。\n"

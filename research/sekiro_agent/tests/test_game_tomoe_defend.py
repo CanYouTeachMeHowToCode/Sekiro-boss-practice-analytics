@@ -97,17 +97,23 @@ def test_a_blow_he_could_not_guard_is_told_with_the_reason(tmp_path):
     assert "程序完美弹开 1 下（50%）" in game.tell(rows) and "挨打（你在出刀）" in game.tell(rows)
 
 
-def test_a_blow_the_game_does_not_let_him_deflect_is_told_as_such(tmp_path):
-    for seed in range(12):
+def test_a_blow_too_close_behind_the_last_is_told_as_such(tmp_path):
+    for seed in range(20):
         a = Arena([(1.0, 3092)], seed=seed)
-        a.lag = a.arrives
+        a.lag = a.passage()
         folder = tmp_path / str(seed)
         folder.mkdir()
         rows = play(folder, a)
         if a.results[0, 3092, 6] == "guard":
             break
     assert next(r["what"] for r in rows if r["blow"] == 6) == "guard"
-    assert "第 6 下，只是格挡（离上一下太近，游戏还不让弹）" in game.tell(rows)
+    assert "第 6 下，只是格挡（离上一下太近，没赶上）" in game.tell(rows)
+
+
+def test_a_step_that_a_drink_held_up_is_told_as_such(tmp_path):
+    """The one thrust that hit in the first fight with steps: he had begun to drink a frame before it."""
+    row, = play(tmp_path, Arena([(1.0, 3008)], wolf=[(0.983, 250000)], lag=lambda anim, blow: 0.0))
+    assert (row["what"], row["pressed"], row["late"]) == ("hit", True, "item") and "挨打（你在用道具，按晚了）" in game.tell([row])
 
 
 def test_the_owners_own_deflect_is_not_the_programs(tmp_path):
@@ -152,6 +158,11 @@ def test_the_run_stops_when_told_or_when_the_second_process_is_gone(tmp_path):
 
 def test_the_budget_of_a_run_is_its_own():
     assert Finger(None, None, None).budget == 40 and Finger(None, None, None, budget=game.BUDGET).budget == 3000
+
+
+@pytest.mark.parametrize("late, words", [("", "按了，但没成"), ("ready", "按晚了"), ("own_attack", "你在出刀，按晚了"), ("deflect", "离上一下太近，没赶上")])
+def test_a_press_that_failed_is_told_with_what_held_it_up(late, words):
+    assert game.reason({"anim": 3000, "pressed": True, "with": None, "way": "raise", "why": "", "late": late}) == words
 
 
 def test_every_reason_has_words():

@@ -170,7 +170,13 @@ def order(hand, n=1, age=0.0):
     return finger
 
 
-def test_the_finger_tells_first_holds_fifty_ms_and_always_releases():
+@pytest.fixture
+def unhurried(monkeypatch):
+    """The other tests may keep the computer busy: how old an order may be matters only where that is tested."""
+    monkeypatch.setattr(game, "LATE_S", 9.0)
+
+
+def test_the_finger_tells_first_holds_fifty_ms_and_always_releases(unhurried):
     hand = Hand()
     finger = order(hand)
     assert [e for e, _ in hand.events] == [b"D", "down", "up", b"U"]
@@ -178,7 +184,7 @@ def test_the_finger_tells_first_holds_fifty_ms_and_always_releases():
     assert po.HOLD_S <= held < po.CAP_S
 
 
-def test_the_finger_presses_and_releases_the_key_it_was_asked_for():
+def test_the_finger_presses_and_releases_the_key_it_was_asked_for(unhurried):
     hand = Hand()
     finger = game.Finger(hand, hand, lambda: True)
     finger.start()
@@ -189,17 +195,20 @@ def test_the_finger_presses_and_releases_the_key_it_was_asked_for():
     assert hand.keys == ["step", "step", "guard", "guard", "jump", "jump"] and [r["key"] for r in finger.done] == ["step", "guard", "jump"]
 
 
-@pytest.mark.parametrize("hand, age, why", [(Hand(front=False), 0.0, "game not in front"), (Hand(), 0.2, "too late"),
-                                            (Hand(broken=True), 0.0, "second process gone")])
-def test_the_finger_refuses(hand, age, why):
-    finger = order(hand, age=age)
+def test_an_order_too_old_is_refused():
+    hand = Hand()
+    assert order(hand, age=0.2).done[0]["skipped"] == "too late" and hand.events == []
+
+
+@pytest.mark.parametrize("hand, why", [(Hand(front=False), "game not in front"), (Hand(broken=True), "second process gone")])
+def test_the_finger_refuses(hand, why, unhurried):
+    finger = order(hand)
     assert finger.done[0]["skipped"] == why and "down" not in [e for e, _ in hand.events]
     assert finger.gone is (why == "second process gone")
 
 
-def test_a_run_has_a_budget(monkeypatch):
+def test_a_run_has_a_budget(monkeypatch, unhurried):
     monkeypatch.setattr(game, "BUDGET", 2)
-    monkeypatch.setattr(game, "LATE_S", 9.0)
     monkeypatch.setattr(po, "HOLD_S", 0.001)
     hand = Hand()
     assert [r.get("skipped") for r in order(hand, n=3).done] == [None, None, "budget"] and [e for e, _ in hand.events].count("down") == 2

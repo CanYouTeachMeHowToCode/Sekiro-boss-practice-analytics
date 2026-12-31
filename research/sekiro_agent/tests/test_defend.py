@@ -1,5 +1,4 @@
 """The decisions of A3 and A4 against a simulated Wolf who follows the game's own tables (arena.py). No game, no window, no key."""
-from collections import Counter
 import json
 import math
 
@@ -135,28 +134,32 @@ def test_his_longest_chain_is_deflected_whole():
         assert outcomes(a) == {"deflect"} and len(a.results) == 8 and {"raise", "protected"} <= {p["branch"] for p in a.done}
 
 
-def test_a_blow_too_close_behind_a_protected_one_is_the_only_kind_he_cannot_deflect():
-    """The first live run's one guard: 3092's fourth blow reached him, the fifth was deflected under the protection, and the sixth
-    came 0.317 s later. No press renews a protection that still plays, and a new raise comes too late. The late raise can cost the
-    blow after that one too."""
-    lost, saved = Counter(), 0
-    for seed in range(40):
-        a = Arena([(1.0, 3092)], seed=seed)
-        a.lag = a.arrives
-        a.run()
-        assert len(a.met) == 7
-        for before, now in zip(a.met, a.met[1:]):
-            close = before[3] == "deflect" and before[4] and now[0] - before[0] < 0.32 + 2 * defend.FRAME     # his body answers late
-            saved += now[2] == 6 and now[3] == "deflect"
-            if now[3] != "deflect":
-                assert close or before[3] != "deflect", (seed, a.met)
-                lost[now[2]] += 1
-    assert set(lost) <= {5, 6} and lost[6] > 5 and saved > 5
+PARTS = [(1.0, 3040), (4.3011, 3041)], [(1.0, 3040), (4.3332, 3041)]       # the seven in two animations, as recorded twice
 
 
-@pytest.mark.parametrize("far, pressed", [(2.6, True), (2.9, False)])
+@pytest.mark.parametrize("script, came, least", [([(1.0, 3092)], None, .5), ([(1.0, 3028)], None, .5),
+                                                 (PARTS[0], (0, 2, 2, 3, 1, 3, 4), .7), (PARTS[1], (1, 3, 1, 3, 1, 3, 3), 1.0)])
+def test_the_seven_when_the_fourth_blow_meets_him_too(script, came, least):
+    """The fifth and the sixth come too close behind the fourth to have a protection each: with one begun at once the sixth was lost, 12
+    times in 13. Now one is held back for both, and a raise follows in the first frame that takes it. At most one of the two is lost."""
+    whole = 0
+    for seed in range(20):
+        a = Arena(script, seed=seed)
+        a.lag = a.passage(came)
+        d = a.run()
+        lost = [(m[1], m[2], m[3]) for m in a.met if m[3] != "deflect"]
+        assert len(lost) <= 1 and set(lost) <= {(x, n, "guard") for x, n in ((3092, 5), (3092, 6), (3028, 5), (3028, 6), (3041, 2))}, (seed, a.met)
+        whole += not lost
+        for b in d.blows.values():                  # the key goes down 12 frames after the deflect of the fourth began, 15 in two parts
+            if b.key[3:] in defend.HELD:
+                fourth = next(m[0] for m in a.met if m[1:3] in ((3092, 4), (3028, 4), (3040, 4))) + a.phase
+                assert 0 <= (b.pressed - fourth) / defend.FRAME - defend.HELD[b.key[3:]] + 1 < 1, (seed, b)
+    assert whole / 20 >= least
+
+
+@pytest.mark.parametrize("far, pressed", [(2.6, True), (2.85, True), (3.05, False)])
 def test_the_fourth_blow_is_pressed_for_only_from_where_it_can_reach_him(far, pressed):
-    """The second live run: it met Wolf 2.6 m away, where the limit of 2.5 m had held the press back until it was a frame late."""
+    """In a live fight it met Wolf from 2.8 m away. In the recordings it falls short from 2.94 m on, 9 times in 10."""
     for seed in range(5):
         a = Arena([(1.0, 3092)], seed=seed, dist=lambda t: far)
         a.lag = lambda anim, blow: a.arrives(anim, blow) if pressed or blow != 4 else None
@@ -169,8 +172,8 @@ def test_a_protection_that_still_plays_is_not_counted_on():
     deflect, start = 50130102, 10.0
     names = lambda shut: [(w.name, round(w.first, 3)) for w in ways(deflect, start, None, shut)]
     assert names(-math.inf)[:2] == [("protected", 10.017), ("raise", 10.317)]
-    assert names(10.87)[0] == ("after_protection", 10.317)
-    assert names(10.1)[:2] == [("protected", 10.117), ("after_protection", 10.317)]
+    assert names(10.87)[0] == ("after_protection", 10.311)
+    assert names(10.1)[:2] == [("protected", 10.117), ("after_protection", 10.311)]
 
 
 @pytest.mark.parametrize("slow", [-0.03, 0.03])

@@ -19,6 +19,13 @@ STEP, JUMP, AIRBORNE, LANDING, MIKIRI = 213300, 201001, 201011, 201050, 22851180
 COUNTERS = {213300: 0.4, 213301: 0.4}       # the steps with the effects 100254 and 100366: none to the sides or back
 OVER_S, UP_S, DOWN_S = 0.067, 0.17, 0.98    # the latest jump over a sweep, his feet off the ground, landing: after a jump began
 FOURTH = set(defend.REACH)      # this blow mostly falls short: by default it does, and he stands farther off just then
+# The recorded passages of 3092 whose fourth blow was deflected and whose fifth and sixth met Wolf: how many frames after its window opened
+# each of the seven came (None: it did not reach him). Wolf's reaction begins a frame after a blow, by the clocks of the animations themselves.
+SEVEN = [(1, 1, 2, 1, 0, 1, 1), (1, 1, 1, 2, 0, 1, 3), (1, 1, None, 0, 0, 1, 3), (1, 1, 0, 2, 1, 1, 3), (3, None, 4, 3, 3, 2, None),
+         (3, 2, 4, 3, 3, 3, 6), (1, 0, 0, 2, 1, 1, 2), (1, 1, 2, 1, 1, 1, 3), (1, 1, 2, 1, 0, 1, 3), (1, 0, 1, 1, 0, 1, 3), (1, 1, 1, 2, 1, 2, 3)]
+# A window counted in frames from the raise's beginning to the reaction's: it holds from the 2nd to 1 more than it has frames; the one after
+# that did 80 times in 100, the next 17. The 1st counts only when the raise came out of a deflect: 5 times of 7 with nothing else up.
+TAIL, HEAD = (.8, .17), .7
 RAISES = {50203000: 50203005, 50203002: 50203005, 50203005: 50203006, 50203006: 50203007, 50203007: 50203007}
 PRESSES = responses.PRESSES
 
@@ -40,19 +47,33 @@ class Arena:
         self.boss_log, self.wolf_log = syn.Log(t0=0.0), syn.Log(t0=0.0)
         self.t, self.n = 0.0, 0                     # the sampling clock, the game's frame
         self.anim, self.began, self.layer, self.auto = IDLE, 0, None, None       # Wolf: animation, frame it began, layer, raise to come
+        self.fading, self.quick = None, False       # the layer a raise has just ended, which still holds in its first frame; a raise out of a deflect
         self.keys, self.blows, self.shown, self.results, self.met, self.done, self.gone = [], [], [], {}, [], [], False
 
     def arrives(self, anim, blow):
         return self.rng.uniform(*defend.contact(anim, blow, self.far))
+
+    def passage(self, came=None):
+        """The lag of a Floating Passage from so near that its fourth blow meets Wolf: the seven come as in a recorded one."""
+        came = came or self.rng.choice(SEVEN)
+
+        def lag(anim, blow):
+            other, before = defend.LIKE.get(anim, (anim, 0))
+            if other != 3092:
+                return self.arrives(anim, blow)
+            frames = came[before + blow - 1]
+            return None if frames is None else (frames - 0.5) * F
+        return lag
 
     def near(self, t):
         return 3.3 if any(-0.25 < t - s < 0.1 for s in self.short) else 2.0
 
     # ---- Wolf, one frame of the game
     def begin(self, anim):
+        self.quick = anim in RAISES and responses.wolf_class(self.anim) == "deflect"
         self.anim, self.began, self.auto = anim, self.n, None
         if anim in RAISES or anim == STRUCK:
-            self.layer = None                       # only a new raise ends the protection's animation
+            self.fading, self.layer = self.layer, None      # only a new raise ends the protection's animation
 
     def playing(self):
         return self.layer is not None and (self.n - self.layer) * F < 1.0
@@ -89,26 +110,31 @@ class Arena:
                 return False
             if layer and layer[0] - 1e-6 <= e < layer[1] - 1e-6:
                 if not self.playing():              # one that still plays is not renewed: the press does nothing
-                    self.layer, self.auto = self.n, self.began + round(layer[1] / F)
+                    self.layer, self.auto = self.n, self.began + self.rng.choice((18, 19, 19))
             else:
                 self.begin(STRUCK if struck and struck[0] - 1e-6 <= e < struck[1] else AUTO if self.anim // 10_000_000 == 5 else 50203000)
         else:
             return False
         return True
 
+    def holds(self, n, window, quick):
+        """Whether a raise or a protection that began in frame n stops a blow whose reaction begins in the next frame."""
+        age = self.n + 1 - n - round(window[0] / F)
+        past = age - 2 - round((window[1] - window[0]) / F)
+        return 2 <= age and past < 0 or 0 <= past < 2 and self.rng.random() < TAIL[past] or age == 1 and quick and self.rng.random() < HEAD
+
     def open(self):
-        """Whether a blow that lands in this frame is deflected perfectly, whether Wolf at least guards, and whether only the
-        protection is up."""
-        since = lambda n: (self.n - n) * F
+        """Whether a blow is deflected perfectly now, whether Wolf at least guards, and whether only the protection is up."""
         window = PRESSES.get(self.anim)
-        perfect = bool(window and window[0] - 1e-6 <= since(self.began) < window[1] - 1e-6)
-        kept = self.layer is not None and since(self.layer) < 0.3 - 1e-6
+        perfect = bool(window and self.holds(self.began, window, self.quick))
+        kept = self.layer is not None and self.holds(self.layer, PRESSES[LAYER], True) or \
+            self.fading is not None and self.n == self.began and self.holds(self.fading, PRESSES[LAYER], True)
         guarded = self.anim in RAISES or self.anim == STRUCK or responses.wolf_class(self.anim) == "deflect"
         return perfect or kept, guarded, kept and not perfect
 
     def meets(self, anim):
-        """What a blow that lands in this frame does, and whether only the protection stops it."""
-        (perfect, guarded, kept), answer, e = self.open(), defend.ANSWER.get(anim), (self.n - self.began) * F
+        """What a blow that landed a frame ago does, and whether only the protection stops it."""
+        (perfect, guarded, kept), answer, e = self.open(), defend.ANSWER.get(anim), (self.n - 1 - self.began) * F
         if answer == "jump":
             return "jumped" if self.anim == AIRBORNE or self.anim == JUMP and e >= OVER_S - 1e-6 else "hit", False
         if answer == "step":
@@ -128,7 +154,7 @@ class Arena:
             self.begin(AIRBORNE if self.anim == JUMP else LANDING)
         elif e >= ends - 1e-6:
             self.begin(IDLE)
-        elif self.auto is not None and self.n >= self.auto:
+        elif self.auto is not None and self.n >= self.auto and not self.shown:      # a blow's reaction goes before it
             self.begin(AUTO)
         for k in list(self.keys):
             if k[0] <= self.n and (self.n >= k[1] or self.taken(k[2], (self.n - self.began) * F)):
@@ -143,15 +169,15 @@ class Arena:
                         self.blows.append((now - F + w + arrives, here[0], here[2], blow))
                     elif (here[2], blow) in FOURTH:
                         self.short.add(now - F + w)
-        for blow in [b for b in self.blows if b[0] <= now]:
+        for blow in [b for b in self.blows if b[0] <= now - F]:
             self.blows.remove(blow)
             what, kept = self.meets(blow[2])
             self.results[blow[1:]] = what
             self.met.append((round(self.n * F, 3), *blow[2:], what, kept))
             shows = {"deflect": DEFLECTS.get(blow[2:], DEFLECTS.get(blow[2], SMALL)), "guard": BLOCK, "hit": HIT, "mikiri": MIKIRI}
             if what in shows:
-                self.shown.append((self.n + self.rng.choice((0, 1, 2, 2, 2)), shows[what]))
-        for due in [x for x in self.shown if x[0] <= self.n]:       # his body answers up to two frames later, a jump not at all
+                self.shown.append((self.n + 1, shows[what]))
+        for due in [x for x in self.shown if x[0] <= self.n]:       # his body answers in the next frame, a jump not at all
             self.shown.remove(due)
             self.begin(due[1])
         self.boss_log.frame(here[2] if here else 405010, restart=(here[2],) if fresh else ())
