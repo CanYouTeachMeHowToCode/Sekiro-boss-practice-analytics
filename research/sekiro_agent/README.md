@@ -1,6 +1,6 @@
 # Sekiro Agent
 
-**Research prototype · A0 offline replay (complete) · A1 shadow mode (live run passed 2026-12-20) · A2 perfect deflects (accepted on 2026-12-30: both hits of one `3004`, 5 of 6 in a live fight) · A3 melee defence ([his ordinary attacks](A3_PROGRESS.md): 44 of 45 blows in two live fights on 2026-12-30, awaiting the owner's acceptance) · A2.1 no-device executor (simulation only, [负责人已正式验收](A2_1_CLOSURE.md)) · Genichiro, Way of Tomoe**
+**Research prototype · A0 offline replay (complete) · A1 shadow mode (live run passed 2026-12-20) · A2 perfect deflects (accepted on 2026-12-30: both hits of one `3004`, 5 of 6 in a live fight) · A3 melee defence ([his ordinary attacks](A3_PROGRESS.md): accepted on 2026-12-30, 44 of 45 blows in two live fights) · A2.1 no-device executor (simulation only, [负责人已正式验收](A2_1_CLOSURE.md)) · Genichiro, Way of Tomoe**
 
 Can we warn about an upcoming attack using only the frames seen so far, then cancel the pending response if the boss changes course?
 
