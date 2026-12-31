@@ -29,9 +29,9 @@ LATENCY = 0.028                 # from the call to the guard, the middle of 19-3
 HOLD_S = 0.050
 FREE_S = HOLD_S + 2 * FRAME     # the game must see the key released before the next press
 REACH_M = 4.5                   # in the owner's fights no blow met Wolf from farther than 3.98 m, 0.15 s before it
-# The fourth blow of the seven met Wolf four times, from 1.69 m at most, and 16 times not, from 2.53 m on. A vain press for it can
-# spoil the fifth.
-REACH = {(3092, 4): 2.5, (3028, 4): 2.5, (3040, 4): 2.5}
+# The fourth blow of the seven met Wolf six times, from 2.61 m at most when its press was due, and 15 times not, from 2.85 m on.
+# A vain press for it can spoil the fifth.
+REACH = {(3092, 4): 2.75, (3028, 4): 2.75, (3040, 4): 2.75}
 LAYERS = range(9000, 10000)     # 95xx-97xx and the 9999 that ends them: his body's answer to a contact, over an attack that goes on
 SHOWS_S = 0.05                  # Wolf's reaction is seen this long after a contact at most
 HALF_SAMPLE = 0.004             # at 120 Hz: press at the sample nearest to the plan

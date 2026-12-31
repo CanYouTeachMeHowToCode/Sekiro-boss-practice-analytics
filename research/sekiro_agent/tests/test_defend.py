@@ -98,6 +98,17 @@ def test_a_blow_too_close_behind_a_protected_one_is_the_only_kind_he_cannot_defl
     assert set(lost) <= {5, 6} and lost[6] > 5 and saved > 5
 
 
+@pytest.mark.parametrize("far, pressed", [(2.6, True), (2.9, False)])
+def test_the_fourth_blow_is_pressed_for_only_from_where_it_can_reach_him(far, pressed):
+    """The second live run: it met Wolf 2.6 m away, where the limit of 2.5 m had held the press back until it was a frame late."""
+    for seed in range(5):
+        a = Arena([(1.0, 3092)], seed=seed, dist=lambda t: far)
+        a.lag = lambda anim, blow: a.arrives(anim, blow) if pressed or blow != 4 else None
+        d = a.run()
+        fourth = next(b for b in d.blows.values() if b.key[3:] == (3092, 4))
+        assert (fourth.pressed is not None) == pressed and (not pressed or fourth.met == "deflect")
+
+
 def test_a_protection_that_still_plays_is_not_counted_on():
     deflect, start = 50130102, 10.0
     names = lambda shut: [(w.name, round(w.first, 3)) for w in ways(deflect, start, None, shut)]
