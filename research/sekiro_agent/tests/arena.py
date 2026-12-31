@@ -20,16 +20,18 @@ STEP, JUMP, AIRBORNE, LANDING, MIKIRI = 213300, 201001, 201011, 201050, 22851180
 COUNTERS = {213300: 0.4, 213301: 0.4}       # the steps with the effects 100254 and 100366: none to the sides or back
 # A step is invincible (TAE event 954) for .3 s with the stick at rest or forward, else for .2 s. In 1,061 recorded steps, what still hit
 # him showed in the 1st frame of the step, or from the 20th (14th) on, but for two attacks of other kinds (Owl's firecrackers, 3022).
-UNTOUCHED = {213300: 19, 213301: 19, 213302: 13, 213303: 13, 213304: 13}
+# Of 166 steps up from the ground, those got one in the 1st frame and one in the 38th.
+UNTOUCHED = {213300: 19, 213301: 19, 213302: 13, 213303: 13, 213304: 13, 206110: 37}
 OVER_S, UP_S, DOWN_S = 0.067, 0.17, 0.98    # the latest jump over a sweep, his feet off the ground, landing: after a jump began
 FOURTH = set(defend.REACH)      # this blow mostly falls short: by default it does, and he stands farther off just then
 # The recorded passages of 3092 whose fourth blow was deflected and whose fifth and sixth met Wolf: how many frames after its window opened
 # each of the seven came (None: it did not reach him). Wolf's reaction begins a frame after a blow, by the clocks of the animations themselves.
 SEVEN = [(1, 1, 2, 1, 0, 1, 1), (1, 1, 1, 2, 0, 1, 3), (1, 1, None, 0, 0, 1, 3), (1, 1, 0, 2, 1, 1, 3), (3, None, 4, 3, 3, 2, None),
-         (3, 2, 4, 3, 3, 3, 6), (1, 0, 0, 2, 1, 1, 2), (1, 1, 2, 1, 1, 1, 3), (1, 1, 2, 1, 0, 1, 3), (1, 0, 1, 1, 0, 1, 3), (1, 1, 1, 2, 1, 2, 3)]
+         (3, 2, 4, 3, 3, 3, 6), (1, 0, 0, 2, 1, 1, 2), (1, 1, 2, 1, 1, 1, 3), (1, 1, 2, 1, 0, 1, 3), (1, 0, 1, 1, 0, 1, 3), (1, 1, 1, 2, 1, 2, 3),
+         (3, 3, 5, 4, 3, 4, 6), (3, 2, 4, 3, 3, 3, 5), (2, 2, 4, 3, 3, 3, 5), (4, None, 4, 3, 3, 3, 6), (4, None, 4, 3, 3, 3, 5)]
 # A window counted in frames from the raise's beginning to the reaction's: it holds from the 2nd to 1 more than it has frames; the one after
-# that did 80 times in 100, the next 17. The 1st counts only when the raise came out of a deflect: 5 times of 7 with nothing else up.
-TAIL, HEAD = (.8, .17), .7
+# that did 16 times in 20, the next 1 in 12. Not in the 1st, whatever Wolf's own animation shows: 34 of 37 such blows were not deflected.
+TAIL = .8, .08
 RAISES = {50203000: 50203005, 50203002: 50203005, 50203005: 50203006, 50203006: 50203007, 50203007: 50203007}
 PRESSES = responses.PRESSES
 
@@ -51,15 +53,16 @@ class Arena:
         self.boss_log, self.wolf_log = syn.Log(t0=0.0), syn.Log(t0=0.0)
         self.t, self.n = 0.0, 0                     # the sampling clock, the game's frame
         self.anim, self.began, self.layer, self.auto = IDLE, 0, None, None       # Wolf: animation, frame it began, layer, raise to come
-        self.fading, self.quick = None, False       # the layer a raise has just ended, which still holds in its first frame; a raise out of a deflect
+        self.fading = None                          # the layer a raise has just ended, which still holds in the raise's first frame
         self.keys, self.blows, self.shown, self.results, self.met, self.done, self.gone = [], [], [], {}, [], [], False
 
     def arrives(self, anim, blow):
         return self.rng.uniform(*defend.contact(anim, blow, self.far))
 
     def passage(self, came=None):
-        """The lag of a Floating Passage from so near that its fourth blow meets Wolf: the seven come as in a recorded one."""
+        """The lag of a Floating Passage from so near that its fourth blow meets Wolf: the seven come as in a recorded one, from as far."""
         came = came or self.rng.choice(SEVEN)
+        self.dist = lambda t: 2.5 if came[4] > 2 else 1.5
 
         def lag(anim, blow):
             other, before = defend.LIKE.get(anim, (anim, 0))
@@ -74,7 +77,6 @@ class Arena:
 
     # ---- Wolf, one frame of the game
     def begin(self, anim):
-        self.quick = anim in RAISES and responses.wolf_class(self.anim) == "deflect"
         self.anim, self.began, self.auto = anim, self.n, None
         if anim in RAISES or anim == STRUCK:
             self.fading, self.layer = self.layer, None      # only a new raise ends the protection's animation
@@ -121,18 +123,18 @@ class Arena:
             return False
         return True
 
-    def holds(self, n, window, quick):
+    def holds(self, n, window):
         """Whether a raise or a protection that began in frame n stops a blow whose reaction begins in the next frame."""
         age = self.n + 1 - n - round(window[0] / F)
         past = age - 2 - round((window[1] - window[0]) / F)
-        return 2 <= age and past < 0 or 0 <= past < 2 and self.rng.random() < TAIL[past] or age == 1 and quick and self.rng.random() < HEAD
+        return 2 <= age and past < 0 or 0 <= past < 2 and self.rng.random() < TAIL[past]
 
     def open(self):
         """Whether a blow is deflected perfectly now, whether Wolf at least guards, and whether only the protection is up."""
         window = PRESSES.get(self.anim)
-        perfect = bool(window and self.holds(self.began, window, self.quick))
-        kept = self.layer is not None and self.holds(self.layer, PRESSES[LAYER], True) or \
-            self.fading is not None and self.n == self.began and self.holds(self.fading, PRESSES[LAYER], True)
+        perfect = bool(window and self.holds(self.began, window))
+        kept = self.layer is not None and self.holds(self.layer, PRESSES[LAYER]) or \
+            self.fading is not None and self.n == self.began and self.holds(self.fading, PRESSES[LAYER])
         guarded = self.anim in RAISES or self.anim == STRUCK or responses.wolf_class(self.anim) == "deflect"
         return perfect or kept, guarded, kept and not perfect
 

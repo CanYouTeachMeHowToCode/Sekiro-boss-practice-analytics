@@ -27,14 +27,15 @@ from research.sekiro_agent.defend import ACTIONS, ANSWER, ARROWS, ENTITY, ORDINA
 from research.sekiro_agent.game_key import press_once as po                  # noqa: E402
 from research.sekiro_agent.game_key.tomoe_3004 import HZ, OURS_S, Finger     # noqa: E402
 from research.sekiro_agent.game_key.tomoe_3004 import WHY as SHARED          # noqa: E402
-from sekiro_analysis.gamelog import fights                                   # noqa: E402
+from sekiro_analysis.gamelog import fights, responses                        # noqa: E402
 
 BUDGET = 3000
 SAME_S = 0.1                # two readings of one blow's window agree within this
 BEFORE_S = 0.7              # a step or a jump begun this long before a window was still for that attack
 MOVE_S = (0.017, 0.105)     # a step or a jump that begins this long after a press is that press's: try_keys.py's limit, seen at 120 Hz
 SIDEWAYS = range(213302, 213305)                # steps back, left and right: none of them counters a thrust
-BEGAN = dict.fromkeys(range(213300, 213305), "step") | dict.fromkeys((201000, 201001, *range(201100, 201108)), "jump")
+BEGAN = {a: "step" for a, (_, cls, _) in responses.wolf_classes().items() if cls == "step"} | \
+    dict.fromkeys((201000, 201001, *range(201100, 201108)), "jump")             # the steps up from the ground are steps too
 # His full HP tells the difficulty: 2,556 times the game's two factors for the save's state (SpEffect 7986-7993). The first was read
 # from the game itself in A2's fight; the other three are computed.
 SAVES = {22141: "双难（护符交还，钟鬼敲响）", 18211: "护符交还，没有敲钟", 17923: "护符在身，钟鬼敲响", 14377: "普通（护符在身，没有敲钟）"}
@@ -124,7 +125,7 @@ def reason(r):
         return words.get(r["why"], "没读清楚")
     if r["with"] in SIDEWAYS and ANSWER.get(r["anim"]) == "step":
         return "左摇杆没松开，垫步垫歪了"
-    if r["way"] == "after_protection" or r["late"] in ("deflect", "protected"):
+    if r["late"] in ("deflect", "protected"):
         return "离上一下太近，没赶上"
     if not r["late"]:
         return "按了，但没成"

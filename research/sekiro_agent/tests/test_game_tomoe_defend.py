@@ -61,6 +61,12 @@ def test_mortal_blades_are_dodged_counted_apart_and_told(tmp_path):
     assert "他的普通攻击有 1 下碰到了狼，程序完美弹开 1 下（100%）" in text
 
 
+def test_a_step_up_from_the_ground_is_the_programs_too(tmp_path):
+    """In the first fight with dodges he lay on the ground when the Mortal Blade came, and the key made him get up with a step."""
+    row, = play(tmp_path, Arena([(1.0, 3087)], wolf=[(1.2, 100300)], stick=206110))
+    assert (row["what"], row["by"], row["with"]) == ("dodge", "program", 206110)
+
+
 def test_a_step_to_the_side_is_told_as_the_sticks_fault(tmp_path):
     a = Arena([(1.0, 3080)], stick=213304, lag=lambda anim, blow: None)      # it steps out of the thrust's way instead of into it
     row, = play(tmp_path, a)
@@ -107,17 +113,14 @@ def test_a_blow_he_could_not_guard_is_told_with_the_reason(tmp_path):
     assert "程序完美弹开 1 下（50%）" in game.tell(rows) and "挨打（你在出刀）" in game.tell(rows)
 
 
-def test_a_blow_too_close_behind_the_last_is_told_as_such(tmp_path):
-    for seed in range(20):
-        a = Arena([(1.0, 3092)], seed=seed)
-        a.lag = a.passage()
-        folder = tmp_path / str(seed)
-        folder.mkdir()
-        rows = play(folder, a)
-        if a.results[0, 3092, 6] == "guard":
-            break
-    assert next(r["what"] for r in rows if r["blow"] == 6) == "guard"
-    assert "第 6 下，只是格挡（离上一下太近，没赶上）" in game.tell(rows)
+@pytest.mark.parametrize("came, lost, why", [((3, 3, 5, 4, 3, 4, 6), 6, "来不及"), ((1, 1, 2, 1, 0, 1, 3), 5, "没赶上")])
+def test_a_blow_too_close_behind_the_last_is_told_as_such(tmp_path, came, lost, why):
+    """Two recorded passages of his seven blows in which the sixth came 19 frames after the fifth."""
+    a = Arena([(1.0, 3092)], seed=1)
+    a.lag = a.passage(came)
+    rows = play(tmp_path, a)
+    assert [(r["blow"], r["what"]) for r in rows if r["what"] != "deflect"] == [(lost, "guard")]
+    assert f"第 {lost} 下，只是格挡（离上一下太近，{why}）" in game.tell(rows)
 
 
 def test_a_step_that_a_drink_held_up_is_told_as_such(tmp_path):

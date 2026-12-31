@@ -18,7 +18,7 @@ try. The grab is left to the player.
 """
 from collections import Counter
 import csv
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 import math
 from pathlib import Path
 
@@ -123,11 +123,13 @@ RAISES = {50203000: 0, 50203002: 0, 50203005: 1, 50203006: 2, 50203007: 3}
 SHORTER = {0: (0, .1), 1: (0, .0667), 2: None, 3: None}     # the next raise's window if the last one, of this level, still plays
 AGAIN_S, FULL_S = 0.217, 0.335                          # it can be pressed from there; no raise after 0.316 s was shortened
 LAYER_S = 1.0           # 299060 protects for 0.3 s but plays on this long, unless a new raise ends it, and cannot begin anew before
-# When the fourth of the seven met him, the fifth and the sixth come too close behind it to have a protection each: until 2026-12-31 the
-# sixth was deflected 1 time in 13. So one has to serve for both. It begins this many frames after the deflect of the fourth: in time for
-# the fifth, which came after 15 or 16 frames, once after 14 (in two parts: 18 and 20), and it still reaches most of the sixths, which came
-# after 33 to 35 (36 and 38). For the others a raise follows in the first frame that takes one (ways()).
-HELD = {(3092, 5): 13, (3028, 5): 13, (3041, 1): 16}
+# When the fourth of the seven met him, the fifth and the sixth come too close behind it to have a protection each. One has to serve for both,
+# and only one beginning lets it. A protection or a raise does not count yet in the frame it begins (34 of 37 blows then were not deflected),
+# but from the next on, up to 1 frame past its window for certain and 2 mostly: the 20th frame. So it begins a frame before the fifth arrives.
+# That one came 1 frame after its window opened from up to 1.7 m away, or at once, and 3 frames after it from 2 m on (4 from 2.8 m). The sixth
+# follows it by 17 to 19 frames, and at 19 one of the two is lost. The fifth of the seven in two parts may open too late for a protection to
+# be taken at all, which ends with the 17th frame of the deflect: hence ROOM_S.
+FIFTH, NEAR_M, ROOM_S = {(3092, 5), (3028, 5), (3041, 1)}, 1.85, 16 * FRAME
 OVERLAYS = {50130000, 50120000, 50142000}               # an arrow deflected or guarded, his jump attack deflected: played over
 #                                                         whatever he does, which goes on underneath
 MET = {"deflect": "deflect", "guard": "guard", "hit": "hit", "posture_break": "hit", "death": "hit", "grabbed": "hit",
@@ -168,21 +170,20 @@ def ways(anim, start, raised, shut=-math.inf):
     if anim not in GUARDS:
         return []
     accept, protected, struck = GUARDS[anim]
-    out, after = [], Way("raise", start + FRAME, 0, *FRESH)
+    out = []
     for a, b in _closing(accept):
         for name, stretch, window in (("protected", protected, PROTECTED), ("struck", struck, STRUCK)):
             if stretch and a <= stretch[0] < b:
                 if stretch[0] > a:
                     out.append(Way("raise", start + a + FRAME, start + stretch[0], *FRESH))
                 first, last = start + stretch[0] + FRAME, start + stretch[1] - FRAME
-                if name == "protected" and shut > first:            # the key goes down a frame before the raise can begin, which
-                    first = shut + FRAME                            # counts at once out of a deflect: 4 of 4 in its first frame
-                    after = Way("after_protection", start - FRAME + LATENCY, 0, -FRAME, FRESH[1])
+                if name == "protected" and shut > first:
+                    first = shut + FRAME
                 if first < last:
                     out.append(Way(name, first, last, *window))
                 a = stretch[1]
         if a < b:
-            out.append(replace(after, first=after.first + a, last=start + b))
+            out.append(Way("raise", start + a + FRAME, start + b, *FRESH))
     return out + [Way("raise", start + accept[-1][1], math.inf, *FRESH)]
 
 
@@ -270,9 +271,10 @@ class Defender:
         earliest = max(now, self.pressed + FREE_S if self.pressed is not None else now) + LATENCY
         began = self.clocks["wolf"][1]
         options = ways(wolf.anim, began, self.raised, self.shut) if blow.answer == "guard" else moves(blow.answer, wolf.anim, began)
-        plan, held = choose(options, blow.lo, blow.hi, earliest), HELD.get(blow.key[3:])
-        if held and options and options[0].name == "protected" and earliest < options[0].last + FRAME:
-            plan = began + (held - 1) * FRAME + LATENCY, options[0]             # the key goes down a frame before
+        plan = choose(options, blow.lo, blow.hi, earliest)
+        if blow.key[3:] in FIFTH and options and options[0].name == "protected" and earliest < options[0].last + FRAME:
+            begins = min(blow.opens + 2 * FRAME * (self.far > NEAR_M), began + ROOM_S)
+            plan = begins - FRAME + LATENCY, options[0]                         # the key goes down a frame before
         if plan is None:
             blow.why = wolf.state
             return None, ms
