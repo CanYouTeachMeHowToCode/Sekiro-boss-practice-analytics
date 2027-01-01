@@ -4,7 +4,8 @@
 
 For every body of foes.py:
   known      of the recorded blows that met Wolf (the product's analysis), how many the program expected without a break from
-             LEAD_S before they did, or from the start of an animation that strikes sooner
+             LEAD_S before they did, or from the start of an animation that strikes sooner. One that foes.py leaves out because it
+             comes together with another counts as that one; the others it leaves out are listed
   beneath    what he began while an attack of his went on to its blow. Only defend.LAYERS belong here: of anything else the
              program thinks that he broke the attack off
 Castle Genichiro had not been through this before his first live fight, and his standing loop took all of Wolf's HP (2026-12-31).
@@ -56,11 +57,12 @@ def study(path):
                 char = next(c for c, first, last in boss.phases if first <= h.phase <= last)
                 foe = next(f for f in foes.FOES if f.boss.slug == boss.slug and f.character == char)
                 opened, contact = (zero + fight.start_s + s for s in (h.time_s, h.contact_s))
-                blow = min((b for b in defender.blows.values() if (b.key[1], *b.key[3:]) == (foe.entity, h.animation, h.number)),
+                mine = h.number in dict(foe.blows.get(h.animation, ()))
+                blow = min((b for b in defender.blows.values() if (b.key[1], b.key[3]) == (foe.entity, h.animation) and (b.key[4] == h.number or not mine)),
                            key=lambda b: abs(b.opens - opened), default=None)
-                known = False
+                known = False if mine else None
                 if blow and abs(blow.opens - opened) < SAME_S:
-                    window = dict(foe.blows[h.animation])[h.number]
+                    window = dict(foe.blows[h.animation])[blow.key[4]]
                     since = max(contact - LEAD_S, blow.opens - window + SOON_S)
                     turns = expected[blow.key]
                     known = [on for t, on in turns if t <= since][-1:] == [True] and all(on for t, on in turns if since < t <= min(blow.opens, contact))
@@ -74,9 +76,11 @@ if __name__ == "__main__":
     beneath = sum((b for _, b in found), Counter())
     for foe in foes.FOES:
         met = [(path, m) for path, (got, _) in zip(sys.argv[1:], found) for m in got if m[0] == foe.entity]
-        print(f"{foe.name} {foe.entity}: {len(met)} blows met Wolf, {sum(m[-1] for _, m in met)} known in time")
+        print(f"{foe.name} {foe.entity}: {len(met)} blows met Wolf, {sum(m[-1] is True for _, m in met)} known in time")
+        for (anim, blow), n in sorted(Counter(m[1:3] for _, m in met if m[-1] is None).items()):
+            print(f"    left out of foes.py: {anim} blow {blow}, {n} times")
         for path, (_, anim, blow, when, known) in met:
-            if not known:
+            if known is False:
                 print(f"    not known: {anim} blow {blow} at {when} s in {path}")
         for (entity, anim), n in sorted(beneath.items()):
             if entity == foe.entity:

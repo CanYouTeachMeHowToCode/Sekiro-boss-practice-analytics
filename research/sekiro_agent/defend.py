@@ -36,8 +36,8 @@ HOLD_S = 0.050
 FREE_S = HOLD_S + 2 * FRAME     # the game must see the key released before the next press
 # What plays along with an attack of his, which goes on: 95xx-97xx, his body's answer to a contact, the 9999 that ends them, and 41500, castle
 # Genichiro's stance in phases 1 and 2. That loop of 2 s runs beneath his moves for some seconds at a time and never by itself (12% of 43
-# minutes); in 54 recorded attacks it began again before a blow that still came.
-LAYERS = {41500, *range(9000, 10000)}
+# minutes); in 54 recorded attacks it began again before a blow that still came. Isshin has two more of the kind, while he draws his spear.
+LAYERS = {41500, 41501, 41502, *(s + n for s in foes.SETS for n in range(9000, 10000))}
 SHOWS_S = 0.05                  # Wolf's reaction is seen this long after a contact at most
 HALF_SAMPLE = 0.004             # at 120 Hz: press at the sample nearest to the plan
 PAUSE_S = 0.03                  # an animation this far behind its clock was paused
@@ -85,7 +85,8 @@ NEAR_M, ROOM_S = 1.85, 16 * FRAME
 # The owner's way through the seven: the first two deflected, a step back out of the third and the fourth, and the last three deflected. The
 # third and the fourth missed all 46 of their steps back that began 2 to 7 frames before the third's window, and 16 of the 29 begun 8 to
 # 10 frames before it. Such a step is taken from the 18th frame of the second's deflect, and is due 22 to 26 after it. From 3.1 m on the
-# fourth falls short by itself (it met Wolf from 2.93 m at most), and the third is deflected as well.
+# fourth falls short by itself (it met Wolf from 2.93 m at most), and the third is deflected as well. A wall behind Wolf can stop the step: in the
+# castle one took him 2 m instead of 3, and the fourth met him (2026-12-31). A guard is taken 0.4 s after a step begins, just in time for it.
 BACK_M = 3.1
 OVERLAYS = {50130000, 50120000, 50142000}               # an arrow deflected or guarded, his jump attack deflected: played over
 #                                                         whatever he does, which goes on underneath
@@ -245,9 +246,9 @@ class Defender:
             return None, ms
         blow.pressed, blow.way, blow.answer, self.pressed = now, way.name, answer, now
         blow.late = wolf.state if now + latency + way.opens > blow.lo else ""
-        for b in self.open if blow.key[3:] in self.foe.back and blow.answer == "back" else ():       # the same step takes him out of the next one
-            if b.key == (*blow.key[:4], blow.key[4] + 1):
-                b.pressed, b.way, b.answer = now, way.name, "back"
+        for b in self.open if blow.key[3:] in self.foe.back and blow.answer == "back" else ():       # the same step takes him out of the next one.
+            if b.key == (*blow.key[:4], blow.key[4] + 1):                       # If a wall stops it, that one can reach him, and a guard is raised
+                b.way = way.name
         return blow, ms
 
     def _plan(self, blow, anim, free):
