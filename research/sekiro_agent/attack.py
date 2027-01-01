@@ -28,9 +28,9 @@ CHAINS = {50300020, 50300030} | {a for a, (state, cls, _) in responses.wolf_clas
 # up to 3.8 m.
 RISING, BOUNCE = {201010, 201011, *range(201110, 201118)}, range(213110, 213116)
 KICK_S, KICK_M, BOUNCE_M = (0.2, 0.3), 3.5, 3.8
-# No other blow in the air. A landing itself is over in .05 s.
+# No other blow in the air, nor out of a dance. A landing itself is over in .05 s, that of a dance in .2 s.
 AIR = {a for a, (state, cls, _) in responses.wolf_classes().items()
-       if cls in ("jump", "jump_kick") and not state.startswith("Land") and a not in BOUNCE}
+       if cls in ("jump", "jump_kick", "combat_art") and not state.startswith("Land") and a not in BOUNCE}
 STEP_S, STEP_EXTRA_S = 0.7, 0.2     # a swing out of a step takes this much longer than any other
 AGAIN_S = 0.25                      # a press that did nothing is given up after this
 STAND_S = 0.35                      # no walking when a blow is this near: the stick is at rest for a step into a thrust

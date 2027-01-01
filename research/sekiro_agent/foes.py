@@ -19,7 +19,7 @@ ARROW_M, ARROW = 40, (-.025, .050)
 # From how far off he is answered. He rushes in: a thrust met Wolf who had stood 6.9 m away 0.2 s before it, the Mortal Blade 5.9 m. The sweeps
 # came from 4.4 m at most. A step or a jump nobody needed costs nothing: his next blow comes 1.25 s after a sweep at the earliest, 1.9 s after the
 # Mortal Blade, 2.0 s after his lightning.
-AFAR = {"step": 10.0, "dodge": 10.0, "slip": 40.0, "jump": 6.0, "back": 8.0}
+AFAR = {"step": 10.0, "dodge": 10.0, "slip": 40.0, "dance": 40.0, "jump": 6.0, "back": 8.0}
 
 
 @dataclass(frozen=True, eq=False)
@@ -33,7 +33,8 @@ class Foe:
     ordinary: dict                  # what a guard answers
     arrows: dict                    # so what he shoots
     perilous: dict                  # what is answered in another way
-    answer: dict                    # which: step (into a thrust), jump, dodge or slip (a step out of it), back (a step back); also of one blow
+    answer: dict                    # which: step (into a thrust), jump, dodge or slip (a step out of it), back (a step back), dance (his
+    #                                 lightning, caught with a combat art); also of one blow
     met: dict                       # (animation, blow) -> the earliest and the latest it meets Wolf, after its window opens
     speed: dict                     # (animation, shot) -> metres a second
     like: dict = field(default_factory=dict)        # animation -> (the same move, how many blows of it come before)
@@ -143,13 +144,15 @@ CASTLE = _foe(
         (3044, 1): (-.048, .010), (3044, 2): (-.048, .010), (3044, 3): (-.048, .010)},
     like=_SEVEN, slips=((3044, 3),), **_LONG_COMBO)
 
-# His lightning (3039 shot, 3042 slash, 3043 smash) is stepped out of. Caught in the air and sent back it takes 3,600 HP from him, but catching it
-# with a jump cost Wolf 55-81 HP every time. The four recorded steps out of the shot cost none. Nobody has stepped out of the slash or the smash
-# yet, but their parameters (AtkParam 71100361) differ from a cut's only in the kind of damage. A step with the stick at rest is invincible for
-# longer than their windows are open: all of a window counts, though the slash met Wolf .07-.15 s and the smash 0-.07 s after it opened.
+# His lightning (3039 shot, 3042 slash, 3043 smash) is caught with the Sakura Dance (樱舞), as the owner does it. That combat art takes no damage from
+# lightning (SpEffect 141001 sets it to nothing for the first 1.5 s), where catching it with a jump cost 55-81 HP every time. None of the owner's 12
+# dances in the recordings cost HP: eight into the shot, three into the slash, one into the smash. Nine sent the lightning back, for 3,600 to 4,100
+# of his HP, and then he lay there for 4 s; the other three shots missed Wolf. Without that art Wolf steps out of it. Four recorded steps out of the
+# shot cost none; nobody has stepped out of the slash or the smash yet, but their parameters (AtkParam 71100361) differ from a cut's only in the
+# kind of damage. All the time a window is open counts, though the slash met Wolf .07-.15 s and the smash 0-.07 s after it opened.
 CASTLE_3 = _foe(
     "苇名城弦一郎", bosses.GENICHIRO, 1110801, (21087, 16869, 15815, 13419), _CASTLE, "proposed_move",
-    answer=_THRUSTS | _SWEEPS | {3009: "back"} | dict.fromkeys((3039, 3042, 3043), "slip"), instead=_GRAB,
+    answer=_THRUSTS | _SWEEPS | {3009: "back"} | dict.fromkeys((3039, 3042, 3043), "dance"), instead=_GRAB,
     met=_SHARED | _GRAB_MET | {(3005, 1): (.000, .134), (3076, 1): (.066, .166), (3042, 1): (.000, .233), (3043, 1): (.000, .167)},
     like=_SEVEN | {3055: (3050, 0)}, **_LONG_COMBO)
 for _f in (CASTLE, CASTLE_3):

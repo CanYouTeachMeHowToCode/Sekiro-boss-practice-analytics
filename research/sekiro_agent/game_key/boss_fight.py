@@ -1,6 +1,7 @@
 """Fight a boss with real presses (A3-A5): the Way of Tomoe or castle Genichiro, whoever of foes.py is there. K deflects his ordinary blows
 and arrows, L steps into his thrusts (Mikiri) and out of what no guard stops, J jumps over his sweeps and off his head, S with L steps back out
-of the middle of the seven and away from his grab. I locks on to him, U strikes and gives the deathblows, W walks up to him.
+of the middle of the seven and away from his grab. K with U is the Sakura Dance, which catches his lightning. I locks on to him, U strikes
+and gives the deathblows, W walks up to him.
 
     python boss_fight.py            started by the owner, in person; --check only looks, and presses nothing
 
@@ -43,16 +44,27 @@ STRUCK_S = 0.7                                  # a blow of Wolf's lands, or is 
 KICKED_S = 0.75                                 # a kick lands this long after its beginning at most
 LOCKED_S = 0.3                                  # the lock-on shows this long after its key at most
 CLASH = dict.fromkeys(range(50140000, 50160000), "clash")           # his guard or deflect throws Wolf's sword back
+# The Sakura Dance (樱舞) as Wolf begins it, and the effect it keeps on him for as long as it is the combat art he has equipped (EquipParamWeapon
+# 7700). The status recordings of 2026-12-18 and 19 show that effect, and that of another art after he had changed it.
+DANCE, EQUIPPED = 110316700, 141000
 # What Wolf begins, by its animation. The steps up from the ground are steps too; the second part of a blow is no beginning.
 BEGAN = {a: "step" for a, (_, cls, _) in responses.wolf_classes().items() if cls == "step"} | \
     {a: "attack" for a, (state, cls, _) in responses.wolf_classes().items() if cls.startswith("own_attack") and "Release" not in state} | \
-    CLASH | dict.fromkeys((201000, 201001, *range(201100, 201108)), "jump") | {213100: "kick"} | dict.fromkeys(BOUNCE, "bounce")
+    CLASH | dict.fromkeys((201000, 201001, *range(201100, 201108)), "jump") | {213100: "kick", DANCE: "dance"} | dict.fromkeys(BOUNCE, "bounce")
 BODIES = {str(f.entity): f for f in foes.FOES}
 
 
-def fight(reader, finger, log, stop, clock=time.perf_counter):
-    """The decisions, carried out, until stop(). Returns every blow that was announced."""
-    defender = Defender()
+def has_dance(eye):
+    """Whether the Sakura Dance is the combat art Wolf has equipped, by the effects on him. Reading only."""
+    import game_status                          # next to the reader of the game, which open_game() has found
+    wolf = eye.g.chain(eye.ss.PLAYER_CHR)
+    effects = game_status.read_effects(eye.g, wolf)[0] if wolf else None
+    return EQUIPPED in {e for e, _ in effects or ()}
+
+
+def fight(reader, finger, log, stop, clock=time.perf_counter, dances=lambda: False):
+    """The decisions, carried out, until stop(). dances(): whether the Sakura Dance is equipped. Returns every blow that was announced."""
+    defender = Defender(dances)
     attacker = Attacker(defender)
     writer = csv.DictWriter(log, shadow.FIELDS)
     writer.writeheader()
@@ -87,7 +99,7 @@ def difficulty(log):
 
 
 def moved(log):
-    """What Wolf began in the recording: [(when, "step", "jump", "attack", "clash", "kick" or "bounce", the animation)]"""
+    """What Wolf began in the recording: [(when, "step", "jump", "attack", "clash", "kick", "bounce" or "dance", the animation)]"""
     out, before = [], []
     with open(log, encoding="utf-8", newline="") as f:
         for r in csv.DictReader(f):
@@ -114,9 +126,9 @@ def body(boss, phase):
 
 
 def fought(log, presses):
-    """One row for every fight: how long it took, whether he was beaten, how often Wolf lost HP, and what came of the program's own blows
-    and kicks."""
-    zero, was, hurt, broken = None, {}, [], []
+    """One row for every fight: how long it took, whether he was beaten, how often Wolf lost HP, and what came of the program's own blows,
+    kicks and dances."""
+    zero, was, hurt, broken, struck = None, {}, [], [], []
     with open(log, encoding="utf-8", newline="") as f:
         for r in csv.DictReader(f):
             zero = float(r["t_perf"]) if zero is None else zero
@@ -125,6 +137,7 @@ def fought(log, presses):
                 before, hp = was.get(r["entity"], ([], 0))
                 broken += [t for a in fights.started(before, now) if before and a in BROKEN]
                 hurt += [t] if 0 < left < hp else []
+                struck += [t] if 1 < left <= hp - fights.REVERSAL_SHARE * int(r["hpmax"] or 0) else []
                 was[r["entity"]] = now, left
     moves = moved(log)
 
@@ -135,7 +148,7 @@ def fought(log, presses):
         """Those that one of the program's presses began."""
         downs = [p["down"][0] for p in presses if p["key"] == key and "down" in p]
         return [t for t in when(what) if any(MOVE_S[0] <= t - d <= MOVE_S[1] for d in downs)]
-    blows, kicks, clashes, bounces = ours("attack", "attack"), ours("kick", "jump"), when("clash"), when("bounce")
+    blows, kicks, dances, clashes, bounces = ours("attack", "attack"), ours("kick", "jump"), ours("dance", "dance"), when("clash"), when("bounce")
     out = []
     for n, (boss, f) in enumerate(analysed(log), 1):
         start, end = zero + f.start_s, zero + f.start_s + f.duration_s
@@ -143,7 +156,8 @@ def fought(log, presses):
                        for t in blows if start <= t <= end)
         out.append({"fight": n, "boss": body(boss, 1).name, "seconds": round(f.duration_s, 1), "won": f.won, "drops": len(f.hp_drops),
                     "broken": sum(start <= t <= end for t in broken), "kicks": sum(start <= t <= end for t in kicks),
-                    "landed": sum(start <= t <= end and any(t < x <= t + KICKED_S for x in bounces) for t in kicks), **came})
+                    "landed": sum(start <= t <= end and any(t < x <= t + KICKED_S for x in bounces) for t in kicks),
+                    "sent": sum(start <= t <= end and any(t < x <= t + fights.SENT_WITHIN for x in struck) for t in dances), **came})
     return out
 
 
@@ -182,7 +196,8 @@ def results(log, presses, blows):
                 began, anim = (last[0][0], last[0][2]) if last else (None, None)
             soon, late = OURS_S if key == "guard" else MOVE_S
             ours = began is not None and any(soon <= began - p["down"][0] <= late for p in presses if "down" in p and p["key"] == key)
-            clear = contact is None and (answer == "back" and began is not None or CLEAR.get(answer) == h.response)
+            clear = contact is None and (answer == "back" and began is not None or CLEAR.get(answer) == h.response) or \
+                answer == "dance" and h.response in ("lightning", "combat_art") and not {"damage", "death"} & set(h.outcomes)
             what = (answer if clear else "missed him" if contact is None
                     else h.response if h.response in ("deflect", "guard", "mikiri") else "hit")
             out.append({"fight": n, "entity": str(foe.entity), "anim": h.animation, "blow": h.number, "at": round(opened - zero, 3), "what": what,
@@ -199,12 +214,13 @@ WHY = {k: v.replace("你", "狼") for k, v in SHARED.items()} | {
                 "gap": "读取中断了一下", "late": "读得太慢", "raised": "上一次举刀还没结束", "penalty": "上一次举刀还没结束", "deflect": "离上一下太近，来不及",
                 "ready": "来不及了", "": "他这一下比预计的早", "dead": "已经倒下了"}
 WHAT = {"guard": "只是格挡", "hit": "挨打", "missed him": "没识破，也没碰到狼"}
-OWN = {"deflect": "是你自己弹开的", "mikiri": "是你自己识破的", "jump": "是你自己跳过的", "dodge": "是你自己躲开的", "slip": "是你自己躲开的", "back": "是你自己退开的"}
-KINDS = {"step": "突刺", "jump": "下段", "dodge": "不死斩", "slip": "雷"}         # his grab and the like go by their own names
+OWN = {"deflect": "是你自己弹开的", "mikiri": "是你自己识破的", "jump": "是你自己跳过的", "dodge": "是你自己躲开的", "slip": "是你自己躲开的", "back": "是你自己退开的",
+       "dance": "是你自己接住的"}
+KINDS = {"step": "突刺", "jump": "下段", "dodge": "不死斩"}         # his grab and the like go by their own names
 
 
 def answered(r):
-    """How this attack of his is answered: "guard", or step, jump, dodge, slip, back."""
+    """How this attack of his is answered: "guard", or step, jump, dodge, slip, back, dance."""
     return BODIES[r["entity"]].answers(r["anim"], r["blow"])
 
 
@@ -234,7 +250,8 @@ def tell_fights(rows):
     return "\n".join(f"第 {r['fight']} 局，{r['boss']}：{round(r['seconds']) // 60} 分 {round(r['seconds']) % 60} 秒，{'赢了' if r['won'] else '没有打完或没有赢'}，"
                      f"{'掉血 ' + str(r['drops']) + ' 次' if r['drops'] else '一次都没掉血'}。"
                      f"程序出刀 {sum(r.get(k, 0) for k in ('hurt', 'clash', 'missed'))} 次：砍中 {r.get('hurt', 0)}，被他挡开 {r.get('clash', 0)}，"
-                     f"落空 {r.get('missed', 0)}。踩头 {r['kicks']} 次，踩中 {r['landed']} 次。打破架势 {r['broken']} 次。" for r in rows)
+                     f"落空 {r.get('missed', 0)}。踩头 {r['kicks']} 次，踩中 {r['landed']} 次。打破架势 {r['broken']} 次。"
+                     + f"把雷打回去 {r.get('sent', 0)} 次。" * (r.get("sent", 0) > 0) for r in rows)
 
 
 def tell(rows):
@@ -256,12 +273,15 @@ def tell(rows):
     for what, words in (("back", "飞渡浮舟的第三、四下，程序垫步退开了 {} 下。"), ("slip", "鹰射的第三箭，程序垫步躲开了 {} 支。")):
         n = sum(r["what"] == what and r["by"] == "program" and not perilous(r) for r in met)
         lines += [words.format(n)] * (n > 0)
-    for answer, done in (("step", "识破"), ("jump", "跳过"), ("dodge", "躲开"), ("slip", "躲开"), ("back", "躲开")):
+    for answer, done in (("step", "识破"), ("jump", "跳过"), ("dodge", "躲开"), ("back", "躲开")):
         came = defaultdict(list)
         for r in met:
             if perilous(r) and answered(r) == answer:
                 came[KINDS.get(answer) or called(r).removeprefix("危·")].append(r["by"] == "program")
         lines += [f"他的{name}来了 {len(x)} 次，程序{done} {sum(x)} 次。" for name, x in came.items()]
+    if thunder := [(r["what"], r["by"]) for r in met if answered(r) == "dance"]:
+        caught, out = (thunder.count((what, "program")) for what in ("dance", "slip"))
+        lines.append(f"他的雷来了 {len(thunder)} 次，程序用樱舞接住 {caught} 次，垫步躲开 {out} 次。")
     lost = [r for r in met if r["by"] != "program"]
     for r in lost[:15]:
         what = OWN[r["what"]] if r["by"] == "owner" else f"{WHAT[r['what']]}（{reason(r)}）"
@@ -281,12 +301,16 @@ def keys_tried():
 def main(argv):
     print(f"Boss 实战：防守和进攻都由程序来。现在会打的：{'、'.join(dict.fromkeys(f.name for f in foes.FOES))}。\n")
     eye = po.open_game("--check" in argv)
-    if eye is None or "--check" in argv:
-        return int(eye is None)
+    if eye is None:
+        return 1
+    print("战技是樱舞：苇名弦一郎的雷会用它接。" if has_dance(eye) else
+          "战技不是樱舞：苇名弦一郎的雷会改用垫步躲，那样还没有在实战里试全。最好先去装上樱舞，装好不用重开这个窗口。")
+    if "--check" in argv:
+        return 0
     if not keys_tried():
         print("请先双击桌面上的“试按键”，通过以后再来打。")
         return 1
-    print("请先确认：要打的是上面这几位（不是“心中的弦一郎”）；战技已经卸下；键盘设置里“锁定”改成了 I，其余没有动过（试按键时的那一套）。\n"
+    print("请先确认：要打的是上面这几位（不是“心中的弦一郎”）；战技装的是樱舞；键盘设置和试按键时一样，“锁定”是 I。\n"
           "  1. 按回车，切回只狼，用手柄进场，然后放下手柄，也别碰键盘和鼠标。\n"
           "     从他出现的那一刻起，锁定、走位、出刀、防御、垫步、跳跃和每一次忍杀都由程序来。换阶段时有过场的话，你可以用手柄跳过，再放下。\n"
           "  2. 要是他走到面前了还没有锁定，就是锁定键没有生效。你自己锁定一下，程序会接着打。\n"
@@ -303,7 +327,7 @@ def main(argv):
     threading.Thread(target=lambda: (input(), ended.set()), daemon=True).start()
     print("已经开始。去打吧，打完切回来按回车。", flush=True)
     with open(folder / "session.csv", "x", encoding="utf-8", newline="") as log:
-        blows = fight(shadow.GameReader(eye.g, eye.ss, HZ, look_s=LOOK_S), finger, log, ended.is_set)
+        blows = fight(shadow.GameReader(eye.g, eye.ss, HZ, look_s=LOOK_S), finger, log, ended.is_set, dances=lambda: has_dance(eye))
     finger.close()
     (folder / "record.json").write_text(json.dumps(
         {"when": time.strftime("%Y-%m-%d %H:%M:%S"), "version": replay.git("describe", "--always", "--dirty"), "hz": HZ,

@@ -1,6 +1,6 @@
 """Which press answers the boss's next blow, and when (A3, A4): the guard for his ordinary blows and arrows, a step for his thrusts and out of
-what no guard stops, a jump for his sweeps, a step back out of the middle of his long combo and away from his grab. What each boss does is in
-foes.py. No key code here.
+what no guard stops, a jump for his sweeps, a step back out of the middle of his long combo and away from his grab, a combat art for his
+lightning. What each boss does is in foes.py. No key code here.
 
 One sample in, at most one press out: Defender.step(). Times are seconds on the session's clock.
 
@@ -19,7 +19,7 @@ try.
 """
 from collections import Counter
 import csv
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 from pathlib import Path
 
@@ -31,7 +31,7 @@ from .wolf_state import GROUND, WolfTracker
 from sekiro_analysis.gamelog import fights, responses
 
 LATENCY = 0.028                 # from the call to the guard, the middle of 19-37 ms (30 presses: 20.6-35.3 ms)
-LEAD_S = 0.020                  # for a step back S goes down this long before L: the step goes where the game sees him pushed
+LEAD_S = 0.020                  # for a step back S goes down this long before L: the step goes where the game sees him pushed. So does K before U
 HOLD_S = 0.050
 FREE_S = HOLD_S + 2 * FRAME     # the game must see the key released before the next press
 LAYERS = range(9000, 10000)     # 95xx-97xx and the 9999 that ends them: his body's answer to a contact, over an attack that goes on
@@ -41,12 +41,12 @@ PAUSE_S = 0.03                  # an animation this far behind its clock was pau
 
 
 def button(answer):
-    """The key for an answer: guard, step or jump, or the two of a step back. A dodge and a slip are steps too."""
+    """The key for an answer: guard, step or jump, or the two of a step back or of the dance. A dodge and a slip are steps too."""
     return {"dodge": "step", "slip": "step", "back": "step back"}.get(answer, answer)
 
 
 def _latency(answer):
-    return LATENCY + LEAD_S * (answer == "back")
+    return LATENCY + LEAD_S * (answer in ("back", "dance"))
 
 
 def _spans(text):
@@ -94,7 +94,10 @@ MET = {"deflect": "deflect", "guard": "guard", "hit": "hit", "posture_break": "h
 # frame on, for .3 s with the left stick at rest or forward, for .2 s to the other sides (TAE event 954). 56 recorded steps were so for
 # all the time the Mortal Blade was out, and none of them cost HP. A dodge counts on .2 s, so that the stick may point anywhere; a slip, out of
 # windows longer than that, needs the .3 s.
-WINDOW = {"step": (.05, .35), "dodge": (FRAME, .2), "slip": (FRAME, .3), "jump": (.067, .5), "back": (FRAME, 8 * FRAME)}
+# The Sakura Dance takes nothing from lightning from its first frame on, for 1.5 s, and its third turn, 1.35 s after it began, sends back what it
+# caught. The recorded ones began up to .25 s before a window of his lightning opened: counting on .5 s plans them .14 to .21 s before it. Wolf is
+# down again and free 2.5 s after it began. It strikes him too: his next blow came 3.75 s after that window at the earliest, 1.95 s without a dance.
+WINDOW = {"step": (.05, .35), "dodge": (FRAME, .2), "slip": (FRAME, .3), "jump": (.067, .5), "back": (FRAME, 8 * FRAME), "dance": (FRAME, .5)}
 
 
 @dataclass(frozen=True)
@@ -181,11 +184,12 @@ class Blow:
     why: str = ""                   # what kept the program from pressing, at the last sample that asked
     wolf: int | None = None         # Wolf's animation then
     late: str = ""                  # Wolf's state at the press, if the answer could no longer begin before the blow can arrive
-    answer: str = "guard"           # or step (into a thrust), dodge and slip (steps too), jump, back (a step back)
+    answer: str = "guard"           # or step (into a thrust), dodge and slip (steps too), jump, back (a step back), dance (a combat art)
 
 
 class Defender:
-    def __init__(self):
+    def __init__(self, dances=lambda: False):
+        self.dances = dances        # whether Wolf has the Sakura Dance equipped, asked at each lightning of his
         self.foe = foes.FOES[0]     # the body that is there, or was last
         self.trackers = {f: ThreatTracker({f.entity: f.character}, f.character, {}, (), 0.1, fights.GONE) for f in foes.FOES}
         self.wolf = WolfTracker(OVERLAYS)
@@ -225,18 +229,18 @@ class Defender:
             return None, ms
         now = t + ms / 1000
         free = max(now, self.pressed + FREE_S if self.pressed is not None else now)
-        plan = self._plan(blow, wolf.anim, free)
-        if plan is None and blow.key[3:] in self.foe.back and blow.answer == "back":     # too late to step out of it
-            blow.answer = "guard"
-            plan = self._plan(blow, wolf.anim, free)
+        answer, plan = blow.answer, self._plan(blow, wolf.anim, free)
+        if plan is None and (answer == "dance" or answer == "back" and blow.key[3:] in self.foe.back):
+            answer = {"dance": "slip", "back": "guard"}[answer]                 # no time for it now: the other one, as soon as that is due
+            plan = self._plan(replace(blow, answer=answer), wolf.anim, free)
         if plan is None:
             blow.why = wolf.state
             return None, ms
         begins, way = plan
-        latency = _latency(blow.answer)
+        latency = _latency(answer)
         if free > now or begins > now + latency + HALF_SAMPLE:
             return None, ms
-        blow.pressed, blow.way, self.pressed = now, way.name, now
+        blow.pressed, blow.way, blow.answer, self.pressed = now, way.name, answer, now
         blow.late = wolf.state if now + latency + way.opens > blow.lo else ""
         for b in self.open if blow.key[3:] in self.foe.back and blow.answer == "back" else ():       # the same step takes him out of the next one
             if b.key == (*blow.key[:4], blow.key[4] + 1):
@@ -246,6 +250,10 @@ class Defender:
     def _plan(self, blow, anim, free):
         """(when the answer to this blow should begin, the way) from what Wolf is doing now, or None. free: when a key can go down."""
         earliest, began, foe, which = free + _latency(blow.answer), self.clocks["wolf"][1], self.foe, blow.key[3:]
+        if blow.answer == "dance":              # it comes out of a raise of the guard, LEAD_S later; one that comes late is worth less than a step
+            fresh = [Way("dance", w.first + LEAD_S, w.last + LEAD_S, *WINDOW["dance"]) for w in ways(anim, began, self.raised, self.shut) if w.name == "raise"]
+            plan = choose(fresh, blow.lo, blow.hi, earliest)
+            return plan if plan and max(plan[0], earliest) + plan[1].opens <= blow.lo else None
         if blow.answer != "guard":
             lo, hi = (blow.opens, blow.opens + HALF_SAMPLE) if which in foe.back else (blow.lo, blow.hi)        # those are timed by the window alone
             return choose(moves(blow.answer, anim, began), lo, hi, earliest)
@@ -288,7 +296,8 @@ class Defender:
         for hit, window in foe.blows.get(anim, ()):
             key, (lo, hi) = (*play, anim, hit), foe.contact(anim, hit, self.far)
             if key not in self.blows and start + window > t:
-                self.blows[key] = Blow(key, 0.0, 0.0, 0.0, answer=foe.answers(anim, hit))
+                answer = foe.answers(anim, hit)
+                self.blows[key] = Blow(key, 0.0, 0.0, 0.0, answer="slip" if answer == "dance" and not self.dances() else answer)
                 self.open.append(self.blows[key])
             if key in self.blows and ((anim, hit) not in foe.speed or start + window > t):      # a shot on its way keeps its distance
                 b = self.blows[key]

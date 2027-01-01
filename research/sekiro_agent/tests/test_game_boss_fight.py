@@ -2,6 +2,7 @@
 own analysis. No game, no window and no real key."""
 import csv
 import json
+import sys
 from types import SimpleNamespace
 
 from arena import Arena
@@ -15,10 +16,10 @@ from sekiro_analysis.gamelog import responses
 SWING = 50300000
 
 
-def play(tmp_path, arena):
+def play(tmp_path, arena, dances=False):
     log = tmp_path / "session.csv"
     with open(log, "x", encoding="utf-8", newline="") as f:
-        blows = game.fight(arena, arena, f, lambda: False, lambda: arena.t + 0.001)
+        blows = game.fight(arena, arena, f, lambda: False, lambda: arena.t + 0.001, lambda: dances)
     return game.results(log, arena.done, blows)
 
 
@@ -94,7 +95,8 @@ def both(first, then, start):
         yield [dict(r, **at) for r in (*rows, dict(left[0], x="14", locked="0"))], SimpleNamespace(start=timing.start + start)
 
 
-def test_a_castle_fight_is_answered_in_both_bodies_recorded_and_told(tmp_path):
+@pytest.mark.parametrize("dances, caught, told", [(True, "dance", "程序用樱舞接住 3 次，垫步躲开 0 次。"), (False, "slip", "程序用樱舞接住 0 次，垫步躲开 3 次。")])
+def test_a_castle_fight_is_answered_in_both_bodies_recorded_and_told(tmp_path, dances, caught, told):
     first = Arena([(1.0, 3000), (3.0, 3044), (6.5, 3037), (8.32, 3020), (11.0, 3023), (15.0, 3007), (19.0, 3025), (23.0, 3009)], seed=3, foe=CASTLE,
                   dist=lambda t: 5.0 if t > 22 else 2.0)
     then = Arena([(1.0, 3042), (5.0, 3039), (9.0, 3043), (13.0, 3009), (17.0, 3092)], seed=4, foe=CASTLE_3)
@@ -102,20 +104,44 @@ def test_a_castle_fight_is_answered_in_both_bodies_recorded_and_told(tmp_path):
     hands = SimpleNamespace(press=lambda *a: now().press(*a), walk=lambda on: None, gone=False, frames=lambda: both(first, then, 25.0))
     log = tmp_path / "session.csv"
     with open(log, "x", encoding="utf-8", newline="") as f:
-        blows = game.fight(hands, hands, f, lambda: False, lambda: now().t + 0.001 + 25 * (now() is then))
+        blows = game.fight(hands, hands, f, lambda: False, lambda: now().t + 0.001 + 25 * (now() is then), lambda: dances)
     presses = first.done + [dict(p, down=[p["down"][0] + 25, *p["down"][1:]]) for p in then.done]
     rows = game.results(log, presses, blows)
     assert {r["by"] for r in rows} == {"program"}, [r for r in rows if r["by"] != "program"]
     what = {(r["entity"], r["anim"], r["blow"]): r["what"] for r in rows}
     assert what[str(CASTLE.entity), 3009, 1] == "deflect" and what[str(CASTLE_3.entity), 3009, 1] == "back"            # an arrow there, a grab here
     assert [what[str(CASTLE.entity), 3044, n] for n in (1, 2, 3, 4)] == ["deflect", "deflect", "slip", "deflect"]
-    assert [what[str(CASTLE_3.entity), a, 1] for a in (3039, 3042, 3043)] == ["slip"] * 3
+    assert [what[str(CASTLE_3.entity), a, 1] for a in (3039, 3042, 3043)] == [caught] * 3
     text = game.tell(rows)
-    for words in ("鹰射的第三箭，程序垫步躲开了 1 支。", "他的雷来了 3 次，程序躲开 3 次。", "他的投技来了 1 次，程序躲开 1 次。", "危·投技 2/2", "他的箭有 5 支碰到了狼，程序完美弹开 5 支（100%）",
+    for words in ("鹰射的第三箭，程序垫步躲开了 1 支。", "他的雷来了 3 次，" + told, "他的投技来了 1 次，程序躲开 1 次。", "危·投技 2/2", "他的箭有 5 支碰到了狼，程序完美弹开 5 支（100%）",
                   "他的突刺来了 1 次，程序识破 1 次。", "他的下段来了 1 次，程序跳过 1 次。", "飞渡浮舟的第三、四下，程序垫步退开了 2 下。"):
         assert words in text, text
     fight, = game.fought(log, presses)
     assert fight["boss"] == "苇名城弦一郎" and "第 1 局，苇名城弦一郎：" in game.tell_fights([fight])
+
+
+def test_a_lightning_sent_back_is_counted_and_one_he_failed_to_catch_is_told(tmp_path):
+    a = Arena([(1.0, 3042), (6.0, 3039), (11.0, 3043)], wolf=[(12.5, 250000)], seed=1, foe=CASTLE_3)       # he drinks at 12.5
+    frames = a.frames
+
+    def struck():
+        for (wolf, boss), timing in frames():           # the first costs him 130 of his 800 a second later
+            yield [wolf, dict(boss, hp="670" if a.t > 3.7 else "800")], timing
+    a.frames = struck
+    rows = play(tmp_path, a, dances=True)
+    assert [(r["anim"], r["what"], r["by"]) for r in rows] == [(3042, "dance", "program"), (3039, "dance", "program"), (3043, "hit", None)]
+    fight, = game.fought(tmp_path / "session.csv", a.done)
+    assert fight["sent"] == 1 and game.tell_fights([fight]).endswith("把雷打回去 1 次。")
+    assert "他的雷来了 3 次，程序用樱舞接住 2 次，垫步躲开 0 次。" in game.tell(rows) and "巴之雷·砸击，挨打（狼在用道具）" in game.tell(rows)
+
+
+@pytest.mark.parametrize("effects, has", [([(8600, -1.0), (141000, -1.0)], True), ([(140000, -1.0)], False), (None, False)])
+def test_the_dance_is_known_by_the_effect_it_keeps_on_wolf(monkeypatch, effects, has):
+    monkeypatch.setitem(sys.modules, "game_status", SimpleNamespace(read_effects=lambda g, wolf: (effects, None) if wolf == 0xB else 1 / 0))
+    eye = SimpleNamespace(g=SimpleNamespace(chain=lambda path: path), ss=SimpleNamespace(PLAYER_CHR=0xB))
+    assert game.has_dance(eye) is has
+    eye.ss.PLAYER_CHR = None                            # no Wolf there: in the menu, or while the game loads
+    assert game.has_dance(eye) is False
 
 
 def test_thrusts_and_sweeps_are_answered_counted_apart_and_told(tmp_path):
@@ -170,6 +196,7 @@ def test_the_owners_own_step_and_jump_are_his(tmp_path):
 def test_the_fight_starts_only_once_the_keys_have_passed(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setattr(game.po, "open_game", lambda only_look=False: object())
+    monkeypatch.setattr(game, "has_dance", lambda eye: True)
     monkeypatch.setattr("builtins.input", lambda *_: 1 / 0)
     assert not game.keys_tried() and game.main([]) == 1 and "请先双击桌面上的“试按键”" in capsys.readouterr().out
     old, new = ("step", "jump"), game.ORDER                 # the test of 2026-12-31 knew two keys: not enough any more

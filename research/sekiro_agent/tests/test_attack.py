@@ -5,7 +5,7 @@ from collections import Counter
 import csv
 import math
 
-from arena import AIRBORNE, BOUNCE, IDLE, KICK, Arena, F, PARRIES
+from arena import AIRBORNE, ALIGHTS, BOUNCE, DANCE, IDLE, KICK, SWINGS, Arena, F, PARRIES
 import pytest
 from research.sekiro_agent import attack, defend, opening_table
 from research.sekiro_agent.foes import CASTLE, CASTLE_3, FOES, TOMOE
@@ -193,12 +193,20 @@ def test_no_lock_on_in_a_scene_or_while_he_gets_up_from_the_dead(scene):
 @pytest.mark.parametrize("foe, script", [
     (TOMOE, [(1.0, 3000), (4.0, 3068), (7.5, 3092), (15.0, 3085), (20.0, 3007), (25.0, 3080), (29.0, 3018), (32.0, 3009)]),
     (CASTLE, [(1.0, 3000), (4.0, 3044), (7.5, 3092), (15.0, 3037), (16.82, 3020), (20.0, 3007), (25.0, 3025), (29.0, 3018), (32.0, 3022)]),
-    (CASTLE_3, [(1.0, 3000), (4.0, 3042), (7.5, 3092), (15.0, 3043), (20.0, 3007), (25.0, 3080), (29.0, 3039), (32.0, 3009)])])
+    (CASTLE_3, [(1.0, 3000), (4.0, 3042), (7.5, 3092), (15.0, 3043), (20.0, 3007), (25.0, 3080), (29.0, 3039), (33.0, 3009)])])
 def test_no_swing_costs_an_answer_while_he_attacks_by_himself(foe, script):
     for seed in range(6):
         a = Arena(script, seed=seed, foe=foe)
         a.run(attacks=True)
         assert not LOST & {m[3] for m in a.met} and len(a.strikes) >= 15, (seed, a.met)
+
+
+def test_no_swing_out_of_the_dance_before_wolf_is_down_again():
+    for seed in range(4):
+        a = Arena([(1.0, 3042), (3.5, STANDS, 9.0)], seed=seed, foe=CASTLE_3)
+        a.run(attacks=True, end=7.0)
+        danced, down = begun(a, DANCE, ALIGHTS)
+        assert min(t for t in begun(a, *SWINGS) if t > danced) == pytest.approx(down + defend.SWINGS[ALIGHTS][0][0], abs=3 * F)
 
 
 @pytest.mark.parametrize("foe, parry, reply", REPLIES)

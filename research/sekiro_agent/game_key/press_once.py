@@ -28,7 +28,8 @@ import time
 REPO = Path(__file__).resolve().parents[3]
 KEYS = {"guard": 0x25, "jump": 0x24, "step": 0x26,      # K, J, L: scan codes, their positions on the keyboard
         "attack": 0x16, "forward": 0x11, "back": 0x1F, "lock": 0x17}    # U, W, S, I
-TOGETHER = {"step back": ("back", "step"), "step forward": ("forward", "step")}     # S or W goes down LEAD_S before L; both come up together
+# Two keys at once: the first goes down LEAD_S before the second, and both come up together. K with U is the combat art he has equipped.
+TOGETHER = {"step back": ("back", "step"), "step forward": ("forward", "step"), "dance": ("guard", "attack")}
 LEAD_S = 0.020
 SCANCODE, KEYUP = 0x8, 0x2
 HOLD_S = 0.050              # as in the own-window tests
@@ -66,7 +67,7 @@ class Keyboard:
 
 
 def go_down(key, which, clock, sleep):
-    """The key goes down, or the two of a step back or forward. Returns (start, end, events accepted by Windows) of the last one's call."""
+    """The key goes down, or the two of TOGETHER. Returns (start, end, events accepted by Windows) of the last one's call."""
     *first, last = TOGETHER.get(which, (which,))
     for k in first:
         key.send(up=False, key=k)

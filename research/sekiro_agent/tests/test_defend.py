@@ -82,8 +82,8 @@ def test_two_steps_back_from_the_grab_when_the_recorded_ones_that_got_away_were(
 
 @pytest.mark.parametrize("foe, anim, slow", [(f, a, s) for f in FOES for a in sorted(set(f.perilous) - {3009, 3022})
                                              for s in (-.03, 0, .05 if f.answer[a] in ("step", "jump") else .03)])
-def test_every_thrust_is_countered_every_sweep_jumped_over_and_every_mortal_blade_and_lightning_dodged(foe, anim, slow):
-    good, key = {"step": ("mikiri", "step"), "jump": ("jumped", "jump"), "dodge": ("dodged", "step"), "slip": ("dodged", "step")}[foe.answer[anim]]
+def test_every_thrust_is_countered_every_sweep_jumped_over_every_mortal_blade_dodged_and_every_lightning_caught(foe, anim, slow):
+    good, key = {"step": ("mikiri", "step"), "jump": ("jumped", "jump"), "dodge": ("dodged", "step"), "dance": ("caught", "dance")}[foe.answer[anim]]
     for seed in range(6):
         a = Arena([(1.0, anim)], seed=seed, slow=slow, foe=foe)
         d = a.run()
@@ -405,12 +405,34 @@ def test_the_third_of_his_four_quick_arrows_is_stepped_through(slow):
 
 @pytest.mark.parametrize("anim", [3042, 3043])
 @pytest.mark.parametrize("slow", [-.02, 0, .02])
-def test_a_step_out_of_his_lightning_lasts_as_long_as_it_strikes(anim, slow):
+@pytest.mark.parametrize("equipped, good, key", [(True, "caught", "dance"), (False, "dodged", "step")])
+def test_his_lightning_is_caught_or_without_the_dance_stepped_out_of_for_as_long_as_it_strikes(anim, slow, equipped, good, key):
     for after in (0.0, window(CASTLE_3, anim)):
         for seed in range(4):
             a = Arena([(1.0, anim)], seed=seed, slow=slow, lag=lambda *_: after, foe=CASTLE_3)
-            a.run()
-            assert outcomes(a) == {"dodged"} and len(a.done) == 1, (after, seed, a.met)
+            a.run(d=defend.Defender(lambda: equipped))
+            assert outcomes(a) == {good} and [p["key"] for p in a.done] == [key], (after, seed, a.met)
+
+
+@pytest.mark.parametrize("anim", [3039, 3042, 3043])
+@pytest.mark.parametrize("before, good", [(.60, "caught"), (.45, "caught"), (.35, "dodged"), (.30, "dodged")])
+def test_a_guard_just_raised_holds_up_the_dance_and_where_it_would_come_too_late_he_steps_out(anim, before, good):
+    """No new raise for a third of a second after the last one, and the dance comes out of a new raise. A step is taken at once."""
+    opens = 1.0 + CASTLE_3.blows[anim][0][1]
+    for seed in range(4):
+        a = Arena([(1.0, anim)], seed=seed, wolf=[(opens - before, RAISE)], foe=CASTLE_3)
+        a.run()
+        assert outcomes(a) == {good} and [p["key"] for p in a.done] == ["dance" if good == "caught" else "step"], (seed, a.met)
+
+
+@pytest.mark.parametrize("anim", [3039, 3042, 3043])
+@pytest.mark.parametrize("then, after, good", [(3034, 1.95, "deflect"), (3062, 2.77, "mikiri")])
+def test_after_the_dance_there_is_time_for_the_soonest_blow_that_ever_followed_a_lightning(anim, then, after, good):
+    opens = 1.0 + CASTLE_3.blows[anim][0][1]
+    for seed in range(6):
+        a = Arena([(1.0, anim), (opens + after - CASTLE_3.blows[then][0][1], then)], seed=seed, foe=CASTLE_3)
+        a.run()
+        assert [m[3] for m in a.met][:2] == ["caught", good], (seed, a.met)
 
 
 @pytest.mark.parametrize("slow", [-.012, 0, .012])
@@ -443,5 +465,5 @@ def test_phase_three_is_another_body_and_the_first_one_that_still_stands_there_i
         return [*rows, dict(rows[1], entity=str(CASTLE.entity), chr="0xC", x="14", locked="0", raw=left["raw"])]
     then = Arena([(2.0, 3008), (6.0, 3009), (10.0, 3042), (13.0, 3000)], foe=CASTLE_3)
     then.run(d=d, seen=seen)
-    assert d.foe is CASTLE_3 and [p["key"] for p in then.done] == ["step", "step back", "step back", "step", "guard"], then.done    # and here a grab
-    assert [m[3] for m in then.met] == ["mikiri", "dodged", "dodged", "dodged", "deflect"]
+    assert d.foe is CASTLE_3 and [p["key"] for p in then.done] == ["step", "step back", "step back", "dance", "guard"], then.done   # and here a grab
+    assert [m[3] for m in then.met] == ["mikiri", "dodged", "dodged", "caught", "deflect"]
