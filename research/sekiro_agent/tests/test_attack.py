@@ -7,7 +7,7 @@ import math
 
 from arena import AIRBORNE, ALIGHTS, BOUNCE, DANCE, IDLE, KICK, SWINGS, Arena, F, PARRIES
 import pytest
-from research.sekiro_agent import attack, defend, opening_table
+from research.sekiro_agent import attack, defend, opening_table, shadow
 from research.sekiro_agent.foes import CASTLE, CASTLE_3, FOES, TOMOE
 
 STANDS = 405010
@@ -43,6 +43,20 @@ def test_no_opening_lies_before_a_blow_of_the_same_animation():
     for foe, anim, lo, hi in spans():
         for due in opening_table.openings(anim, foe):
             assert hi <= due - opening_table.NEED_S or lo > due, (foe.entity, anim, lo, hi, due)
+
+
+def test_his_standing_loop_is_no_play_of_his_own(tmp_path):
+    """What he does above it goes on: its plays are as long, and its blows as near, as without it."""
+    found = []
+    for stance in ([], [(0.5, 7.0)]):
+        log = tmp_path / f"{len(stance)}.csv"
+        with open(log, "w", encoding="utf-8", newline="") as f:
+            w = csv.DictWriter(f, shadow.FIELDS, extrasaction="ignore")
+            w.writeheader()
+            for rows, _ in Arena([(1.0, 3068), (4.0, 3030)], foe=CASTLE, stance=stance).frames():
+                w.writerows(rows)
+        found.append([(a, round(s, 2), [round(x, 2) for x in due]) for a, s, due in opening_table.plays(log, CASTLE)])
+    assert found[0] == found[1] and [a for a, *_ in found[0]] == [3068, 405010, 3030]
 
 
 def test_the_table_is_made_from_the_soonest_that_ever_came():

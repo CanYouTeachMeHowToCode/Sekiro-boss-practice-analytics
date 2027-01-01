@@ -34,7 +34,10 @@ LATENCY = 0.028                 # from the call to the guard, the middle of 19-3
 LEAD_S = 0.020                  # for a step back S goes down this long before L: the step goes where the game sees him pushed. So does K before U
 HOLD_S = 0.050
 FREE_S = HOLD_S + 2 * FRAME     # the game must see the key released before the next press
-LAYERS = range(9000, 10000)     # 95xx-97xx and the 9999 that ends them: his body's answer to a contact, over an attack that goes on
+# What plays along with an attack of his, which goes on: 95xx-97xx, his body's answer to a contact, the 9999 that ends them, and 41500, castle
+# Genichiro's stance in phases 1 and 2. That loop of 2 s runs beneath his moves for some seconds at a time and never by itself (12% of 43
+# minutes); in 54 recorded attacks it began again before a blow that still came.
+LAYERS = {41500, *range(9000, 10000)}
 SHOWS_S = 0.05                  # Wolf's reaction is seen this long after a contact at most
 HALF_SAMPLE = 0.004             # at 120 Hz: press at the sample nearest to the plan
 PAUSE_S = 0.03                  # an animation this far behind its clock was paused

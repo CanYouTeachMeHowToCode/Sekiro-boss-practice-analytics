@@ -54,6 +54,7 @@ SEVEN = [(1, 1, 2, 1, 0, 1, 1), (1, 1, 1, 2, 0, 1, 3), (1, 1, None, 0, 0, 1, 3),
 # A window counted in frames from the raise's beginning to the reaction's: it holds from the 2nd to 1 more than it has frames; the one after
 # that did 16 times in 20, the next 1 in 12. Not in the 1st, whatever Wolf's own animation shows: 34 of 37 such blows were not deflected.
 TAIL = .8, .08
+STANCE, LOOP_S = 41500, 2.0                 # castle Genichiro's standing loop, beneath whatever he does
 RAISES = {50203000: 50203005, 50203002: 50203005, 50203005: 50203006, 50203006: 50203007, 50203007: 50203007}
 PRESSES = responses.PRESSES
 
@@ -65,10 +66,11 @@ class Arena:
     213300 at rest; parries: [(8400, 8401, 8500 or 8501, the attack he begins next)], what he does about Wolf's own blows, one after the
     other, unless he is in an attack of his own. met: every contact in order, (when, animation, blow, what came of it, whether only the
     protection stopped it); lock_m: from how near the lock-on key works. locked can be a list of one truth value, which that key turns;
-    reels: [an animation or None], what he falls into at each kick, one after the other (None: his sweep goes on)."""
+    reels: [an animation or None], what he falls into at each kick, one after the other (None: his sweep goes on); stance: [(from, to)], when his
+    standing loop runs beneath, written after his move in each frame as the game does."""
 
     def __init__(self, attacks, wolf=(), lag=None, seed=0, slow=0.0, front=lambda t: True, locked=lambda t: True, dist=None, stick=STEP,
-                 parries=(), lock_m=21.4, reels=(), foe=foes.TOMOE):
+                 parries=(), lock_m=21.4, reels=(), foe=foes.TOMOE, stance=()):
         self.rng, self.foe = random.Random(seed), foe
         self.fourth = set(foe.short)                # these blows mostly fall short: by default they do, and he stands farther off just then
         self.away = {(a, n) for a, _ in foe.back for n in (3, 4)}
@@ -90,6 +92,7 @@ class Arena:
         self.acts = []                              # everything Wolf began: (when, animation)
         self.kicks, self.reels, self.kicked, self.down = [], list(reels), None, None      # kicks that landed; when one lands, and when Wolf does
         self.lock, self.lock_m = locked if isinstance(locked, list) else None, lock_m
+        self.stance = list(stance)
         if self.lock:
             self.locked = lambda t: self.lock[0]
 
@@ -301,7 +304,9 @@ class Arena:
                 self.over = due[1], self.n
             else:
                 self.begin(due[1])
-        self.boss_log.frame(here[2] if here else 405010, restart=(here[2],) if fresh else ())
+        beneath = [STANCE] * any(a <= now < b for a, b in self.stance)
+        again = [STANCE] * (self.boss_log.at.get(STANCE, 0.0) >= LOOP_S - 1e-6)
+        self.boss_log.frame(here[2] if here else 405010, *beneath, restart=([here[2]] if fresh else []) + again)
         over, since = self.over or (None, None)
         layers = [LAYER] * self.playing() + [over] * (over is not None and self.n - since < 20)
         self.wolf_log.frame(self.anim, 790040, *layers, restart=[a for a, n in ((self.anim, self.began), (LAYER, self.layer), (over, since)) if n == self.n])

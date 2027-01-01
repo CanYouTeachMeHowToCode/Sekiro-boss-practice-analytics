@@ -453,6 +453,18 @@ def test_a_step_back_before_he_stabs_at_a_fallen_wolf_when_the_recorded_ones_tha
         assert press["key"] == "step back" and .40 <= press["down"][0] + defend.LATENCY + slow - 1.0 <= .73
 
 
+@pytest.mark.parametrize("swings", [False, True])
+@pytest.mark.parametrize("into", [0.0, .27, .6, .85])
+def test_his_standing_loop_beneath_an_attack_is_no_new_move_of_his(into, swings):
+    """It begins again every two seconds: in the same frame as the attack, or on the way to its blow. That took all of Wolf's HP in the first live
+    fight against him (2026-12-31)."""
+    for seed in range(4):
+        a = Arena([(3.0, 3068), (7.0, 3030)], seed=seed, foe=CASTLE, stance=[(1.0 + into, 4.9), (5.0 + into, 9.0)])
+        d = a.run(attacks=swings)
+        assert outcomes(a) == {"deflect"} and len(a.met) == 3, (seed, a.met)
+        assert not any(b.off for b in d.blows.values())
+
+
 def test_phase_three_is_another_body_and_the_first_one_that_still_stands_there_is_left_alone():
     first = Arena([(1.0, 3000), (3.0, 3009)], foe=CASTLE)
     d = first.run()
