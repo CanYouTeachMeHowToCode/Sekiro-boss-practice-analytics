@@ -13,7 +13,7 @@ A web app, with a Windows companion app, for practising *Sekiro: Shadows Die Twi
 
 ## Sekiro Agent (Research)
 
-*(The 42-second version goes here once it is uploaded.)*
+https://github.com/user-attachments/assets/d5792312-7522-4b18-88c7-258b8d4a19e6
 
 This repository also holds a separate research project: [a program that fights the bosses by itself](research/sekiro_agent/README.md). On the hardest setting it has beaten Genichiro Ashina, the Way of Tomoe Genichiro and Isshin, the Sword Saint, each at least once without losing any HP. It reads the fight from the game's memory, decides by written rules and presses real keys; there is no machine learning in it. The video shows one of those fights; [the full one is on Bilibili](https://www.bilibili.com/video/BV1Ey2azxEEn/).
 

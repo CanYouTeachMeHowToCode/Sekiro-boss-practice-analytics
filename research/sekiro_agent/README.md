@@ -8,7 +8,7 @@ It reads the fight from the game's memory 120 times a second, works out which bl
 
 ## Demo
 
-*(The 42-second version goes here once it is uploaded.)*
+https://github.com/user-attachments/assets/d5792312-7522-4b18-88c7-258b8d4a19e6
 
 Genichiro Ashina in all three phases, on the hardest setting, with nobody at the controls: 3 minutes 8 seconds, no HP lost. The captions were added after the fight, from the program's own log. [The full fight is on Bilibili](https://www.bilibili.com/video/BV1Ey2azxEEn/).
 
