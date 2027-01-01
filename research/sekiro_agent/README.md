@@ -28,15 +28,7 @@ In the first fight against the Way of Tomoe, a person still locked on and gave t
 
 In Sekiro, raising the sword just before a blow lands deflects it: no HP is lost, and the attacker's posture suffers. Once his posture breaks, a deathblow ends the phase. So nearly everything depends on the right key at the right moment.
 
-```mermaid
-flowchart LR
-    Game["Sekiro<br/>positions, HP, animations"] -->|"read only,<br/>120 times a second"| Defence["Defence<br/>which blow reaches Wolf,<br/>when, and which answer?"]
-    Tables["Tables<br/>when each blow lands,<br/>when Wolf can move"] --> Defence
-    Defence -->|"nothing to press"| Attack["Attack<br/>is there time for a strike?"]
-    Defence --> Key["One short<br/>key press"]
-    Attack --> Key
-    Key --> Game
-```
+![How it decides. The game is read 120 times a second. The defence asks which blow reaches Wolf, when, and how to answer it. Only when it has nothing to press does the attack ask whether there is time for a strike. Either way one short key press goes back to the game.](figures/loop.en.svg)
 
 1. **Read.** The positions, HP, posture and running animations of the boss and of Wolf, the player's character. Nothing is written to the game.
 2. **Predict.** Once an attack has begun, its animation runs like a clock, so the program knows when each of its blows will land. For an arrow, the distance tells. [Tables for each boss](foes.py), made from the game's data and from recorded fights, say how far a blow reaches and how to answer it.
