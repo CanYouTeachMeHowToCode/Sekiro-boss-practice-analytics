@@ -13,9 +13,9 @@
 
 ## 只狼 Agent（研究项目）
 
-https://github.com/user-attachments/assets/27b83ae0-66a3-4cf9-bb72-28b4b79a5e74
+https://github.com/user-attachments/assets/a9c309c1-f768-46cd-8f81-1f9a50199492
 
-这个仓库里还有一个独立的研究项目：[一个自己打 Boss 的程序](research/sekiro_agent/README.zh-CN.md)。在最难的设置下（双难），它打赢过苇名弦一郎、巴流 苇名弦一郎和剑圣 苇名一心，每个都至少有一次没掉血。它从游戏内存里读战况，按写好的规则判断，真实地按键，没有用机器学习。视频是其中一局，[完整版在 B 站](https://www.bilibili.com/video/BV1Ey2azxEEn/)。
+这个仓库里还有一个独立的研究项目：[一个自己打 Boss 的程序](research/sekiro_agent/README.zh-CN.md)。在最难的设置下（双难），它打赢过苇名弦一郎、巴流 苇名弦一郎和剑圣 苇名一心，每个都至少有一次没掉血。它从游戏内存里读战况，按写好的规则判断，真实地按键，没有用机器学习。视频是其中一局，默认静音，可以打开声音听。[完整版在 B 站](https://www.bilibili.com/video/BV1Ey2azxEEn/)。
 
 一条命令就能看它在一份录下的战斗里会怎么打。需要 Python 3.10 或更新的版本，不需要游戏，也不用装别的包：
 

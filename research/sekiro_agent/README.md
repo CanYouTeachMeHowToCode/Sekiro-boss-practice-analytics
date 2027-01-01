@@ -8,9 +8,9 @@ It reads the fight from the game's memory 120 times a second, works out which bl
 
 ## Demo
 
-https://github.com/user-attachments/assets/d5792312-7522-4b18-88c7-258b8d4a19e6
+https://github.com/user-attachments/assets/a61396eb-c598-43c0-9522-ca8c38bcb184
 
-Genichiro Ashina in all three phases, on the hardest setting, with nobody at the controls: 3 minutes 8 seconds, no HP lost. The captions were added after the fight, from the program's own log. [The full fight is on Bilibili](https://www.bilibili.com/video/BV1Ey2azxEEn/).
+Genichiro Ashina in all three phases, on the hardest setting, with nobody at the controls: 3 minutes 8 seconds, no HP lost. The captions were added after the fight, from the program's own log. The player starts muted: turn the sound on to hear each deflect ring. [The full fight is on Bilibili](https://www.bilibili.com/video/BV1Ey2azxEEn/).
 
 ## Results
 

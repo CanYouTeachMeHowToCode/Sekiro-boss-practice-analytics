@@ -8,9 +8,9 @@
 
 ## 演示
 
-https://github.com/user-attachments/assets/27b83ae0-66a3-4cf9-bb72-28b4b79a5e74
+https://github.com/user-attachments/assets/a9c309c1-f768-46cd-8f81-1f9a50199492
 
-苇名弦一郎，三个阶段，双难，没有人碰键盘和手柄：3 分 8 秒，一次都没有掉血。字幕是战后按程序自己的日志加上去的。[完整版在 B 站](https://www.bilibili.com/video/BV1Ey2azxEEn/)。
+苇名弦一郎，三个阶段，双难，没有人碰键盘和手柄：3 分 8 秒，一次都没有掉血。字幕是战后按程序自己的日志加上去的。播放器默认静音，打开声音能听到弹开的刀声。[完整版在 B 站](https://www.bilibili.com/video/BV1Ey2azxEEn/)。
 
 ## 战绩
 
