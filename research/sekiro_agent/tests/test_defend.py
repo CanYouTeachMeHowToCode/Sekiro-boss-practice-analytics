@@ -429,6 +429,16 @@ def test_of_his_four_quick_arrows_three_are_deflected_or_the_third_is_stepped_ou
         assert [b.way for b in d.blows.values()][2] == ("held" if len(keys) == 3 else "slip") and a.met[1][4]
 
 
+def test_a_third_arrow_from_far_off_is_not_left_to_the_end_of_that_guard():
+    """The volley of 2027-01-01, shot from 4.2 to 5.5 m: the third came 8 frames after it was shot and 13 after the guard went up by itself, which no
+    longer deflected it: 48 HP. Now Wolf steps out of it."""
+    came = {1: 5, 2: 6, 3: 8, 4: 8}
+    for seed in range(8):
+        a = Arena([(1.0, 3044)], seed=seed, dist=lambda t: 4.22 + 2.6 * min(.5, max(0.0, t - 1.6)), lag=lambda _, n: (came[n] - .5) / 60, foe=CASTLE)
+        d = a.run()
+        assert [m[3] for m in a.met] == ["deflect", "deflect", "dodged", "deflect"] and [b.way for b in d.blows.values()][2] == "slip", (seed, a.met)
+
+
 def test_after_the_four_arrows_wolf_strikes_out_of_the_step():
     for seed in range(4):
         a = Arena([(1.0, 3044, 2.4)], seed=seed, dist=lambda t: 4.0 if t < 2.6 else 2.0, foe=CASTLE)

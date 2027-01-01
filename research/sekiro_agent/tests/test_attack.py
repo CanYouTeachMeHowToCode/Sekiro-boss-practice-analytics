@@ -352,7 +352,7 @@ def test_isshin_kneels_and_gets_the_last_blow_from_wherever_wolf_stands(kneels, 
     assert 1.95 <= blow - 1.0 < 2.05
 
 
-@pytest.mark.parametrize("down", sorted(attack.DOWNED))
+@pytest.mark.parametrize("down", sorted(defend.DOWNED))
 def test_wolf_steps_up_from_the_ground_as_soon_as_the_game_lets_him(down):
     a = Arena([(1.0, STANDS, 20.0)], wolf=[(2.0, down)])
     a.run(attacks=True, end=4.0)
@@ -375,8 +375,28 @@ def test_thrown_down_by_the_second_strike_he_is_up_again_before_the_next_blow():
 def test_nobody_walks_up_to_isshin_while_he_draws_his_spear():
     a = Arena([(2.0, 3015)], foe=ISSHIN, dist=lambda t: 6.0)
     a.run(attacks=True)
-    assert [on for _, on in a.walks[:3]] == [True, False, True] and a.walks[1][0] == pytest.approx(2.0, abs=.05) and a.walks[2][0] > 2.0 + 3.367
-    assert {m[3] for m in a.met} == {"deflect"}
+    assert [on for _, on in a.walks[:3]] == [True, False, True] and a.walks[1][0] == pytest.approx(2.0, abs=.05) and 5.8 < a.walks[2][0] < 6.0
+    assert {m[3] for m in a.met} == {"dodged"}
+
+
+@pytest.mark.parametrize("slow", [-.02, 0, .02])
+@pytest.mark.parametrize("after", [.1, .283, .433])
+def test_thrown_back_by_the_spear_draw_wolf_lies_until_it_comes_round_and_gets_up_through_it(slow, after):
+    """The second live fight: up again at once, towards him, his guard raised too early and a swing begun before it was over: 652 HP."""
+    for seed in range(4):
+        a = Arena([(1.0, 3015)], seed=seed, slow=slow, foe=ISSHIN, wolf=[(2.1, 100400)], lag=lambda *_: after)
+        a.dist = lambda t: 2.0 if t < 2.1 else max(2.2, 6.0 - 5.0 * sum(max(0.0, t - u) for u, x in a.acts if x == 206110))
+        a.run(attacks=True, end=7.1)
+        up, = [u for u, x in a.acts if x == 206110]
+        late = [x for x in a.strikes if x > 2.1]
+        assert {m[3] for m in a.met} == {"dodged"} and 4.3 < up < 4.5 and late[0] > 4.8 and len(late) >= 3, (seed, a.met, a.strikes)
+
+
+def test_not_thrown_back_by_it_he_steps_out_of_the_end_of_it():
+    for seed in range(8):
+        a = Arena([(1.0, 3015)], seed=seed, foe=ISSHIN)
+        a.run(attacks=True, end=7.1)
+        assert {m[3] for m in a.met} == {"dodged"} and not [p for p in swings(a) if 4.36 < p["down"][0] < 4.8], (seed, a.met)
 
 
 def test_a_kick_that_breaks_his_posture_is_followed_by_the_deathblow_from_the_air():

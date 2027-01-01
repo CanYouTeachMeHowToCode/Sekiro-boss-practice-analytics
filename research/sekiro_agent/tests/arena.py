@@ -26,7 +26,8 @@ ISSHINS = dict.fromkeys((3002, 3006, 3009, 3041, 3045, 3071, 3072, *(SPEAR + a f
     {(SPEAR + a, n): SMALL if n == 1 else OVER for a in (18, 23) for n in (1, 2, 3)}
 BLOCK, HIT = 50120101, 100202
 # The second strike of the Dragon Flash throws Wolf down. Left alone he lies there, and then gets up: how long each lasts, and what follows.
-THROWN, LIES = {(3045, 3): 100300}, {100300: (2.767, 100310), 100310: (1.1, 100320), 100320: (1.6, IDLE)}
+# The first of his spear draw (100400, which costs no HP) leaves him there too.
+THROWN, LIES = {(3045, 3): 100300}, {100300: (2.767, 100310), 100310: (1.1, 100320), 100320: (1.6, IDLE), 100400: (0.433, 100420), 100420: (1.35, 100310)}
 STEP_UP = 206110
 STEP, FORWARD, BACK, JUMP, AIRBORNE, LANDING, LANDED, MIKIRI = 213300, 213301, 213302, 201001, 201011, 201050, 201040, 228511800
 KICK, BOUNCE, FALLEN, ALIGHTED = 213100, 213115, 200020, 201140        # the second jump, off his head, down again after a miss and after a hit
@@ -249,12 +250,12 @@ class Arena:
             return "away", False
         if answer == "jump":
             return "jumped" if self.anim in (AIRBORNE, KICK, BOUNCE) or self.anim == JUMP and e >= OVER_S - 1e-6 else "hit", False
-        if answer == "step":
+        if answer == "step" and self.anim != STEP_UP:
             return "mikiri" if 0 < e < COUNTERS.get(self.anim, 0) - 1e-6 else "hit", False
         if answer == "dance" and self.anim in PROOF:
             return "caught" if (e > 0 or self.anim == TURNS) and e < PROOF[self.anim] else "hit", False
         untouched = 2 <= self.n + 1 - self.began <= UNTOUCHED.get(self.anim, 0)
-        if answer in ("dodge", "slip", "back", "dance") or untouched and answer in ("through", "held"):      # a guard stops those of the last two
+        if answer in ("dodge", "slip", "back", "dance") or untouched and answer in ("step", "through", "held"):      # a guard stops those of the last two
             return "dodged" if untouched else "hit", False
         return "deflect" if perfect else "guard" if guarded else "hit", kept
 

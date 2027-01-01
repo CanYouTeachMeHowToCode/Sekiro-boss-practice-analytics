@@ -45,7 +45,7 @@ class Foe:
     back: frozenset = frozenset()                   # the blows of his long combo that a step back takes Wolf out of
     fifth: frozenset = frozenset()                  # and the one whose protection has to serve for the next one as well
     near: float = REACH_M                           # from how far off his blows are answered at least
-    still: frozenset = frozenset()                  # no walking up to him meanwhile
+    still: frozenset = frozenset()                  # no walking up to him before its blows are over
     swats: bool = False                             # whether a blow from the air after a kick off his head ends whatever he has begun
     shots: tuple = ("箭", "支", "箭")                # what he shoots, and how the summary counts it
 
@@ -182,7 +182,9 @@ for _f in (CASTLE, CASTLE_3):
 #   - the full moon (3044, 3031, 3032) is no sweep: of 33 jumps over it 5 were hit, for 706 to 979 HP. It costs HP through a guard (AtkParam), none when
 #     deflected. That takes 159 to 265 posture from him, and there is time for one swing more before it; the kick off his head 42, with the blows
 #     that follow it 189 to 253;
-#   - of his opening of phase 2 (3015) the first blow only throws Wolf back, five times in five, and the second met nobody who stayed away;
+#   - of his opening of phase 2 (3015) the first blow only throws Wolf back, to 5 or 6 m. The second goes round him for .43 s: it met nobody who stayed
+#     5.8 m away, and the one who was up again 2 m in front of him at its very end, for 652 HP (the second live fight); of two others that near one
+#     stepped just then and the other one had gone. So Wolf lies until it begins, and the step that gets him up takes him through it and up to him;
 #   - his lightning (3055, 3056) met Wolf in all 26 recorded plays, from 1.3 to 6.4 m away. Sent back it takes a fifth to a quarter of his HP (3,687 to
 #     5,371, by the owner's jumps, each of which cost Wolf 81), and he lies there for 3 s: the dance, which costs none. It sends the lightning back .4 s
 #     before his gun, which he draws meanwhile, can fire. Without that art Wolf steps out of it. It strikes for as long as its window is open: of 8
@@ -191,7 +193,7 @@ for _f in (CASTLE, CASTLE_3):
 _SPEAR = SETS[1] + 3000
 _MET = {(3000, 1): (.034, .099), (3001, 1): (.029, .100), (3002, 1): (.000, .048), (3003, 1): (.000, .067), (3003, 2): (.000, .167),
         (3004, 1): (.018, .115), (3004, 2): (.000, .065), (3005, 1): (.000, .200), (3006, 1): (.020, .099), (3006, 2): (.018, .100),
-        (3009, 1): (.000, .034), (3011, 1): (.000, .133), (3012, 1): (.001, .065), (3013, 1): (.018, .082), (3016, 1): (.018, .082),
+        (3009, 1): (.000, .034), (3011, 1): (.000, .133), (3012, 1): (.001, .065), (3013, 1): (.018, .082), (3015, 2): (.283, .433), (3016, 1): (.018, .082),
         (3023, 1): (.001, .065), (3024, 1): (.000, .034), (3026, 1): (.018, .148), (3041, 1): (.035, .115), (3044, 1): (.000, .132),
         (3045, 1): (-.059, .049), (3045, 3): (-.050, .150), (3060, 1): (.067, .150), (3071, 1): (.000, .061), (3072, 1): (.018, .082), (3072, 2): (.018, .082),
         (3075, 1): (.000, .065), (3077, 1): (.000, .050), (3077, 2): (.000, .100), (3083, 1): (.035, .115)}
@@ -204,7 +206,7 @@ _MET |= {(_SPEAR + a, n): met for a, n, *met in (
     (65, 1, .101, .165), (66, 1, .068, .132), (90, 2, -.016, .048), (90, 4, -.016, .048), *((a, n, -.035, .043) for a in (18, 23) for n in (1, 2, 3, 4)))}
 ISSHIN = _foe(
     "剑圣苇名一心", bosses.ISSHIN, 1120860, (18480, 14918, 13860, 7280), _table("sword_saint_isshin_actions.csv"), "move_zh",
-    answer={3003: "guard", 3077: "guard", 3005: "jump", 3026: "step", 3011: "slip"} | {_SPEAR + a: x for a, x in (
+    answer={3003: "guard", 3077: "guard", 3005: "jump", 3026: "step", 3011: "slip", 3015: "slip"} | {_SPEAR + a: x for a, x in (
         (21, "guard"), (6, "jump"), (14, "jump"), (16, "step"), (17, "step"), (22, "through"), (27, "slip"), (55, "dance"), (56, "dance"))},
     single={(3003, 2): "step", (3045, 3): "through", (3077, 2): "jump", (_SPEAR + 21, 3): "step", (_SPEAR + 18, 4): "slip", (_SPEAR + 23, 4): "slip"},
     instead={3015: ((2, 3.367),), 3045: ((1, 2.067), (3, 3.517)), _SPEAR + 90: ((2, 1.5), (4, 2.333))},

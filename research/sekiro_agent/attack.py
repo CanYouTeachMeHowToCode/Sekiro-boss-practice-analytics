@@ -10,7 +10,7 @@ import csv
 import math
 from pathlib import Path
 
-from .defend import FRAME, FREE_S, LATENCY, MOVES, ON_FOOT, SWINGS
+from .defend import DOWNED, FRAME, FREE_S, LATENCY, MOVES, ON_FOOT, SWINGS
 from .foes import SETS
 from sekiro_analysis.gamelog import responses
 
@@ -46,9 +46,6 @@ BROKEN = {s + a: x for s in SETS for a, x in ((12100, 0.25), (13100, 0.45))} | S
 KNEELS = {s + 21000: 2.0 for s in SETS}
 DOWN = BROKEN | KNEELS | {s + a: x for s in SETS for a, x in ((13500, 0.4), (20200, 1.0))}
 KILL_M = 1.7
-# Thrown down, or off his feet. A step gets Wolf up long before he gets up by himself, and nothing touches him for .6 s: the owner took one 78 times in
-# 98, from .5 s after such a hit on. In the first live fight with Isshin he lay there for 4.7 s instead, and the next blow met him.
-DOWNED = {a for a in MOVES if a // 100 in (1003, 1004, 1007, 1027)}
 # Nobody is locked on. The key goes down once that has been so for LOST_S and Wolf can move. If it does nothing for LOCK_S, he steps to where the
 # camera looks, and it goes down again STEP_WAIT_S later; nearer than LOCK_M without the step. In the recordings it worked from up to 21.4 m.
 LOST_S, LOCK_S, STEP_WAIT_S, LOCK_M = 0.1, 0.3, 0.5, 12.0
@@ -103,7 +100,7 @@ class Attacker:
             return "", "blow"
         reach = BOUNCE_M if wolf.anim in BOUNCE else CHAIN_M if wolf.anim in CHAINS else SWING_M
         if far > reach:
-            return ("", "blow") if anim in d.foe.still or any(b.lo - now < STAND_S for b in coming) else ("walk", "far")
+            return ("", "blow") if coming and anim in d.foe.still or any(b.lo - now < STAND_S for b in coming) else ("walk", "far")
         after_step = STEP_EXTRA_S * (responses.wolf_class(wolf.anim) == "step" and now - began < STEP_S)
         if not (opening(d.foe, anim, now - start, after_step) or d.foe.swats and wolf.anim in BOUNCE):
             return "", "no opening"

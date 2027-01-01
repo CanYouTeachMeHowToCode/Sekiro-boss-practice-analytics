@@ -103,11 +103,17 @@ MET = {"deflect": "deflect", "guard": "guard", "hit": "hit", "posture_break": "h
 # down again and free 2.5 s after it began. It strikes him too: his next blow came 3.75 s after that window at the earliest, 1.95 s without a dance.
 WINDOW = {"step": (.05, .35), "dodge": (FRAME, .2), "slip": (FRAME, .3), "jump": (.067, .5), "back": (FRAME, 8 * FRAME), "dance": (FRAME, .5),
           "through": (FRAME, .3)}
+# Thrown down, or off his feet. A step gets Wolf up, and nothing touches him for .6 s: of 166 such steps one was met in its first frame and one in
+# its 38th. One of them counters no thrust, but takes him through it.
+DOWNED = {a for a in MOVES if a // 100 in (1003, 1004, 1007, 1027)}
+UP = (FRAME, .6)
 # A protection asked for in a deflect has the game raise the guard by itself when it ends, .300 or .317 s after that deflect began, and that guard
 # deflects like any other. It stopped the third of castle Genichiro's four quick arrows in all 28 recorded volleys, 10 to 14 frames after it went
-# up. A blow that is to be "held" gets no press if the middle of when it can arrive is no later than this after such a guard: K again would take
-# the guard away for a frame just then, which cost 48 HP twice. Of ten raises one or two no longer deflect in the second frame after their time.
-HELD_S = FRESH[1] + FRAME / 2
+# up, and in one of two live ones: the other arrow, shot from 5.5 m, came 13 frames after it, was only guarded and cost 48 HP (2027-01-01). All 2,680
+# recorded contacts up to 12 frames after a raise were deflected, 13 frames after it 22 in 24, then 1 in 7. A blow that is to be "held" gets no press
+# if the middle of when it can arrive is no later than this after such a guard; some come a frame after that. That was so in 15 of the 33 volleys, and
+# the arrow came in the 13th frame in two of those, in ten of the others. K again would take the guard away for a frame just then: 48 HP, twice.
+HELD_S = FRESH[1] - FRAME / 2
 
 
 @dataclass(frozen=True)
@@ -159,9 +165,8 @@ def moves(answer, anim, start):
     """Every way to begin a step or a jump from Wolf's animation `anim`, begun at `start`."""
     if anim in ON_FOOT:
         return [Way(answer, -math.inf, math.inf, *WINDOW[answer])]
-    spans = _closing(MOVES.get(anim, ()))
-    return [Way(answer, start + a + FRAME, start + b, *WINDOW[answer]) for a, b in spans] + \
-        [Way(answer, start + b, math.inf, *WINDOW[answer]) for _, b in spans[-1:]]
+    spans, window = _closing(MOVES.get(anim, ())), UP if anim in DOWNED and answer in ("step", "dodge", "slip", "through") else WINDOW[answer]
+    return [Way(answer, start + a + FRAME, start + b, *window) for a, b in spans] + [Way(answer, start + b, math.inf, *window) for _, b in spans[-1:]]
 
 
 def choose(options, lo, hi, earliest):

@@ -129,9 +129,9 @@ def test_isshins_attacks_are_read_back_and_told(tmp_path):
     assert {r["by"] for r in met} == {"program"} and len(met) + 1 == len(a.met) == 22 and {r["anim"] for r in rows if r not in met} == {3045, spear + 90}
     assert [m[1:4] for m in a.met if m[1] == 3045] == [(3045, 1, "deflect"), (3045, 3, "dodged")]           # and it does not know of his second strike
     text = game.tell(rows)
-    for words in ("他的普通攻击有 7 下碰到了狼，程序完美弹开 7 下（100%）", "他的枪弹和剑气有 6 发碰到了狼，程序完美弹开 6 发（100%）。",
+    for words in ("他的普通攻击有 6 下碰到了狼，程序完美弹开 6 下（100%）", "他的枪弹和剑气有 6 发碰到了狼，程序完美弹开 6 发（100%）。",
                   "四连火铳射击的第四发，程序垫步躲开了 1 发。", "他的突刺来了 2 次，程序识破 2 次。", "他的下段来了 2 次，程序跳过 2 次。",
-                  "他的一文字二连来了 1 次，程序躲开 1 次。", "他的雷来了 1 次，程序用樱舞接住 1 次，垫步躲开 0 次。", "他的后撤横扫来了 1 次，程序躲开 1 次。"):
+                  "他的一文字二连来了 1 次，程序躲开 1 次。", "他的取枪回旋斩来了 1 次，程序躲开 1 次。", "他的雷来了 1 次，程序用樱舞接住 1 次，垫步躲开 0 次。", "他的后撤横扫来了 1 次，程序躲开 1 次。"):
         assert words in text, text
     assert "第 1 局，剑圣苇名一心：" in game.tell_fights(game.fought(tmp_path / "session.csv", a.done))
 
