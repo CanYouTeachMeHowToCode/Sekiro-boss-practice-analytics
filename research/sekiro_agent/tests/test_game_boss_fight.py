@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from arena import Arena
 import pytest
 from research.sekiro_agent import defend, wolf_state
-from research.sekiro_agent.foes import CASTLE, CASTLE_3, TOMOE
+from research.sekiro_agent.foes import CASTLE, CASTLE_3, ISSHIN, SETS, TOMOE
 from research.sekiro_agent.game_key import boss_fight as game
 from research.sekiro_agent.game_key.tomoe_3004 import Finger
 from sekiro_analysis.gamelog import responses
@@ -26,7 +26,7 @@ def play(tmp_path, arena, dances=False):
 def test_a_fight_is_deflected_recorded_and_told(tmp_path):
     a = Arena([(1.0, 3000), (3.0, 3068), (4.75, 3092), (11.0, 3015), (13.0, 3009), (16.0, 3004)], seed=3)
     rows = play(tmp_path, a)
-    assert len(rows) == 14 and {r["by"] for r in rows} == {"program"} and all(r["pressed"] for r in rows)
+    assert len(rows) == 14 and {r["by"] for r in rows} == {"program"} and [(r["anim"], r["blow"]) for r in rows if not r["pressed"]] == [(3092, 4)]
     assert [(r["anim"], r["blow"]) for r in rows if r["what"] == "back"] == [(3092, 3), (3092, 4), (3009, 1)]
     assert {r["what"] for r in rows} == {"deflect", "back"} and set(a.results.values()) == {"deflect", "away", "dodged"}
     text = game.tell(rows)
@@ -110,14 +110,45 @@ def test_a_castle_fight_is_answered_in_both_bodies_recorded_and_told(tmp_path, d
     assert {r["by"] for r in rows} == {"program"}, [r for r in rows if r["by"] != "program"]
     what = {(r["entity"], r["anim"], r["blow"]): r["what"] for r in rows}
     assert what[str(CASTLE.entity), 3009, 1] == "deflect" and what[str(CASTLE_3.entity), 3009, 1] == "back"            # an arrow there, a grab here
-    assert [what[str(CASTLE.entity), 3044, n] for n in (1, 2, 3, 4)] == ["deflect", "deflect", "slip", "deflect"]
+    assert [what[str(CASTLE.entity), 3044, n] for n in (1, 2, 3, 4)] == ["deflect", "deflect", "deflect", "through"]
     assert [what[str(CASTLE_3.entity), a, 1] for a in (3039, 3042, 3043)] == [caught] * 3
     text = game.tell(rows)
-    for words in ("鹰射的第三箭，程序垫步躲开了 1 支。", "他的雷来了 3 次，" + told, "他的投技来了 1 次，程序躲开 1 次。", "危·投技 2/2", "他的箭有 5 支碰到了狼，程序完美弹开 5 支（100%）",
+    for words in ("鹰射的第四箭，程序垫步躲开了 1 支。", "他的雷来了 3 次，" + told, "他的投技来了 1 次，程序躲开 1 次。", "危·投技 2/2", "他的箭有 5 支碰到了狼，程序完美弹开 5 支（100%）",
                   "他的突刺来了 1 次，程序识破 1 次。", "他的下段来了 1 次，程序跳过 1 次。", "飞渡浮舟的第三、四下，程序垫步退开了 2 下。"):
         assert words in text, text
     fight, = game.fought(log, presses)
     assert fight["boss"] == "苇名城弦一郎" and "第 1 局，苇名城弦一郎：" in game.tell_fights([fight])
+
+
+def test_isshins_attacks_are_read_back_and_told(tmp_path):
+    spear = SETS[1] + 3000
+    a = Arena([(1.0, 3013), (1.98, 3003), (5.5, 3011), (7.42, 3012), (9.5, 3045), (13.0, 3072, 1.7), (14.7, 3077), (18.5, 3015), (23.5, spear + 18),
+               (27.5, spear + 21), (32.5, spear + 90), (36.5, spear + 6), (40.5, spear + 56), (45.5, spear + 22)], seed=3, foe=ISSHIN)
+    rows = play(tmp_path, a, dances=True)
+    met = [r for r in rows if r["what"] != "missed him"]        # 3045 and 3090: his sword and the wave are one contact, so the analysis has one too many
+    assert {r["by"] for r in met} == {"program"} and len(met) + 1 == len(a.met) == 22 and {r["anim"] for r in rows if r not in met} == {3045, spear + 90}
+    assert [m[1:4] for m in a.met if m[1] == 3045] == [(3045, 1, "deflect"), (3045, 3, "dodged")]           # and it does not know of his second strike
+    text = game.tell(rows)
+    for words in ("他的普通攻击有 6 下碰到了狼，程序完美弹开 6 下（100%）", "他的枪弹和剑气有 6 发碰到了狼，程序完美弹开 6 发（100%）。",
+                  "四连火铳射击的第四发，程序垫步躲开了 1 发。", "他的突刺来了 2 次，程序识破 2 次。", "他的下段来了 2 次，程序跳过 2 次。",
+                  "他的一文字二连来了 1 次，程序躲开 1 次。", "他的取枪回旋斩来了 1 次，程序躲开 1 次。", "他的雷来了 1 次，程序用樱舞接住 1 次，垫步躲开 0 次。", "他的后撤横扫来了 1 次，程序躲开 1 次。"):
+        assert words in text, text
+    assert "第 1 局，剑圣苇名一心：" in game.tell_fights(game.fought(tmp_path / "session.csv", a.done))
+
+
+def test_every_loss_of_hp_is_told_also_one_the_products_tables_do_not_know(tmp_path):
+    a = Arena([(1.0, 3000), (3.0, 3045), (9.0, 3013)], wolf=[(6.3, 250000)], seed=1, foe=ISSHIN)             # he drinks, and the second strike meets him
+    frames = a.frames
+
+    def struck():
+        for (wolf, boss), timing in frames():
+            yield [dict(wolf, hp="474" if a.t > 6.6 else "800"), boss], timing
+    a.frames = struck
+    rows = play(tmp_path, a)
+    assert {(r["what"], r["by"]) for r in rows if r["what"] != "missed him"} == {("deflect", "program")} and a.results[max(a.results)] == "deflect"
+    fight, = game.fought(tmp_path / "session.csv", a.done)
+    assert fight["drops"] == 1 and fight["lost"] == [[pytest.approx(6.6, abs=.1), 326, "秘传·龙闪"]]
+    assert "掉血 1 次" in game.tell_fights([fight]) and game.tell_fights([fight]).endswith("\n  掉血：0:06.6 326（秘传·龙闪）")
 
 
 def test_a_lightning_sent_back_is_counted_and_one_he_failed_to_catch_is_told(tmp_path):
@@ -254,7 +285,8 @@ def test_the_owners_own_deflect_is_not_the_programs(tmp_path):
     ({TOMOE: ["31991"] * 5 + ["22141"] * 50}, "巴流弦一郎，双难（"), ({TOMOE: ["14378"] * 9}, "巴流弦一郎，普通（"),
     ({TOMOE: ["9000"] * 9}, "巴流弦一郎，难度没认出来（满血量 9000）"), ({}, "没有遇到会打的 Boss"),
     ({CASTLE: ["13183"] * 9, CASTLE_3: ["23371"] * 3 + ["21087"] * 2}, "苇名城弦一郎，双难（护符交还，钟鬼敲响）"),
-    ({CASTLE: ["8389"] * 9, TOMOE: ["22141"] * 3}, "苇名城弦一郎，普通（护符在身，没有敲钟）；巴流弦一郎，双难（")])
+    ({CASTLE: ["8389"] * 9, TOMOE: ["22141"] * 3}, "苇名城弦一郎，普通（护符在身，没有敲钟）；巴流弦一郎，双难（"),
+    ({ISSHIN: ["28036"] * 3 + ["18480"] * 9 + ["23469"] * 40}, "剑圣苇名一心，双难（")])
 def test_who_he_was_and_how_hard_is_told_by_his_full_hp(tmp_path, full, words):
     with open(tmp_path / "s.csv", "x", encoding="utf-8", newline="") as f:
         w = csv.DictWriter(f, ["entity", "hpmax"])

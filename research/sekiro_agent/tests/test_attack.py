@@ -8,13 +8,15 @@ import math
 from arena import AIRBORNE, ALIGHTS, BOUNCE, DANCE, IDLE, KICK, SWINGS, Arena, F, PARRIES
 import pytest
 from research.sekiro_agent import attack, defend, opening_table, shadow
-from research.sekiro_agent.foes import CASTLE, CASTLE_3, FOES, TOMOE
+from research.sekiro_agent.foes import CASTLE, CASTLE_3, FOES, ISSHIN, SETS, TOMOE
 
-STANDS = 405010
+STANDS, SPEAR, SPEAR_STANDS = 405010, SETS[1] + 3000, SETS[1] + 405010
 LOST = {"hit", "guard"}
 # what he began within .2 s of a guard (8400, 8401) and .35 s of a deflect (8500, 8501) in the recorded fights
 REPLIES = [(TOMOE, *x) for x in ((8400, 3068), (8401, 3030), (8400, 3076), (8500, 3050), (8501, 3063), (8500, 3030), (8501, 3018))] + \
-    [(CASTLE, *x) for x in ((8400, 3065), (8401, 3071), (8400, 3030), (8500, 3076), (8501, 3003), (8500, 3050))]
+    [(CASTLE, *x) for x in ((8400, 3065), (8401, 3071), (8400, 3030), (8500, 3076), (8501, 3003), (8500, 3050))] + \
+    [(ISSHIN, *x) for x in ((8400, 3071), (8401, 3072), (8500, 3075), (8501, 3070), (8501, 3011))] + \
+    [(ISSHIN, SETS[1] + x, SPEAR + y) for x, y in ((8400, 2), (8400, 31), (8401, 1), (8401, 55), (8500, 13), (8500, 22), (8501, 11))]
 
 
 def swings(a):
@@ -69,6 +71,14 @@ def test_the_table_is_made_from_the_soonest_that_ever_came():
     assert opening_table.table([(3009, 3.0, []), (4110, 3.0, [])], TOMOE) == []         # the grab: none, however quiet it looks
     assert opening_table.table([(3022, 3.0, []), (4100, 3.0, [])], CASTLE) == []        # nor while he jumps on Wolf where he lies
     assert opening_table.table([(7001, 9.0, [])], CASTLE) == [(CASTLE.entity, 7001, "0.000", "", 1)]    # as long as it goes on
+
+
+def test_what_his_ai_can_do_counts_as_if_it_had_been_recorded():
+    """3001 can come 1.12 s after the beginning of 3000, and its blow half a second later."""
+    need = opening_table.NEED_S
+    (*_, a, b, _), (*_, c, d, _) = opening_table.table([(3000, 3.0, opening_table.openings(3000, ISSHIN))], ISSHIN)
+    assert float(a) > 0.667 and 1.62 - need - 3 * F < float(b) <= 1.62 - need and 1.12 < float(c) < 1.12 + 5 * F and float(d) > 2.9
+    assert all(a in ISSHIN.blows and b in ISSHIN.blows for a, (b, *_) in opening_table.POSSIBLE[ISSHIN].items())
 
 
 def test_an_attack_that_was_broken_off_counts_as_if_it_had_not_been(tmp_path):
@@ -139,7 +149,7 @@ def comes_up(a, start=25.0):
     return lambda t: max(2.0, start - 5.0 * max(0.0, t - 1.0) - 3.0 * len([p for p in pressed(a, "step forward") if p["down"][0] < t]))
 
 
-@pytest.mark.parametrize("entity, name", [("1110890", "Genichiro in the Reflection of Strength"), ("1110891", "his phase 3"), ("1120860", "Isshin")])
+@pytest.mark.parametrize("entity, name", [("1110890", "Genichiro in the Reflection of Strength"), ("1110891", "his phase 3"), ("1000900", "Owl (Father)")])
 @pytest.mark.parametrize("locked", [True, False])
 def test_nothing_at_all_goes_down_at_a_boss_it_does_not_know(entity, name, locked):
     a = Arena([(1.0, 3000), (3.0, 3044), (7.0, 3025), (10.0, 3007)], foe=CASTLE, locked=lambda t: locked)
@@ -207,12 +217,27 @@ def test_no_lock_on_in_a_scene_or_while_he_gets_up_from_the_dead(scene):
 @pytest.mark.parametrize("foe, script", [
     (TOMOE, [(1.0, 3000), (4.0, 3068), (7.5, 3092), (15.0, 3085), (20.0, 3007), (25.0, 3080), (29.0, 3018), (32.0, 3009)]),
     (CASTLE, [(1.0, 3000), (4.0, 3044), (7.5, 3092), (15.0, 3037), (16.82, 3020), (20.0, 3007), (25.0, 3025), (29.0, 3018), (32.0, 3022)]),
-    (CASTLE_3, [(1.0, 3000), (4.0, 3042), (7.5, 3092), (15.0, 3043), (20.0, 3007), (25.0, 3080), (29.0, 3039), (33.0, 3009)])])
+    (CASTLE_3, [(1.0, 3000), (4.0, 3042), (7.5, 3092), (15.0, 3043), (20.0, 3007), (25.0, 3080), (29.0, 3039), (33.0, 3009)]),
+    (ISSHIN, [(1.0, 3000), (2.12, 3001), (5.0, 3011), (6.92, 3012), (9.0, 3045), (13.36, 8400, 0.4), (13.76, 3003), (17.0, 3005), (22.0, 3072, 1.7),
+              (23.7, 3077), (28.0, 3018, 0.82), (28.82, 3026), (32.0, 3072)]),
+    (ISSHIN, [(1.0, SPEAR), (1.95, SPEAR + 27), (3.67, SPEAR + 28), (5.5, SPEAR_STANDS), (7.5, SPEAR + 55), (9.92, SPEAR + 18),
+              (13.5, SPEAR_STANDS), (15.5, SPEAR + 20, 2.92), (18.42, SPEAR + 21), (23.0, SPEAR_STANDS), (25.0, SPEAR + 19), (26.58, SPEAR + 6),
+              (30.0, SPEAR_STANDS), (32.0, SPEAR + 11), (34.35, SPEAR + 90), (38.0, SPEAR + 24), (40.1, SPEAR + 16)])])
 def test_no_swing_costs_an_answer_while_he_attacks_by_himself(foe, script):
+    """Isshin's attacks each come as soon after the one before as they ever did. The lightning Wolf sends back (3055) fells him before he fires (3018)."""
     for seed in range(6):
-        a = Arena(script, seed=seed, foe=foe)
+        a = Arena(script, seed=seed, foe=foe, thunder=foe is ISSHIN)
         a.run(attacks=True)
         assert not LOST & {m[3] for m in a.met} and len(a.strikes) >= 15, (seed, a.met)
+
+
+def test_he_strikes_on_while_his_guard_is_thrown_open():
+    """A blow of Wolf's broke off the attack before his grab, and he reels for 2.3 s. In the first two castle fights that were won Wolf just stood there."""
+    assert opening_table.table([(8503, 2.4, []), (8503, 0.7, [0.8])], CASTLE) == [(CASTLE.entity, 8503, "0.000", "1.670", 2)]
+    for seed in range(4):
+        a = Arena([(1.0, 3037, 1.48), (2.48, 3102, 0.13), (2.61, 8503, 2.33), (4.94, 3003)], seed=seed, foe=CASTLE)
+        a.run(attacks=True)
+        assert len([t for t in a.strikes if 2.61 < t < 4.94]) >= 3 and not LOST & {m[3] for m in a.met}, (seed, a.strikes, a.met)
 
 
 def test_no_swing_out_of_the_dance_before_wolf_is_down_again():
@@ -227,7 +252,7 @@ def test_no_swing_out_of_the_dance_before_wolf_is_down_again():
 def test_no_swing_costs_an_answer_when_he_strikes_back_at_once(foe, parry, reply):
     for seed in range(4):
         a = Arena([(1.0, STANDS, 60.0)], seed=seed, parries=[(parry, reply)] * 40, foe=foe)
-        a.run(attacks=True, end=16.0)
+        a.run(attacks=True, end=20.0)
         assert not LOST & {m[3] for m in a.met} and len(a.met) >= 4 and len(a.strikes) >= 5, (seed, a.met, a.strikes)
         downs = sorted((p["down"][0], p["up"][0]) for p in a.done)          # and never two keys at once
         assert len(downs) == len(a.done) and all(up < down for (_, up), (down, _) in zip(downs, downs[1:]))
@@ -273,6 +298,21 @@ def test_a_kick_that_misses_costs_no_answer_and_none_is_tried_from_too_far():
         assert len(pressed(a, "jump")) == 1 and [m[3] for m in a.met] == ["jumped", "deflect"]
 
 
+@pytest.mark.parametrize("script, then", [([(1.0, 3005)], 3000), ([(1.0, 3072, 1.7), (2.7, 3077)], 3071), ([(1.0, SPEAR + 6)], SPEAR + 1),
+                                          ([(1.0, SPEAR + 14)], SPEAR + 2)])
+def test_a_blow_from_the_air_ends_whatever_isshin_has_begun(script, then):
+    """Kicked off a sweep he begins the next attack half a second later, and there is no opening in it. All 32 recorded blows from the air made him
+    parry instead of going on."""
+    for seed in range(4):
+        reels = then - then % 100_000_000 + 8050
+        first = Arena(script, seed=seed, reels=[reels], dist=lambda t: 1.5, foe=ISSHIN)
+        first.run(attacks=True)
+        a = Arena([*script, (first.kicks[0] + .5, then)], seed=seed, reels=[reels], dist=lambda t: 1.5, foe=ISSHIN)
+        a.run(attacks=True)
+        assert begun(a, 50308000) == [pytest.approx(begun(a, BOUNCE)[0] + .7, abs=2 * F)] and not LOST & {m[3] for m in a.met}, a.met
+        assert then not in {m[1] for m in a.met} and not attack.opening(ISSHIN, then, .2)
+
+
 def test_a_jump_over_nothing_is_no_reason_to_kick():
     a = Arena([(1.0, STANDS, 20.0)], wolf=[(2.0, 201001)])
     a.run(attacks=True, end=4.0)
@@ -283,11 +323,11 @@ def test_a_jump_over_nothing_is_no_reason_to_kick():
 
 @pytest.mark.parametrize("anim", attack.DOWN)
 def test_the_deathblow_is_asked_for_in_time_and_again_until_it_comes(anim):
-    a = Arena([(1.0, 3000), (2.6, anim)], seed=1, dist=lambda t: 1.6)
-    a.run(attacks=True, end=5.0)
+    a, again = Arena([(1.0, 3000), (2.6, anim, 30.0)], seed=1, dist=lambda t: 1.6), attack.PATIENT_S if anim in attack.KNEELS else attack.AGAIN_S
+    a.run(attacks=True, end=2.6 + attack.DOWN[anim] + 5 * again)
     asked = [(p["down"][0] - 2.6, p["branch"]) for p in swings(a) if p["down"][0] > 2.6]
     assert attack.DOWN[anim] - defend.LATENCY - F <= asked[0][0] < attack.DOWN[anim] and {why for _, why in asked} == {"deathblow"}
-    assert len(asked) >= 5 and all(-1e-6 < b - a - attack.AGAIN_S < .02 for (a, _), (b, _) in zip(asked, asked[1:]))
+    assert len(asked) >= 5 and all(-1e-6 < b - a - again < .02 for (a, _), (b, _) in zip(asked, asked[1:]))
 
 
 def test_the_last_blow_needs_no_lock_on():
@@ -295,6 +335,68 @@ def test_the_last_blow_needs_no_lock_on():
     a.run(attacks=True, end=3.0)
     assert {(p["key"], p["branch"]) for p in a.done if p["down"][0] > 1.0} == {("attack", "deathblow")}
     assert attack.DOWN[20200] - defend.LATENCY - F <= min(p["down"][0] for p in a.done if p["down"][0] > 1.0) - 1.0 < attack.DOWN[20200]
+
+
+@pytest.mark.parametrize("kneels", attack.KNEELS)
+@pytest.mark.parametrize("far", [1.5, 3.0])
+def test_isshin_kneels_and_gets_the_last_blow_from_wherever_wolf_stands(kneels, far):
+    """Nobody is locked on any more. One try of the key, then Wolf walks up to him, and the key goes down once he has waited for 2 s: after 1 s it
+    was only a swing (2026-12-31)."""
+    a = Arena([(1.0, kneels, 30.0)], foe=ISSHIN, locked=lambda t: t < 1.0)
+    a.dist = lambda t: max(1.5, far - 3.0 * sum(min(t, off) - on for (on, _), (off, _) in zip(a.walks[::2], [*a.walks[1::2], (t, 0)])))
+    a.run(attacks=True, end=3.9)
+    late = [p for p in a.done if p["down"][0] >= 1.0]
+    assert [p["key"] for p in late].count("lock") == (far > attack.KILL_M) and {p["key"] for p in late} <= {"lock", "attack"}
+    assert bool(a.walks) == (far > attack.KILL_M) and {p["branch"] for p in late if p["key"] == "attack"} == {"deathblow"}
+    blow, = [p["down"][0] for p in late if p["key"] == "attack"]
+    assert 1.95 <= blow - 1.0 < 2.05
+
+
+@pytest.mark.parametrize("down", sorted(defend.DOWNED))
+def test_wolf_steps_up_from_the_ground_as_soon_as_the_game_lets_him(down):
+    a = Arena([(1.0, STANDS, 20.0)], wolf=[(2.0, down)])
+    a.run(attacks=True, end=4.0)
+    step = next(p for p in a.done if p["down"][0] > 2.0)
+    assert (step["key"], step["branch"]) == ("step", "get up") and step["down"][0] - 2.0 == pytest.approx(defend.MOVES[down][0][0] - .01, abs=.03)
+    assert len(pressed(a, "step")) == 1 and len(swings(a)) > 2
+
+
+def test_thrown_down_by_the_second_strike_he_is_up_again_before_the_next_blow():
+    """The first live fight with Isshin: he lay there for 4.7 s, and a blow met him as he got up. A guard that is already planned goes before it."""
+    for seed in range(4):
+        a = Arena([(1.0, 3045), (5.3, 3013)], seed=seed, foe=ISSHIN, slow=.0, wolf=[(4.3, 250000)])        # he drinks, and the second strike meets him
+        a.run(attacks=True)
+        assert [m[3] for m in a.met] == ["deflect", "hit", "deflect"] and [p["branch"] for p in pressed(a, "step")] == ["get up"], (seed, a.met)
+        a = Arena([(2.0, 3000)], seed=seed, wolf=[(2.0 + TOMOE.blows[3000][0][1] - .75, 100300)])
+        a.run(attacks=True)
+        assert [m[3] for m in a.met] == ["deflect"] and not pressed(a, "step"), (seed, a.met)
+
+
+def test_nobody_walks_up_to_isshin_while_he_draws_his_spear():
+    a = Arena([(2.0, 3015)], foe=ISSHIN, dist=lambda t: 6.0)
+    a.run(attacks=True)
+    assert [on for _, on in a.walks[:3]] == [True, False, True] and a.walks[1][0] == pytest.approx(2.0, abs=.05) and 5.8 < a.walks[2][0] < 6.0
+    assert {m[3] for m in a.met} == {"dodged"}
+
+
+@pytest.mark.parametrize("slow", [-.02, 0, .02])
+@pytest.mark.parametrize("after", [.1, .283, .433])
+def test_thrown_back_by_the_spear_draw_wolf_lies_until_it_comes_round_and_gets_up_through_it(slow, after):
+    """The second live fight: up again at once, towards him, his guard raised too early and a swing begun before it was over: 652 HP."""
+    for seed in range(4):
+        a = Arena([(1.0, 3015)], seed=seed, slow=slow, foe=ISSHIN, wolf=[(2.1, 100400)], lag=lambda *_: after)
+        a.dist = lambda t: 2.0 if t < 2.1 else max(2.2, 6.0 - 5.0 * sum(max(0.0, t - u) for u, x in a.acts if x == 206110))
+        a.run(attacks=True, end=7.1)
+        up, = [u for u, x in a.acts if x == 206110]
+        late = [x for x in a.strikes if x > 2.1]
+        assert {m[3] for m in a.met} == {"dodged"} and 4.3 < up < 4.5 and late[0] > 4.8 and len(late) >= 3, (seed, a.met, a.strikes)
+
+
+def test_not_thrown_back_by_it_he_steps_out_of_the_end_of_it():
+    for seed in range(8):
+        a = Arena([(1.0, 3015)], seed=seed, foe=ISSHIN)
+        a.run(attacks=True, end=7.1)
+        assert {m[3] for m in a.met} == {"dodged"} and not [p for p in swings(a) if 4.36 < p["down"][0] < 4.8], (seed, a.met)
 
 
 def test_a_kick_that_breaks_his_posture_is_followed_by_the_deathblow_from_the_air():

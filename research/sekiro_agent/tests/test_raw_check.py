@@ -1,7 +1,7 @@
 """The check of the raw records (raw_check.py), on a recording of the simulated fight. No game, no key."""
 from arena import STANCE, Arena
 from research.sekiro_agent import defend, raw_check
-from research.sekiro_agent.foes import CASTLE
+from research.sekiro_agent.foes import CASTLE, ISSHIN
 from research.sekiro_agent.game_key import boss_fight
 
 
@@ -16,3 +16,13 @@ def test_a_loop_beneath_his_attacks_is_found_and_a_program_that_takes_it_for_a_m
     monkeypatch.setattr(defend, "LAYERS", range(9000, 10000))           # as it was in the first live fight with him
     met, _ = raw_check.study(log)
     assert len(met) == 3 and not any(m[-1] for m in met)
+
+
+def test_a_blow_that_comes_together_with_another_counts_as_that_one(tmp_path):
+    """3045: from close by, his sword and the wave it sends are one contact, and foes.py has one blow for both."""
+    a = Arena([(1.0, 3045), (5.0, 3000)], foe=ISSHIN)
+    log = tmp_path / "session.csv"
+    with open(log, "x", encoding="utf-8", newline="") as f:
+        boss_fight.fight(a, a, f, lambda: False, lambda: a.t + 0.001)
+    met, _ = raw_check.study(log)
+    assert [(m[1], m[-1]) for m in met] == [(3045, True), (3000, True)]

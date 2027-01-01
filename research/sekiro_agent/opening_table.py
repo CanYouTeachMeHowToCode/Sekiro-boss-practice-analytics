@@ -5,7 +5,7 @@
 A swing takes the guard, the step and the jump from Wolf until 0.717 s after its beginning: its first part lasts 0.217 s, and
 the second lets them through 0.5 s after that (wolf_guard.csv). For every animation of a boss's body (foes.py) and every frame
 of it: how soon did his next attack come, whichever animation it belonged to, in the recorded play where it came soonest? Where
-that was always late enough for its answer, a swing may be ordered:
+that was always late enough for its answer, and of what his battle AI can begin besides (POSSIBLE), a swing may be ordered:
   entity      the body
   from, to    seconds from the animation's beginning; empty "to": as long as it goes on, as standing about does
   plays       how many recorded plays were still in it when the stretch began
@@ -25,7 +25,18 @@ OUT = Path(__file__).with_name("openings.csv")
 # body -> (the placements that move with his animations, 1110890 and 1110891 being castle Genichiro's in the Reflection of Strength; whose attacks
 # count). In phase 3 of the castle he moves as the Way of Tomoe does, so there the other's own attacks count too.
 RECORDED = {foes.TOMOE: ({"1120830", "1110801", "1110891"}, (foes.TOMOE,)), foes.CASTLE: ({"1110800", "1110890"}, (foes.CASTLE,)),
-            foes.CASTLE_3: ({"1110801", "1110891", "1120830"}, (foes.CASTLE_3, foes.TOMOE))}
+            foes.CASTLE_3: ({"1110801", "1110891", "1120830"}, (foes.CASTLE_3, foes.TOMOE)), foes.ISSHIN: ({"1120860"}, (foes.ISSHIN,))}
+# What Isshin's battle AI can do that none of his recordings shows, or not as late: in the first animation it can begin the second attack at these
+# moments. From his animations (TAE): when they let the next one in, and when they put the effect on him that makes his AI decide. One of these stays
+# on him from 1.0 to 2.9 s of his long charge (3072, 3006): he breaks it off for 3077 as soon as Wolf is near.
+_SPEAR = foes.SETS[1] + 3000
+POSSIBLE = {foes.ISSHIN: {
+    3000: (3001, 1.12), 3009: (3012, 1.92, 2.08, 2.28, 2.45, 2.65), 3011: (3012, 1.92, 1.95, 2.15, 2.32, 2.52), 3013: (3003, .98), 3024: (3001, 1.32),
+    3027: (3028, 1.32), 3060: (3001, 1.35), 3072: (3077, 1.3, 1.7, 2.1, 2.5, 2.95), 3006: (3077, 1.3, 1.7, 2.1, 2.5, 2.75)} |
+    {_SPEAR + a: (_SPEAR + b, *when) for a, b, *when in ((1, 2, .85), (2, 10, .88), (27, 28, 1.72, 2.08, 2.28), (56, 5, 2.92), (65, 60, 1.28))}}
+# Until when he can do nothing at all, from his animations (TAE), in the staggers that are too rare to be recorded in full. While castle Genichiro
+# carries the effect 3710040, in 3037 before his grab and as the grab begins, his AI meets a blow of Wolf's with 3102, which throws his guard open.
+HELPLESS = {foes.CASTLE: {8502: 2.3, 8503: 2.3}}
 KEY_S = 0.037 + 0.009                           # the slowest press of 30, and a sample's delay
 THROWS = {4100, 4110}
 FALLEN = {(foes.CASTLE, 3022)}                  # it came 11 times, always .8-2.3 s after Wolf's posture had broken: he cannot swing then anyway
@@ -67,14 +78,16 @@ def table(recorded, foe):
     """[(entity, animation, from, to, plays)]. None in a grab: he reaches for Wolf nearly all the time."""
     by, out, grabs = defaultdict(list), [], THROWS | {a for a, x in foe.answer.items() if x == "back"}
     for anim, length, opens in recorded:
-        if anim not in grabs:
+        if anim not in grabs and not (anim in foe.blows and length > LONG_S):       # no attack lasts so long: the game was paused
             by[anim].append((length, opens))
     for anim, his in sorted(by.items()):
+        then, *when = POSSIBLE.get(foe, {}).get(anim, (None,))
+        may = [(s, [s + o for o in openings(then, foe)]) for s in when]
         longest, spans, since = max(n for n, _ in his), [], None
         for i in range(int(min(longest, LONG_S) / FRAME) + 1):
             age = i * FRAME
             still = [o for n, o in his if n > age]
-            safe = still and all(o - age >= NEED_S for opens in still for o in opens if o > age)
+            safe = still and all(o - age >= NEED_S for opens in still + [o for n, o in may if n > age] for o in opens if o > age)
             if safe and since is None:
                 since = [age, age, len(still)]
             elif safe:
@@ -83,6 +96,9 @@ def table(recorded, foe):
                 spans.append(since)
                 since = None
         spans = [(a + LATER * FRAME * (a > 0), math.inf if b + 2 * FRAME > LONG_S else b - FRAME, n) for a, b, n in spans]
+        helpless = HELPLESS.get(foe, {}).get(anim)
+        if helpless:
+            spans = [(0.0, helpless + min(s for a in foe.blows for s in openings(a, foe)) - NEED_S, len(his))]
         out += [(foe.entity, anim, f"{a:.3f}", "" if b == math.inf else f"{b:.3f}", n) for a, b, n in spans if b > a + 1e-6]
     return out
 
