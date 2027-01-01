@@ -19,7 +19,7 @@ ARROW_M, ARROW = 40, (-.025, .050)
 # From how far off he is answered. He rushes in: a thrust met Wolf who had stood 6.9 m away 0.2 s before it, the Mortal Blade 5.9 m. The sweeps
 # came from 4.4 m at most. A step or a jump nobody needed costs nothing: his next blow comes 1.25 s after a sweep at the earliest, 1.9 s after the
 # Mortal Blade, 2.0 s after his lightning.
-AFAR = {"step": 10.0, "dodge": 10.0, "slip": 40.0, "dance": 40.0, "jump": 6.0, "back": 8.0}
+AFAR = {"step": 10.0, "dodge": 10.0, "slip": 40.0, "through": 40.0, "dance": 40.0, "jump": 6.0, "back": 8.0}
 # A boss with two sets of animations (Isshin) has his scenes, his reactions and what runs beneath his attacks in both, under the same numbers.
 SETS = 0, 100_000_000
 
@@ -35,8 +35,9 @@ class Foe:
     ordinary: dict                  # what a guard answers
     arrows: dict                    # so what he shoots
     perilous: dict                  # what is answered in another way
-    answer: dict                    # which: step (into a thrust), jump, dodge or slip (a step out of it), back (a step back), dance (his
-    #                                 lightning, caught with a combat art); of (animation, blow) where the others of it need something else
+    answer: dict                    # which: step (into a thrust), jump, dodge or slip (a step out of it), through (a step forward, past it and up to
+    #                                 him), back (a step back), dance (his lightning, caught with a combat art), held (the guard the game raises by
+    #                                 itself); of (animation, blow) where the others of it need something else
     met: dict                       # (animation, blow) -> the earliest and the latest it meets Wolf, after its window opens
     speed: dict                     # (animation, shot) -> metres a second
     like: dict = field(default_factory=dict)        # animation -> (the same move, how many blows of it come before)
@@ -136,10 +137,10 @@ TOMOE = _foe(
 # In the castle's own recordings (his two bodies there, and the same two in the Reflection of Strength), where they say something else. The grab
 # of phases 1-2 (3020) can be deflected (the owner's table), but only perfectly: raised .17 s before it met him the guard stopped it, .23 s
 # before and lowered again it did not. A fresh raise deflects for longer than the grab's window is open, so all of that window counts. His four
-# arrows (3044) come at 40 m/s but for the last, .23 and .27 s apart. A protection stops the second, but then the game raises the guard by itself
-# .3 s after the first, which is a moment too early for the third as he leaps back: the owner deflected it 22 times in 30, and a guard of it costs
-# HP. So Wolf steps out of the third. 3022 comes only when Wolf is down (his AI asks for that); every step back that began .18-.63 s before its
-# window at .9 s got him away.
+# arrows (3044) come at 40 m/s but for the last, .23, .27 and .47 s apart. A protection stops the second, the guard that the game then raises by
+# itself the third, with no press (HELD_S in defend.py), and out of the fourth Wolf steps forward and strikes, as the owner does. Where the third
+# comes too late for that guard he steps out of it and deflects the fourth. 3022 comes only when Wolf is down (his AI asks for that); every step
+# back that began .18-.63 s before its window at .9 s got him away.
 CASTLE = _foe(
     "苇名城弦一郎", bosses.GENICHIRO, 1110800, (13183, 10546, 9887, 8389), _CASTLE, "proposed_move",
     answer={a: x for a, x in (_THRUSTS | _SWEEPS).items() if a not in (3008, 3080)} | {3020: "guard", 3022: "back"}, instead={3022: ((1, .5),)},
@@ -148,7 +149,7 @@ CASTLE = _foe(
         (3022, 1): (.000, .150), (3030, 1): (.000, .084), (3037, 1): (.016, .118), (3045, 1): (.000, .067), (3055, 1): (.000, .067),
         (3065, 1): (.066, .168), (3068, 1): (.000, .100), (3071, 1): (.000, .084), (3076, 1): (.066, .166),
         (3044, 1): (-.048, .010), (3044, 2): (-.048, .010), (3044, 3): (-.048, .010)},
-    like=_SEVEN, single={(3044, 3): "slip"}, **_LONG_COMBO)
+    like=_SEVEN, single={(3044, 3): "held", (3044, 4): "through"}, **_LONG_COMBO)
 
 # His lightning (3039 shot, 3042 slash, 3043 smash) is caught with the Sakura Dance (樱舞), as the owner does it. That combat art takes no damage from
 # lightning (SpEffect 141001 sets it to nothing for the first 1.5 s), where catching it with a jump cost 55-81 HP every time. None of the owner's 12
@@ -172,32 +173,42 @@ for _f in (CASTLE, CASTLE_3):
 #     each of the four recorded guards of it cost HP; no step out of it did;
 #   - a deflect of his overhead cut (3011, 3027) holds Wolf for 1.3 s, and the second cut comes .5 s after it: he steps out of the first. The owner did
 #     so 10 times in 13;
-#   - the full moon (3044, 3031, 3032) is no sweep: of 33 jumps over it 5 were hit. It costs HP through a guard (AtkParam), none when deflected;
+#   - the wave of his Dragon Flash (3045) leaves a line of cuts behind it, 2, 6, 10 ... m away from him, that go off 1.35 s later one after the other,
+#     .1 s apart and for .2 s each (Bullet 54000275); no table of the product's knows them. They are taken as one that runs outwards at 40 m/s. The
+#     first strike is deflected and drives Wolf back 4 to 6 m; he steps forward through the second (number 3: in the product's tables 2 is the sword of
+#     the first);
+#   - he leaps back with a sweep (3022) and then shoots. A step forward takes Wolf past it and up to him: the sweep met none of the 39 recorded ones,
+#     the swing out of it took 340 HP 19 times, and his shots came once. After the 20 deflects it was 79 posture, no HP, and shots 12 times;
+#   - the full moon (3044, 3031, 3032) is no sweep: of 33 jumps over it 5 were hit, for 706 to 979 HP. It costs HP through a guard (AtkParam), none when
+#     deflected. That takes 159 to 265 posture from him, and there is time for one swing more before it; the kick off his head 42, with the blows
+#     that follow it 189 to 253;
 #   - of his opening of phase 2 (3015) the first blow only throws Wolf back, five times in five, and the second met nobody who stayed away;
-#   - his lightning (3055, 3056) is stepped out of: the dance would hold Wolf for 2.5 s, and his gun fires 1.6 s after it. Nobody has stepped out of
-#     these two yet; by their parameters they are cuts like others but for the kind of damage;
+#   - his lightning (3055, 3056) met Wolf in all 26 recorded plays, from 1.3 to 6.4 m away. Sent back it takes a fifth to a quarter of his HP (3,687 to
+#     5,371, by the owner's jumps, each of which cost Wolf 81), and he lies there for 3 s: the dance, which costs none. It sends the lightning back .4 s
+#     before his gun, which he draws meanwhile, can fire. Without that art Wolf steps out of it. It strikes for as long as its window is open: of 8
+#     steps that were over .03 s before it closed one was hit, for 689 HP;
 #   - the waves fly slower than his bullets: from close by, his sword (3045, 3090) and the wave are one contact.
 _SPEAR = SETS[1] + 3000
 _MET = {(3000, 1): (.034, .099), (3001, 1): (.029, .100), (3002, 1): (.000, .048), (3003, 1): (.000, .067), (3003, 2): (.000, .167),
         (3004, 1): (.018, .115), (3004, 2): (.000, .065), (3005, 1): (.000, .200), (3006, 1): (.020, .099), (3006, 2): (.018, .100),
-        (3009, 1): (.000, .034), (3011, 1): (.051, .115), (3012, 1): (.001, .065), (3013, 1): (.018, .082), (3016, 1): (.018, .082),
+        (3009, 1): (.000, .034), (3011, 1): (.000, .133), (3012, 1): (.001, .065), (3013, 1): (.018, .082), (3016, 1): (.018, .082),
         (3023, 1): (.001, .065), (3024, 1): (.000, .034), (3026, 1): (.018, .148), (3041, 1): (.035, .115), (3044, 1): (.000, .132),
-        (3045, 1): (-.059, .049), (3060, 1): (.067, .150), (3071, 1): (.000, .061), (3072, 1): (.018, .082), (3072, 2): (.018, .082),
+        (3045, 1): (-.059, .049), (3045, 3): (-.050, .150), (3060, 1): (.067, .150), (3071, 1): (.000, .061), (3072, 1): (.018, .082), (3072, 2): (.018, .082),
         (3075, 1): (.000, .065), (3077, 1): (.000, .050), (3077, 2): (.000, .100), (3083, 1): (.035, .115)}
 _MET |= {(_SPEAR + a, n): met for a, n, *met in (
     (0, 1, .000, .067), (1, 1, .033, .117), (2, 1, .015, .100), (3, 1, .000, .048), (4, 1, .000, .117), (5, 1, .000, .082), (6, 1, .000, .133),
     (7, 1, .050, .167), (11, 1, .000, .051), (12, 1, .016, .083), (13, 1, .000, .066), (13, 2, .000, .048), (14, 1, .000, .200), (15, 1, .118, .182),
     (16, 1, .066, .150), (17, 1, .051, .181), (19, 1, -.039, .027), (20, 1, .000, .152), (20, 2, .000, .135), (20, 3, .000, .102), (20, 4, .000, .076),
-    (21, 1, .000, .135), (21, 2, .000, .066), (21, 3, .000, .068), (22, 1, .066, .117), (24, 1, .050, .117), (24, 2, .050, .101), (26, 1, .001, .065),
-    (26, 2, .000, .049), (27, 1, .000, .064), (31, 1, .000, .150), (32, 1, .000, .150), (55, 1, .001, .150), (56, 1, .000, .115), (60, 1, .000, .165),
+    (21, 1, .000, .135), (21, 2, .000, .066), (21, 3, .000, .068), (22, 1, .000, .233), (24, 1, .050, .117), (24, 2, .050, .101), (26, 1, .001, .065),
+    (26, 2, .000, .049), (27, 1, .000, .064), (31, 1, .000, .150), (32, 1, .000, .150), (55, 1, .000, .233), (56, 1, .000, .133), (60, 1, .000, .165),
     (65, 1, .101, .165), (66, 1, .068, .132), (90, 2, -.016, .048), (90, 4, -.016, .048), *((a, n, -.035, .043) for a in (18, 23) for n in (1, 2, 3, 4)))}
 ISSHIN = _foe(
     "剑圣苇名一心", bosses.ISSHIN, 1120860, (18480, 14918, 13860, 7280), _table("sword_saint_isshin_actions.csv"), "move_zh",
     answer={3003: "guard", 3077: "guard", 3005: "jump", 3026: "step", 3011: "slip"} | {_SPEAR + a: x for a, x in (
-        (21, "guard"), (6, "jump"), (14, "jump"), (16, "step"), (17, "step"), (27, "slip"), (55, "slip"), (56, "slip"))},
-    single={(3003, 2): "step", (3077, 2): "jump", (_SPEAR + 21, 3): "step", (_SPEAR + 18, 4): "slip", (_SPEAR + 23, 4): "slip"},
-    instead={3015: ((2, 3.367),), 3045: ((1, 2.067),), _SPEAR + 90: ((2, 1.5), (4, 2.333))},
-    speed={(3045, 1): 40.0, (_SPEAR + 19, 1): 60.0, (_SPEAR + 90, 2): 33.0, (_SPEAR + 90, 4): 33.0} | {(_SPEAR + a, n): 70.0 for a in (18, 23) for n in (1, 2, 3, 4)},
+        (21, "guard"), (6, "jump"), (14, "jump"), (16, "step"), (17, "step"), (22, "through"), (27, "slip"), (55, "dance"), (56, "dance"))},
+    single={(3003, 2): "step", (3045, 3): "through", (3077, 2): "jump", (_SPEAR + 21, 3): "step", (_SPEAR + 18, 4): "slip", (_SPEAR + 23, 4): "slip"},
+    instead={3015: ((2, 3.367),), 3045: ((1, 2.067), (3, 3.517)), _SPEAR + 90: ((2, 1.5), (4, 2.333))},
+    speed={(3045, 1): 40.0, (3045, 3): 40.0, (_SPEAR + 19, 1): 60.0, (_SPEAR + 90, 2): 33.0, (_SPEAR + 90, 4): 33.0} | {(_SPEAR + a, n): 70.0 for a in (18, 23) for n in (1, 2, 3, 4)},
     met=_MET, like={_SPEAR + 9: (_SPEAR + 7, 0)},
     near=10.0,                          # he leaps in: .15 s before a blow met Wolf he stood up to 9.4 m off, .3 s before a sweep up to 8.7 m
     still=frozenset({3015}), shots=("枪弹和剑气", "发", "发"),

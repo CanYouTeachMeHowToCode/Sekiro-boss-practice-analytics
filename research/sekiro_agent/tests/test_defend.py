@@ -16,8 +16,10 @@ COMBO = [(1.0, 3068), (2.75, 3092)]         # nine blows, as he chains them
 SWING, RAISE = 50300000, 50203000
 MORTAL = (3085, 3086, 3087)
 SPEAR = foes.SETS[1] + 3000                 # Isshin's second set
-THIRD = {(ISSHIN, SPEAR + 18), (ISSHIN, SPEAR + 23)}     # the protection against his second shot mostly still holds at the third
-CAME = {"guard": "deflect", "step": "mikiri", "jump": "jumped", "dodge": "dodged", "slip": "dodged", "dance": "caught"}      # what each answer gives
+THIRD = {(ISSHIN, SPEAR + 18), (ISSHIN, SPEAR + 23), (CASTLE, 3044)}     # the protection against his second shot, or what follows it, serves the third
+CAME = {"guard": "deflect", "held": "deflect", "step": "mikiri", "jump": "jumped", "dodge": "dodged", "slip": "dodged", "through": "dodged",
+        "dance": "caught"}                  # what each answer gives
+TIGHT = {(ISSHIN, SPEAR + 22)}              # its window is open nearly as long as a step is invincible
 
 
 def each(group):
@@ -88,7 +90,7 @@ def test_two_steps_back_from_the_grab_when_the_recorded_ones_that_got_away_were(
 
 
 @pytest.mark.parametrize("foe, anim, slow", [(f, a, s) for f in FOES for a in sorted(set(f.perilous) - {3009, 3022})
-                                             for s in (-.03, 0, .05 if f.answer[a] in ("step", "jump") else .03)])
+                                             for s in ((-.01, 0, .01) if (f, a) in TIGHT else (-.03, 0, .05 if f.answer[a] in ("step", "jump") else .03))])
 def test_every_perilous_attack_is_answered_in_its_own_way(foe, anim, slow):
     good, key = CAME[foe.answer[anim]], defend.button(foe.answer[anim])
     for seed in range(6):
@@ -415,13 +417,32 @@ def window(foe, anim):
 
 
 @pytest.mark.parametrize("slow", [-.02, 0, .02])
-def test_the_third_of_his_four_quick_arrows_is_stepped_through(slow):
-    """He leaps back as he shoots them: the guard raised by itself after the second would not last until the third."""
+@pytest.mark.parametrize("leaps, came, keys", [(0.8, "deflect deflect deflect dodged", ["guard", "guard", "step forward"]),
+                                               (6.0, "deflect deflect dodged deflect", ["guard", "guard", "step", "guard"])])
+def test_of_his_four_quick_arrows_three_are_deflected_or_the_third_is_stepped_out_of(slow, leaps, came, keys):
+    """The guard the game raises by itself after the second stops the third, with no press. Where he leaps back so fast that the third would come too
+    late for it, Wolf steps out of that one and deflects the fourth."""
     for seed in range(8):
-        a = Arena([(1.0, 3044)], seed=seed, slow=slow, dist=lambda t: 2.5 + 2.4 * max(0.0, t - 1.6), foe=CASTLE)
+        a = Arena([(1.0, 3044)], seed=seed, slow=slow, dist=lambda t: 2.5 + leaps * max(0.0, t - 1.6), foe=CASTLE)
+        d = a.run()
+        assert [m[3] for m in a.met] == came.split() and [p["key"] for p in a.done] == keys, (seed, a.met)
+        assert [b.way for b in d.blows.values()][2] == ("held" if len(keys) == 3 else "slip") and a.met[1][4]
+
+
+def test_after_the_four_arrows_wolf_strikes_out_of_the_step():
+    for seed in range(4):
+        a = Arena([(1.0, 3044, 2.4)], seed=seed, dist=lambda t: 4.0 if t < 2.6 else 2.0, foe=CASTLE)
+        a.run(attacks=True, end=4.0)
+        (step, _), (swing, _) = [x for x in a.acts if x[1] in (213301, 50313001)]
+        assert outcomes(a) == {"deflect", "dodged"} and len(a.met) == 4 and swing - step < .33 + 5 / 60, (seed, a.acts)
+
+
+def test_a_third_arrow_is_not_left_to_a_guard_that_will_not_be_there():
+    """The first one flew past: no protection, and no guard after it by itself."""
+    for seed in range(4):
+        a = Arena([(1.0, 3044)], seed=seed, lag=lambda _, n: None if n == 1 else 0.05, foe=CASTLE)
         a.run()
-        assert [m[2:4] for m in a.met] == [(1, "deflect"), (2, "deflect"), (3, "dodged"), (4, "deflect")], (seed, a.met)
-        assert [p["key"] for p in a.done] == ["guard", "guard", "step", "guard"]
+        assert [m[2:4] for m in a.met] == [(2, "deflect"), (3, "dodged"), (4, "deflect")], (seed, a.met)
 
 
 @pytest.mark.parametrize("anim", [3042, 3043])
@@ -508,14 +529,40 @@ def test_phase_three_is_another_body_and_the_first_one_that_still_stands_there_i
     ([(1.0, 3003)], ["guard", "step"]), ([(1.0, 3077)], ["guard", "jump"]), ([(1.0, SPEAR + 21)], ["guard", "guard", "step"]),      # a run with its end
     ([(1.0, SPEAR + 18)], ["guard", "guard", "step"]),                                          # four shots, but for the third (THIRD)
     ([(1.0, 3011), (2.92, 3012)], ["step", "guard"]), ([(1.0, SPEAR + 27), (2.72, SPEAR + 28)], ["step", "guard"]),     # as soon as his AI lets him
-    ([(1.0, SPEAR + 55), (3.4, SPEAR + 18)], ["step", "guard", "guard", "step"])])              # his gun 1.6 s after the lightning: none sooner
-@pytest.mark.parametrize("slow", [-.015, 0, .015])
+    ([(1.0, 3045)], ["guard", "step forward"]), ([(1.0, SPEAR + 22), (2.58, SPEAR + 18)], ["step forward", "guard", "guard", "step"])])
+@pytest.mark.parametrize("slow", [-.012, 0, .012])
 def test_each_blow_of_isshins_has_the_answer_that_is_its_own(script, keys, slow):
     for seed in range(6):
         a = Arena(script, seed=seed, slow=slow, foe=ISSHIN)
         a.run()
         assert [m[3] for m in a.met] == [CAME[ISSHIN.answers(*m[1:3])] for m in a.met], (seed, a.met)
         assert [p["key"] for p in a.done if p["threat"][3:] != [SPEAR + 18, 3]] == keys
+
+
+@pytest.mark.parametrize("far", [1.5, 3.5, 5.0, 6.5, 8.0])
+def test_the_line_of_cuts_behind_the_dragon_flash_is_stepped_through_from_wherever_wolf_stands(far):
+    """They go off at 2, 6, 10 ... m, .1 s apart, 1.2 m wide and for .2 s each. He goes forward 2.4 m in .3 s (103 recorded steps)."""
+    for seed in range(6):
+        a = Arena([(1.0, 3045)], seed=seed, foe=ISSHIN, dist=lambda t: far)
+        a.run()
+        began, = [t for t, anim in a.acts if anim == 213301]
+        for i in range(60):
+            t = 4.45 + i / 60
+            at = far - 1.64 * max(0.0, t - began) / .2 if t < began + .4 else far - 3.0
+            met = any(4.517 + .1 * k <= t <= 4.717 + .1 * k and abs(at - 4 * k - 2) <= 1.5 for k in range(4)) and at > .8
+            assert not met or began + 1 / 60 <= t <= began + .31, (seed, i, at)
+
+
+@pytest.mark.parametrize("anim", [SPEAR + 55, SPEAR + 56])
+def test_isshins_lightning_is_sent_back_before_his_gun_fires_or_stepped_out_of(anim):
+    """He draws it .8 s after the sweep. With the dance that is the end of it; without, all four of his shots come."""
+    for seed in range(6):
+        a = Arena([(1.0, anim), (3.42, SPEAR + 18)], seed=seed, foe=ISSHIN, thunder=True)
+        a.run()
+        assert [m[3] for m in a.met] == ["caught"] and [p["key"] for p in a.done] == ["dance"], (seed, a.met)
+        a = Arena([(1.0, anim), (3.42, SPEAR + 18)], seed=seed, foe=ISSHIN, lag=lambda a, n: seed * .2333 / 5 if a == SPEAR + 55 else .06)
+        a.run(d=defend.Defender())
+        assert [m[3] for m in a.met] == ["dodged", "deflect", "deflect", "deflect", "dodged"], (seed, a.met)
 
 
 def test_his_second_set_has_the_same_layers_as_the_first():

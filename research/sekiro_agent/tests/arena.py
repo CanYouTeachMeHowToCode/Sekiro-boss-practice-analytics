@@ -4,7 +4,7 @@ Wolf follows the game's own tables (wolf_guard.csv, wolf_presses.csv) frame by f
 which raise it plays, how long that deflects, what a blow then does to him, and when he can act again. A step counters a thrust
 while it carries its own effect, the Mortal Blade passes him while the step is invincible, and a jump is over a sweep as soon as any
 jump in the recordings was. A second jump in the air is a kick, which throws him up again if it lands. The guard with the attack is the Sakura
-Dance, which lightning cannot hurt. Nothing here comes from defend.py's plans. The log is sampled at 120 Hz like a live one. No game, no window, no key."""
+Dance, which lightning cannot hurt. Some blows throw him down, and then only a step gets him up soon. Nothing here comes from defend.py's plans. The log is sampled at 120 Hz like a live one. No game, no window, no key."""
 import random
 from types import SimpleNamespace
 
@@ -25,6 +25,9 @@ ISSHINS = dict.fromkeys((3002, 3006, 3009, 3041, 3045, 3071, 3072, *(SPEAR + a f
     dict.fromkeys((3044, SPEAR + 19, SPEAR + 31, SPEAR + 32), 50130700) | dict.fromkeys((3011, SPEAR + 27), 50139900) | \
     {(SPEAR + a, n): SMALL if n == 1 else OVER for a in (18, 23) for n in (1, 2, 3)}
 BLOCK, HIT = 50120101, 100202
+# The second strike of the Dragon Flash throws Wolf down. Left alone he lies there, and then gets up: how long each lasts, and what follows.
+THROWN, LIES = {(3045, 3): 100300}, {100300: (2.767, 100310), 100310: (1.1, 100320), 100320: (1.6, IDLE)}
+STEP_UP = 206110
 STEP, FORWARD, BACK, JUMP, AIRBORNE, LANDING, LANDED, MIKIRI = 213300, 213301, 213302, 201001, 201011, 201050, 201040, 228511800
 KICK, BOUNCE, FALLEN, ALIGHTED = 213100, 213115, 200020, 201140        # the second jump, off his head, down again after a miss and after a hit
 # The Sakura Dance: ready, its three turns, falling, landed; how long each lasts (the last: until he may stand), and for how long lightning does
@@ -59,6 +62,10 @@ BACKS_M, WALL_M = 2.2, 1.2  # so much farther off he stands by then (109 recorde
 SEVEN = [(1, 1, 2, 1, 0, 1, 1), (1, 1, 1, 2, 0, 1, 3), (1, 1, None, 0, 0, 1, 3), (1, 1, 0, 2, 1, 1, 3), (3, None, 4, 3, 3, 2, None),
          (3, 2, 4, 3, 3, 3, 6), (1, 0, 0, 2, 1, 1, 2), (1, 1, 2, 1, 1, 1, 3), (1, 1, 2, 1, 0, 1, 3), (1, 0, 1, 1, 0, 1, 3), (1, 1, 1, 2, 1, 2, 3),
          (3, 3, 5, 4, 3, 4, 6), (3, 2, 4, 3, 3, 3, 5), (2, 2, 4, 3, 3, 3, 5), (4, None, 4, 3, 3, 3, 6), (4, None, 4, 3, 3, 3, 5)]
+# His four quick arrows are late or early together: from the first to the third of 28 recorded volleys that changed by .028 s at most.
+VOLLEY = foes.CASTLE, 3044
+# A lightning of his that the dance caught goes back at him from its third turn on. Then he lies there: what that looks like, and for how long.
+SENT_S, STRUNG = 1.35, (8210, 3.0)
 # A window counted in frames from the raise's beginning to the reaction's: it holds from the 2nd to 1 more than it has frames; the one after
 # that did 16 times in 20, the next 1 in 12. Not in the 1st, whatever Wolf's own animation shows: 34 of 37 such blows were not deflected.
 TAIL = .8, .08
@@ -74,12 +81,13 @@ class Arena:
     213300 at rest; parries: [(8400, 8401, 8500 or 8501, the attack he begins next)], what he does about Wolf's own blows, one after the
     other, unless he is in an attack of his own. met: every contact in order, (when, animation, blow, what came of it, whether only the
     protection stopped it); lock_m: from how near the lock-on key works. locked can be a list of one truth value, which that key turns;
+    thunder: whether a lightning sent back throws him down, whatever he has begun meanwhile.
     reels: [an animation or None], what he falls into at each kick, one after the other (None: his sweep goes on); stance: [(from, to)], when his
     standing loop runs beneath, written after his move in each frame as the game does; wall: one behind Wolf stops his steps back, which then take him
     out of the third of the seven only."""
 
     def __init__(self, attacks, wolf=(), lag=None, seed=0, slow=0.0, front=lambda t: True, locked=lambda t: True, dist=None, stick=STEP,
-                 parries=(), lock_m=21.4, reels=(), foe=foes.TOMOE, stance=(), wall=False):
+                 parries=(), lock_m=21.4, reels=(), foe=foes.TOMOE, stance=(), wall=False, thunder=False):
         self.rng, self.foe = random.Random(seed), foe
         self.fourth = set(foe.short)                # these blows mostly fall short: by default they do, and he stands farther off just then
         self.away, self.backs = {(a, n) for a, _ in foe.back for n in ((3,) if wall else (3, 4))}, WALL_M if wall else BACKS_M
@@ -101,13 +109,17 @@ class Arena:
         self.acts = []                              # everything Wolf began: (when, animation)
         self.kicks, self.reels, self.kicked, self.down = [], list(reels), None, None      # kicks that landed; when one lands, and when Wolf does
         self.lock, self.lock_m = locked if isinstance(locked, list) else None, lock_m
-        self.stance = list(stance)
+        self.stance, self.thunder, self.sent, self.volley = list(stance), thunder, None, 0.0
         self.reactions, self.recoils = (ISSHINS, ISSHIN_PARRIES) if foe is foes.ISSHIN else (DEFLECTS, PARRIES)
         if self.lock:
             self.locked = lambda t: self.lock[0]
 
     def arrives(self, anim, blow):
-        return self.rng.uniform(*self.foe.contact(anim, blow, self.far))
+        lo, hi = self.foe.contact(anim, blow, self.far)
+        if (self.foe, anim) == VOLLEY:
+            self.volley = self.rng.uniform(-1, 1) if blow == 1 else self.volley
+            return (lo + hi) / 2 + (hi - lo) / 4 * (self.volley + self.rng.uniform(-1, 1))
+        return self.rng.uniform(lo, hi)
 
     def passage(self, came=None):
         """The lag of a Floating Passage from so near that its fourth blow meets Wolf: the seven come as in a recorded one, from as far."""
@@ -190,7 +202,7 @@ class Arena:
             return True
         free = self.anim in defend.ON_FOOT or any(a - 1e-6 <= e < b for a, b in defend.MOVES.get(self.anim, ()))
         if free:
-            self.begin({"step": self.stick, "step back": BACK, "step forward": FORWARD, "jump": JUMP}[which])
+            self.begin(STEP_UP if self.anim in LIES and which != "jump" else {"step": self.stick, "step back": BACK, "step forward": FORWARD, "jump": JUMP}[which])
             self.backed = self.n if self.anim == BACK else self.backed
         return free
 
@@ -241,8 +253,9 @@ class Arena:
             return "mikiri" if 0 < e < COUNTERS.get(self.anim, 0) - 1e-6 else "hit", False
         if answer == "dance" and self.anim in PROOF:
             return "caught" if (e > 0 or self.anim == TURNS) and e < PROOF[self.anim] else "hit", False
-        if answer in ("dodge", "slip", "back", "dance"):
-            return "dodged" if 2 <= self.n + 1 - self.began <= UNTOUCHED.get(self.anim, 0) else "hit", False
+        untouched = 2 <= self.n + 1 - self.began <= UNTOUCHED.get(self.anim, 0)
+        if answer in ("dodge", "slip", "back", "dance") or untouched and answer in ("through", "held"):      # a guard stops those of the last two
+            return "dodged" if untouched else "hit", False
         return "deflect" if perfect else "guard" if guarded else "hit", kept
 
     def frame(self):
@@ -256,6 +269,8 @@ class Arena:
             self.begin(LOWER)
         elif self.anim in DANCES and e >= DANCES[self.anim][0] - 1e-6:
             self.begin(DANCES[self.anim][1])
+        elif self.anim in LIES and e >= LIES[self.anim][0] - 1e-6:
+            self.begin(LIES[self.anim][1])
         elif self.tapped and self.anim in SWINGS and self.n - self.began >= SWINGS[self.anim][0]:
             self.begin(SWINGS[self.anim][1])
         elif self.anim == (IDLE if self.walking else RUN):
@@ -285,6 +300,13 @@ class Arena:
                         self.blows.append((now - F + w + arrives, here[0], here[2], blow))
                     elif (here[2], blow) in self.fourth:
                         self.short.add(now - F + w)
+        if self.sent is not None and self.n >= self.sent:
+            self.sent = None
+            if here:
+                self.attacks[here[0]] = (*here[1:3], now - here[1])
+            self.attacks.append((now + 0.001, here[2] // foes.SETS[1] * foes.SETS[1] + STRUNG[0] if here else STRUNG[0], STRUNG[1]))
+            self.attacks.sort()
+            self.blows = [b for b in self.blows if b[0] <= now]
         if self.kicked is not None and self.n >= self.kicked:
             self.kicked = None
             if self.anim == KICK and here and self.dist(now) <= REACHES_M:
@@ -300,8 +322,10 @@ class Arena:
             what, kept = self.meets(*blow[2:])
             self.results[blow[1:]] = what
             self.met.append((round(self.n * F, 3), *blow[2:], what, kept))
+            if what == "caught" and self.thunder:
+                self.sent = next(round(t / F) for t, a in reversed(self.acts) if a == DANCE) + round(SENT_S / F)
             big = self.reactions.get(blow[2:], self.reactions.get(blow[2], MIDDLE if blow[2] in self.foe.arrows else SMALL))
-            shows = {"deflect": big, "guard": OVER_BLOCK if big == OVER else BLOCK, "hit": HIT, "mikiri": MIKIRI, "caught": CAUGHT}
+            shows = {"deflect": big, "guard": OVER_BLOCK if big == OVER else BLOCK, "hit": THROWN.get(blow[2:], HIT), "mikiri": MIKIRI, "caught": CAUGHT}
             if what in shows:
                 self.shown.append((self.n + 1, shows[what]))
         if self.n - self.began == STRIKES.get(self.anim):
@@ -331,7 +355,7 @@ class Arena:
 
     def length(self, anim):
         blows = self.foe.blows.get(anim)
-        return blows[-1][1] + (1.35 if self.foe.answers(anim, blows[-1][0]) == "jump" else 0.6) if blows else 2.0
+        return blows[-1][1] + (1.35 if self.foe.answers(anim, blows[-1][0]) == "jump" else 0.6) if blows else 30.0 if anim in attack.KNEELS else 2.0
 
     # ---- the game reader, as the live program sees it
     def frames(self, end=None):

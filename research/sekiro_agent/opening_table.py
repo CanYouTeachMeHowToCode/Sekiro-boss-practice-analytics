@@ -34,6 +34,9 @@ POSSIBLE = {foes.ISSHIN: {
     3000: (3001, 1.12), 3009: (3012, 1.92, 2.08, 2.28, 2.45, 2.65), 3011: (3012, 1.92, 1.95, 2.15, 2.32, 2.52), 3013: (3003, .98), 3024: (3001, 1.32),
     3027: (3028, 1.32), 3060: (3001, 1.35), 3072: (3077, 1.3, 1.7, 2.1, 2.5, 2.95), 3006: (3077, 1.3, 1.7, 2.1, 2.5, 2.75)} |
     {_SPEAR + a: (_SPEAR + b, *when) for a, b, *when in ((1, 2, .85), (2, 10, .88), (27, 28, 1.72, 2.08, 2.28), (56, 5, 2.92), (65, 60, 1.28))}}
+# Until when he can do nothing at all, from his animations (TAE), in the staggers that are too rare to be recorded in full. While castle Genichiro
+# carries the effect 3710040, in 3037 before his grab and as the grab begins, his AI meets a blow of Wolf's with 3102, which throws his guard open.
+HELPLESS = {foes.CASTLE: {8502: 2.3, 8503: 2.3}}
 KEY_S = 0.037 + 0.009                           # the slowest press of 30, and a sample's delay
 THROWS = {4100, 4110}
 FALLEN = {(foes.CASTLE, 3022)}                  # it came 11 times, always .8-2.3 s after Wolf's posture had broken: he cannot swing then anyway
@@ -75,7 +78,7 @@ def table(recorded, foe):
     """[(entity, animation, from, to, plays)]. None in a grab: he reaches for Wolf nearly all the time."""
     by, out, grabs = defaultdict(list), [], THROWS | {a for a, x in foe.answer.items() if x == "back"}
     for anim, length, opens in recorded:
-        if anim not in grabs:
+        if anim not in grabs and not (anim in foe.blows and length > LONG_S):       # no attack lasts so long: the game was paused
             by[anim].append((length, opens))
     for anim, his in sorted(by.items()):
         then, *when = POSSIBLE.get(foe, {}).get(anim, (None,))
@@ -93,6 +96,9 @@ def table(recorded, foe):
                 spans.append(since)
                 since = None
         spans = [(a + LATER * FRAME * (a > 0), math.inf if b + 2 * FRAME > LONG_S else b - FRAME, n) for a, b, n in spans]
+        helpless = HELPLESS.get(foe, {}).get(anim)
+        if helpless:
+            spans = [(0.0, helpless + min(s for a in foe.blows for s in openings(a, foe)) - NEED_S, len(his))]
         out += [(foe.entity, anim, f"{a:.3f}", "" if b == math.inf else f"{b:.3f}", n) for a, b, n in spans if b > a + 1e-6]
     return out
 

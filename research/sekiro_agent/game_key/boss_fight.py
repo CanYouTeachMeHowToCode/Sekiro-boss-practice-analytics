@@ -1,7 +1,7 @@
 """Fight a boss with real presses (A3-A10): the Way of Tomoe, castle Genichiro or Sword Saint Isshin, whoever of foes.py is there. K deflects his
 ordinary blows and his shots, L steps into his thrusts (Mikiri) and out of what no guard stops, J jumps over his sweeps and off his head, S with L
-steps back out of the middle of the seven and away from his grab. K with U is the Sakura Dance, which catches Genichiro's lightning. I locks on to
-him, U strikes and gives the deathblows, W walks up to him.
+steps back out of the middle of the seven and away from his grab, W with L forward past what leaves him open behind it. K with U is the Sakura
+Dance, which catches his lightning. I locks on to him, U strikes and gives the deathblows, W walks up to him.
 
     python boss_fight.py            started by the owner, in person; --check only looks, and presses nothing
 
@@ -126,16 +126,18 @@ def body(boss, phase):
 
 
 def fought(log, presses):
-    """One row for every fight: how long it took, whether he was beaten, how often Wolf lost HP, and what came of the program's own blows,
-    kicks and dances."""
-    zero, was, hurt, broken, struck = None, {}, [], [], []
+    """One row for every fight: how long it took, whether he was beaten, each time Wolf lost HP and the attack he had begun last, and what came of
+    the program's own blows, kicks and dances."""
+    zero, was, hurt, broken, struck, begun = None, {}, [], [], [], []
     with open(log, encoding="utf-8", newline="") as f:
         for r in csv.DictReader(f):
             zero = float(r["t_perf"]) if zero is None else zero
             if r["entity"] in BODIES and r["raw"]:
                 t, now, left = float(r["t_perf"]), fights.entries(r["raw"]), int(r["hp"] or 0)
                 before, hp = was.get(r["entity"], ([], 0))
-                broken += [t for a in fights.started(before, now) if before and a in BROKEN]
+                began = fights.started(before, now) if before else []
+                broken += [t for a in began if a in BROKEN]
+                begun += [(t, BODIES[r["entity"]].names[a]) for a in began if a in BODIES[r["entity"]].names]
                 hurt += [t] if 0 < left < hp else []
                 struck += [t] if 1 < left <= hp - fights.REVERSAL_SHARE * int(r["hpmax"] or 0) else []
                 was[r["entity"]] = now, left
@@ -154,7 +156,8 @@ def fought(log, presses):
         start, end = zero + f.start_s, zero + f.start_s + f.duration_s
         came = Counter("hurt" if any(t < x <= t + STRUCK_S for x in hurt) else "clash" if any(t < x <= t + STRUCK_S for x in clashes) else "missed"
                        for t in blows if start <= t <= end)
-        out.append({"fight": n, "boss": body(boss, 1).name, "seconds": round(f.duration_s, 1), "won": f.won, "drops": len(f.hp_drops),
+        lost = [[round(start - zero + s, 1), old - new, next((name for t, name in reversed(begun) if t <= start + s), "")] for s, old, new in f.hp_drops]
+        out.append({"fight": n, "boss": body(boss, 1).name, "seconds": round(f.duration_s, 1), "won": f.won, "drops": len(f.hp_drops), "lost": lost,
                     "broken": sum(start <= t <= end for t in broken), "kicks": sum(start <= t <= end for t in kicks),
                     "landed": sum(start <= t <= end and any(t < x <= t + KICKED_S for x in bounces) for t in kicks),
                     "sent": sum(start <= t <= end and any(t < x <= t + fights.SENT_WITHIN for x in struck) for t in dances), **came})
@@ -170,7 +173,7 @@ def lock_key_dead(log, presses):
     return len(downs) >= 5 and sum(any(0 < t - d <= LOCKED_S for t in held) for d in downs) < len(downs) / 5
 
 
-CLEAR = {"jump": "jump", "dodge": "dodge", "slip": "dodge"}         # what the analysis calls an answer that let the blow pass
+CLEAR = {"jump": "jump", "dodge": "dodge", "slip": "dodge", "through": "dodge"}     # what the analysis calls an answer that let the blow pass
 
 
 def results(log, presses, blows):
@@ -218,13 +221,17 @@ WHY = {k: v.replace("你", "狼") for k, v in SHARED.items()} | {
                 "gap": "读取中断了一下", "late": "读得太慢", "raised": "上一次举刀还没结束", "penalty": "上一次举刀还没结束", "deflect": "离上一下太近，来不及",
                 "ready": "来不及了", "": "他这一下比预计的早", "dead": "已经倒下了"}
 WHAT = {"guard": "只是格挡", "hit": "挨打", "missed him": "没识破，也没碰到狼"}
-OWN = {"deflect": "是你自己弹开的", "mikiri": "是你自己识破的", "jump": "是你自己跳过的", "dodge": "是你自己躲开的", "slip": "是你自己躲开的", "back": "是你自己退开的",
-       "dance": "是你自己接住的"}
+OWN = {"deflect": "是你自己弹开的", "mikiri": "是你自己识破的", "jump": "是你自己跳过的", "dodge": "是你自己躲开的", "slip": "是你自己躲开的",
+       "through": "是你自己躲开的", "back": "是你自己退开的", "dance": "是你自己接住的"}
 KINDS = {"step": "突刺", "jump": "下段", "dodge": "不死斩"}         # his grab and the like go by their own names
 
 
+def clock(s):
+    return f"{int(s // 60)}:{s % 60:04.1f}"
+
+
 def answered(r):
-    """How this attack of his is answered: "guard", or step, jump, dodge, slip, back, dance."""
+    """How this attack of his is answered: "guard", or step, jump, dodge, slip, through, back, dance, held."""
     return BODIES[r["entity"]].answers(r["anim"], r["blow"])
 
 
@@ -254,7 +261,9 @@ def mixed(r):
 
 def reason(r):
     """Why the program's answer to this one did not come off."""
-    words = WHY if answered(r) == "guard" else WHY | {"deflect": "离上一下太近，狼还动不了"}
+    words = WHY if button(answered(r)) == "guard" else WHY | {"deflect": "离上一下太近，狼还动不了"}
+    if r["way"] == "held":
+        return "没有按，等的是游戏自己举的那一次，没挡住"
     if not r["pressed"]:
         return words.get(r["why"], "没读清楚")
     if r["with"] in SIDEWAYS and answered(r) == "step":
@@ -271,7 +280,8 @@ def tell_fights(rows):
                      f"{'掉血 ' + str(r['drops']) + ' 次' if r['drops'] else '一次都没掉血'}。"
                      f"程序出刀 {sum(r.get(k, 0) for k in ('hurt', 'clash', 'missed'))} 次：砍中 {r.get('hurt', 0)}，被他挡开 {r.get('clash', 0)}，"
                      f"落空 {r.get('missed', 0)}。踩头 {r['kicks']} 次，踩中 {r['landed']} 次。打破架势 {r['broken']} 次。"
-                     + f"把雷打回去 {r.get('sent', 0)} 次。" * (r.get("sent", 0) > 0) for r in rows)
+                     + f"把雷打回去 {r.get('sent', 0)} 次。" * (r.get("sent", 0) > 0)
+                     + ("\n  掉血：" + "，".join(f"{clock(t)} {hp}（{name or '他没有出招'}）" for t, hp, name in r["lost"]) if r.get("lost") else "") for r in rows)
 
 
 def tell(rows):
@@ -283,7 +293,7 @@ def tell(rows):
     for name, unit, *_ in dict.fromkeys([("普通攻击", "下"), *(BODIES[r["entity"]].shots for r in met if shot(r))]):
         by = defaultdict(Counter)
         for r in met:
-            if not perilous(r) and (BODIES[r["entity"]].shots[0] if shot(r) else "普通攻击") == name and r["what"] not in ("back", "slip"):
+            if not perilous(r) and (BODIES[r["entity"]].shots[0] if shot(r) else "普通攻击") == name and r["what"] not in ("back", "slip", "through"):
                 by[called(r) + which(r) * (mixed(r) and not shot(r))][r["by"] == "program"] += 1
         if by:
             ours, every = sum(c[True] for c in by.values()), sum(sum(c.values()) for c in by.values())
@@ -293,9 +303,9 @@ def tell(rows):
     if n := sum(r["what"] == "back" and r["by"] == "program" and not perilous(r) for r in met):
         lines.append(f"飞渡浮舟的第三、四下，程序垫步退开了 {n} 下。")
     for (attack, blow, _, unit, one), n in Counter((called(r), r["blow"], *BODIES[r["entity"]].shots) for r in met
-                                                   if shot(r) and r["what"] == "slip" and r["by"] == "program").items():
+                                                   if shot(r) and r["what"] in ("slip", "through") and r["by"] == "program").items():
         lines.append(f"{attack}的第{'一二三四五六七'[blow - 1]}{one}，程序垫步躲开了 {n} {unit}。")
-    for answer, done in (("step", "识破"), ("jump", "跳过"), ("dodge", "躲开"), ("back", "躲开"), ("slip", "躲开")):
+    for answer, done in (("step", "识破"), ("jump", "跳过"), ("dodge", "躲开"), ("back", "躲开"), ("slip", "躲开"), ("through", "躲开")):
         came = defaultdict(list)
         for r in met:
             if perilous(r) and answered(r) == answer:
@@ -307,7 +317,7 @@ def tell(rows):
     lost = [r for r in met if r["by"] != "program"]
     for r in lost[:15]:
         what = OWN[r["what"]] if r["by"] == "owner" else f"{WHAT[r['what']]}（{reason(r)}）"
-        lines.append(f"  {int(r['at'] // 60)}:{r['at'] % 60:04.1f} {called(r)}{'' if perilous(r) else which(r)}，{what}")
+        lines.append(f"  {clock(r['at'])} {called(r)}{'' if perilous(r) else which(r)}，{what}")
     if len(lost) > 15:
         lines.append(f"  另外还有 {len(lost) - 15} 次，记录里都有。")
     return "\n".join(lines)
@@ -324,14 +334,14 @@ def main(argv):
     eye = po.open_game("--check" in argv)
     if eye is None:
         return 1
-    print("战技是樱舞：苇名弦一郎的雷会用它接。" if has_dance(eye) else
-          "战技不是樱舞：苇名弦一郎的雷会改用垫步躲，那样还没有在实战里试全。最好先去装上樱舞，装好不用重开这个窗口。")
+    print("战技是樱舞：苇名弦一郎和剑圣苇名一心的雷都会用它接。" if has_dance(eye) else
+          "战技不是樱舞：苇名弦一郎和剑圣苇名一心的雷会改用垫步躲，那样有时躲不掉。最好先去装上樱舞，装好不用重开这个窗口。")
     if "--check" in argv:
         return 0
     if not keys_tried():
         print("请先双击桌面上的“试按键”，通过以后再来打。")
         return 1
-    print("请先确认：要打的是上面这几位（不是“心中的弦一郎”“心中的一心”）；打苇名弦一郎时战技装樱舞；键盘设置和试按键时一样，“锁定”是 I。\n"
+    print("请先确认：要打的是上面这几位（不是“心中的弦一郎”“心中的一心”）；打苇名弦一郎和剑圣苇名一心时战技装樱舞；键盘设置和试按键时一样，“锁定”是 I。\n"
           "  1. 按回车，切回只狼，用手柄进场，然后放下手柄，也别碰键盘和鼠标。\n"
           "     从他出现的那一刻起，锁定、走位、出刀、防御、垫步、跳跃和每一次忍杀都由程序来。换阶段时有过场的话，你可以用手柄跳过，再放下。\n"
           "  2. 要是他走到面前了还没有锁定，就是锁定键没有生效。你自己锁定一下，程序会接着打。\n"

@@ -1,6 +1,6 @@
 """Which press answers the boss's next blow, and when (A3, A4): the guard for his ordinary blows and arrows, a step for his thrusts and out of
-what no guard stops, a jump for his sweeps, a step back out of the middle of his long combo and away from his grab, a combat art for his
-lightning. What each boss does is in foes.py. No key code here.
+what no guard stops, a step forward past what leaves him open behind it, a jump for his sweeps, a step back out of the middle of his long combo
+and away from his grab, a combat art for his lightning. What each boss does is in foes.py. No key code here.
 
 One sample in, at most one press out: Defender.step(). Times are seconds on the session's clock.
 
@@ -19,7 +19,7 @@ try.
 """
 from collections import Counter
 import csv
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 import math
 from pathlib import Path
 
@@ -31,7 +31,7 @@ from .wolf_state import GROUND, WolfTracker
 from sekiro_analysis.gamelog import fights, responses
 
 LATENCY = 0.028                 # from the call to the guard, the middle of 19-37 ms (30 presses: 20.6-35.3 ms)
-LEAD_S = 0.020                  # for a step back S goes down this long before L: the step goes where the game sees him pushed. So does K before U
+LEAD_S = 0.020                  # for a step back S goes down this long before L: the step goes where the game sees him pushed. So do W before L, K before U
 HOLD_S = 0.050
 FREE_S = HOLD_S + 2 * FRAME     # the game must see the key released before the next press
 # What plays along with an attack of his, which goes on: 95xx-97xx, his body's answer to a contact, the 9999 that ends them, and 41500, castle
@@ -44,12 +44,12 @@ PAUSE_S = 0.03                  # an animation this far behind its clock was pau
 
 
 def button(answer):
-    """The key for an answer: guard, step or jump, or the two of a step back or of the dance. A dodge and a slip are steps too."""
-    return {"dodge": "step", "slip": "step", "back": "step back"}.get(answer, answer)
+    """The key for an answer: guard, step or jump, or the two of a step back, a step forward or the dance. A dodge and a slip are steps too."""
+    return {"dodge": "step", "slip": "step", "through": "step forward", "back": "step back", "held": "guard"}.get(answer, answer)
 
 
 def _latency(answer):
-    return LATENCY + LEAD_S * (answer in ("back", "dance"))
+    return LATENCY + LEAD_S * (answer in ("back", "through", "dance"))
 
 
 def _spans(text):
@@ -97,11 +97,17 @@ MET = {"deflect": "deflect", "guard": "guard", "hit": "hit", "posture_break": "h
 # sweep's window, were in time; .35 s is the longest without the kick that can follow in the air. A step is invincible from its second
 # frame on, for .3 s with the left stick at rest or forward, for .2 s to the other sides (TAE event 954). 56 recorded steps were so for
 # all the time the Mortal Blade was out, and none of them cost HP. A dodge counts on .2 s, so that the stick may point anywhere; a slip, out of
-# windows longer than that, needs the .3 s.
+# windows longer than that, needs the .3 s. So does a step forward ("through"), for which W goes down as well.
 # The Sakura Dance takes nothing from lightning from its first frame on, for 1.5 s, and its third turn, 1.35 s after it began, sends back what it
 # caught. The recorded ones began up to .25 s before a window of his lightning opened: counting on .5 s plans them .14 to .21 s before it. Wolf is
 # down again and free 2.5 s after it began. It strikes him too: his next blow came 3.75 s after that window at the earliest, 1.95 s without a dance.
-WINDOW = {"step": (.05, .35), "dodge": (FRAME, .2), "slip": (FRAME, .3), "jump": (.067, .5), "back": (FRAME, 8 * FRAME), "dance": (FRAME, .5)}
+WINDOW = {"step": (.05, .35), "dodge": (FRAME, .2), "slip": (FRAME, .3), "jump": (.067, .5), "back": (FRAME, 8 * FRAME), "dance": (FRAME, .5),
+          "through": (FRAME, .3)}
+# A protection asked for in a deflect has the game raise the guard by itself when it ends, .300 or .317 s after that deflect began, and that guard
+# deflects like any other. It stopped the third of castle Genichiro's four quick arrows in all 28 recorded volleys, 10 to 14 frames after it went
+# up. A blow that is to be "held" gets no press if the middle of when it can arrive is no later than this after such a guard: K again would take
+# the guard away for a frame just then, which cost 48 HP twice. Of ten raises one or two no longer deflect in the second frame after their time.
+HELD_S = FRESH[1] + FRAME / 2
 
 
 @dataclass(frozen=True)
@@ -188,7 +194,8 @@ class Blow:
     why: str = ""                   # what kept the program from pressing, at the last sample that asked
     wolf: int | None = None         # Wolf's animation then
     late: str = ""                  # Wolf's state at the press, if the answer could no longer begin before the blow can arrive
-    answer: str = "guard"           # or step (into a thrust), dodge and slip (steps too), jump, back (a step back), dance (a combat art)
+    answer: str = "guard"           # or step (into a thrust), dodge, slip and through (steps too, the last one forward), jump, back (a step back),
+    #                                 dance (a combat art), held (nothing: the guard the game raises by itself)
 
 
 class Defender:
@@ -233,10 +240,15 @@ class Defender:
             return None, ms
         now = t + ms / 1000
         free = max(now, self.pressed + FREE_S if self.pressed is not None else now)
-        answer, plan = blow.answer, self._plan(blow, wolf.anim, free)
-        if plan is None and (answer == "dance" or answer == "back" and blow.key[3:] in self.foe.back):
-            answer = {"dance": "slip", "back": "guard"}[answer]                 # no time for it now: the other one, as soon as that is due
-            plan = self._plan(replace(blow, answer=answer), wolf.anim, free)
+        answer = blow.answer
+        if answer == "held":
+            blow.way = "held" if self._held(blow) else ""
+            if blow.way:
+                return None, ms
+        plan = None if answer == "held" else self._plan(blow, answer, wolf.anim, free)
+        if plan is None and (answer in ("held", "dance") or answer == "back" and blow.key[3:] in self.foe.back):
+            answer = {"held": "slip", "dance": "slip", "back": "guard"}[answer]         # no time for it now: the other one, as soon as that is due
+            plan = self._plan(blow, answer, wolf.anim, free)
         if plan is None:
             blow.why = wolf.state
             return None, ms
@@ -244,23 +256,36 @@ class Defender:
         latency = _latency(answer)
         if free > now or begins > now + latency + HALF_SAMPLE:
             return None, ms
+        for b in self.open:
+            if b.key == (*blow.key[:4], blow.key[4] + 1):
+                if answer == "back" and blow.key[3:] in self.foe.back:          # the same step takes him out of the next one. If a wall stops
+                    b.way = way.name                                            # it, that one can reach him, and a guard is raised
+                elif blow.answer == "held":                                     # he has just stepped: no second step so soon
+                    b.answer = "guard"
         blow.pressed, blow.way, blow.answer, self.pressed = now, way.name, answer, now
         blow.late = wolf.state if now + latency + way.opens > blow.lo else ""
-        for b in self.open if blow.key[3:] in self.foe.back and blow.answer == "back" else ():       # the same step takes him out of the next one.
-            if b.key == (*blow.key[:4], blow.key[4] + 1):                       # If a wall stops it, that one can reach him, and a guard is raised
-                b.way = way.name
         return blow, ms
 
-    def _plan(self, blow, anim, free):
-        """(when the answer to this blow should begin, the way) from what Wolf is doing now, or None. free: when a key can go down."""
-        earliest, began, foe, which = free + _latency(blow.answer), self.clocks["wolf"][1], self.foe, blow.key[3:]
-        if blow.answer == "dance":              # it comes out of a raise of the guard, LEAD_S later; one that comes late is worth less than a step
+    def _held(self, blow):
+        """Whether the guard that is up, or that the game will raise by itself, still deflects when this blow arrives."""
+        anim, began, _ = self.clocks["wolf"]
+        protected = anim in GUARDS and GUARDS[anim][1]
+        if protected and began <= self.shut - LAYER_S:
+            began += protected[1]
+        elif anim not in (50203000, 50203002):
+            return False
+        return began + 2 * FRAME <= blow.lo and (blow.lo + blow.hi) / 2 <= began + HELD_S
+
+    def _plan(self, blow, answer, anim, free):
+        """(when this answer to the blow should begin, the way) from what Wolf is doing now, or None. free: when a key can go down."""
+        earliest, began, foe, which = free + _latency(answer), self.clocks["wolf"][1], self.foe, blow.key[3:]
+        if answer == "dance":                   # it comes out of a raise of the guard, LEAD_S later; one that comes late is worth less than a step
             fresh = [Way("dance", w.first + LEAD_S, w.last + LEAD_S, *WINDOW["dance"]) for w in ways(anim, began, self.raised, self.shut) if w.name == "raise"]
             plan = choose(fresh, blow.lo, blow.hi, earliest)
             return plan if plan and max(plan[0], earliest) + plan[1].opens <= blow.lo else None
-        if blow.answer != "guard":
+        if answer != "guard":
             lo, hi = (blow.opens, blow.opens + HALF_SAMPLE) if which in foe.back else (blow.lo, blow.hi)        # those are timed by the window alone
-            return choose(moves(blow.answer, anim, began), lo, hi, earliest)
+            return choose(moves(answer, anim, began), lo, hi, earliest)
         options = ways(anim, began, self.raised, self.shut)
         if which in foe.fifth and options and options[0].name == "protected" and earliest < options[0].last + FRAME:
             begins = min(blow.opens + 2 * FRAME * (self.far > NEAR_M), began + ROOM_S)

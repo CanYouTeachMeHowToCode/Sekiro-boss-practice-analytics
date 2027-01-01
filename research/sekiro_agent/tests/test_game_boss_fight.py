@@ -110,10 +110,10 @@ def test_a_castle_fight_is_answered_in_both_bodies_recorded_and_told(tmp_path, d
     assert {r["by"] for r in rows} == {"program"}, [r for r in rows if r["by"] != "program"]
     what = {(r["entity"], r["anim"], r["blow"]): r["what"] for r in rows}
     assert what[str(CASTLE.entity), 3009, 1] == "deflect" and what[str(CASTLE_3.entity), 3009, 1] == "back"            # an arrow there, a grab here
-    assert [what[str(CASTLE.entity), 3044, n] for n in (1, 2, 3, 4)] == ["deflect", "deflect", "slip", "deflect"]
+    assert [what[str(CASTLE.entity), 3044, n] for n in (1, 2, 3, 4)] == ["deflect", "deflect", "deflect", "through"]
     assert [what[str(CASTLE_3.entity), a, 1] for a in (3039, 3042, 3043)] == [caught] * 3
     text = game.tell(rows)
-    for words in ("鹰射的第三箭，程序垫步躲开了 1 支。", "他的雷来了 3 次，" + told, "他的投技来了 1 次，程序躲开 1 次。", "危·投技 2/2", "他的箭有 5 支碰到了狼，程序完美弹开 5 支（100%）",
+    for words in ("鹰射的第四箭，程序垫步躲开了 1 支。", "他的雷来了 3 次，" + told, "他的投技来了 1 次，程序躲开 1 次。", "危·投技 2/2", "他的箭有 5 支碰到了狼，程序完美弹开 5 支（100%）",
                   "他的突刺来了 1 次，程序识破 1 次。", "他的下段来了 1 次，程序跳过 1 次。", "飞渡浮舟的第三、四下，程序垫步退开了 2 下。"):
         assert words in text, text
     fight, = game.fought(log, presses)
@@ -123,16 +123,32 @@ def test_a_castle_fight_is_answered_in_both_bodies_recorded_and_told(tmp_path, d
 def test_isshins_attacks_are_read_back_and_told(tmp_path):
     spear = SETS[1] + 3000
     a = Arena([(1.0, 3013), (1.98, 3003), (5.5, 3011), (7.42, 3012), (9.5, 3045), (13.0, 3072, 1.7), (14.7, 3077), (18.5, 3015), (23.5, spear + 18),
-               (27.5, spear + 21), (32.5, spear + 90), (36.5, spear + 6), (40.5, spear + 56)], seed=3, foe=ISSHIN)
+               (27.5, spear + 21), (32.5, spear + 90), (36.5, spear + 6), (40.5, spear + 56), (45.5, spear + 22)], seed=3, foe=ISSHIN)
     rows = play(tmp_path, a, dances=True)
     met = [r for r in rows if r["what"] != "missed him"]        # 3045 and 3090: his sword and the wave are one contact, so the analysis has one too many
-    assert {r["by"] for r in met} == {"program"} and len(met) == len(a.met) == 20 and {r["anim"] for r in rows if r not in met} == {3045, spear + 90}
+    assert {r["by"] for r in met} == {"program"} and len(met) + 1 == len(a.met) == 22 and {r["anim"] for r in rows if r not in met} == {3045, spear + 90}
+    assert [m[1:4] for m in a.met if m[1] == 3045] == [(3045, 1, "deflect"), (3045, 3, "dodged")]           # and it does not know of his second strike
     text = game.tell(rows)
     for words in ("他的普通攻击有 7 下碰到了狼，程序完美弹开 7 下（100%）", "他的枪弹和剑气有 6 发碰到了狼，程序完美弹开 6 发（100%）。",
                   "四连火铳射击的第四发，程序垫步躲开了 1 发。", "他的突刺来了 2 次，程序识破 2 次。", "他的下段来了 2 次，程序跳过 2 次。",
-                  "他的一文字二连来了 1 次，程序躲开 1 次。", "他的雷电下劈来了 1 次，程序躲开 1 次。"):
+                  "他的一文字二连来了 1 次，程序躲开 1 次。", "他的雷来了 1 次，程序用樱舞接住 1 次，垫步躲开 0 次。", "他的后撤横扫来了 1 次，程序躲开 1 次。"):
         assert words in text, text
-    assert "樱舞" not in text and "第 1 局，剑圣苇名一心：" in game.tell_fights(game.fought(tmp_path / "session.csv", a.done))
+    assert "第 1 局，剑圣苇名一心：" in game.tell_fights(game.fought(tmp_path / "session.csv", a.done))
+
+
+def test_every_loss_of_hp_is_told_also_one_the_products_tables_do_not_know(tmp_path):
+    a = Arena([(1.0, 3000), (3.0, 3045), (9.0, 3013)], wolf=[(6.3, 250000)], seed=1, foe=ISSHIN)             # he drinks, and the second strike meets him
+    frames = a.frames
+
+    def struck():
+        for (wolf, boss), timing in frames():
+            yield [dict(wolf, hp="474" if a.t > 6.6 else "800"), boss], timing
+    a.frames = struck
+    rows = play(tmp_path, a)
+    assert {(r["what"], r["by"]) for r in rows if r["what"] != "missed him"} == {("deflect", "program")} and a.results[max(a.results)] == "deflect"
+    fight, = game.fought(tmp_path / "session.csv", a.done)
+    assert fight["drops"] == 1 and fight["lost"] == [[pytest.approx(6.6, abs=.1), 326, "秘传·龙闪"]]
+    assert "掉血 1 次" in game.tell_fights([fight]) and game.tell_fights([fight]).endswith("\n  掉血：0:06.6 326（秘传·龙闪）")
 
 
 def test_a_lightning_sent_back_is_counted_and_one_he_failed_to_catch_is_told(tmp_path):

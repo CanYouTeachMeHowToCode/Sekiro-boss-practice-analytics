@@ -33,18 +33,22 @@ KICK_S, KICK_M, BOUNCE_M = (0.2, 0.3), 3.5, 3.8
 AIR = {a for a, (state, cls, _) in responses.wolf_classes().items()
        if cls in ("jump", "jump_kick", "combat_art") and not state.startswith("Land") and a not in BOUNCE}
 STEP_S, STEP_EXTRA_S = 0.95, 0.2    # a swing out of a step takes this much longer than any other: seen up to .93 s after the step began
-AGAIN_S = 0.25                      # a press that did nothing is given up after this
+AGAIN_S, PATIENT_S = 0.25, 1.5      # a press that did nothing is given up after this; the last blow for Isshin is not tried again any sooner
 STAND_S = 0.35                      # no walking when a blow is this near: the stick is at rest for a step into a thrust
 # His posture is broken: from when the key gives the deathblow. After a deflect or a Mikiri the game itself draws Wolf in and waits for the
 # key; the recorded deathblows began from .28 and .52 s on, and one not asked for within 1 s was lost. After his own swing (8300, or
 # 8550 and 8551 if he was guarding) Wolf has to be near: they began from .10 s on, from up to 1.65 m. After a kick the key draws him in from the
 # air (13500), and gives the deathblow .45 s later. The last one leaves him 1 HP and one more scene (20200), in which he waits for the end: the
-# 16 recorded ones began from 1.10 s on. Isshin then kneels and waits once more (21000): Wolf is up again 1 s later, up to 3 m away.
+# 16 recorded ones began from 1.10 s on. Isshin then kneels and waits once more (21000), for as long as it takes: the three recorded ones began 1.43,
+# 1.92 and 2.04 s later, from in front of him. A key at 1.0 s was only a swing, and that took Wolf round to his side, where 45 more in 20 s did nothing.
 SWUNG = {s + a: 0.12 for s in SETS for a in (8300, 8550, 8551)}
 BROKEN = {s + a: x for s in SETS for a, x in ((12100, 0.25), (13100, 0.45))} | SWUNG
-KNEELS = {s + 21000: 1.0 for s in SETS}
+KNEELS = {s + 21000: 2.0 for s in SETS}
 DOWN = BROKEN | KNEELS | {s + a: x for s in SETS for a, x in ((13500, 0.4), (20200, 1.0))}
 KILL_M = 1.7
+# Thrown down, or off his feet. A step gets Wolf up long before he gets up by himself, and nothing touches him for .6 s: the owner took one 78 times in
+# 98, from .5 s after such a hit on. In the first live fight with Isshin he lay there for 4.7 s instead, and the next blow met him.
+DOWNED = {a for a in MOVES if a // 100 in (1003, 1004, 1007, 1027)}
 # Nobody is locked on. The key goes down once that has been so for LOST_S and Wolf can move. If it does nothing for LOCK_S, he steps to where the
 # camera looks, and it goes down again STEP_WAIT_S later; nearer than LOCK_M without the step. In the recordings it worked from up to 21.4 m.
 LOST_S, LOCK_S, STEP_WAIT_S, LOCK_M = 0.1, 0.3, 0.5, 12.0
@@ -85,13 +89,16 @@ class Attacker:
         if anim in DOWN:
             if anim in SWUNG | KNEELS and far > KILL_M and wolf.anim not in BOUNCE:
                 return "walk", "deathblow"
-            if not ready or now - start < DOWN[anim] - LATENCY:
+            if not ready or now - start < DOWN[anim] - LATENCY or anim in KNEELS and now < self.struck + PATIENT_S:
                 return "", "deathblow"
             return self._press("attack", "deathblow", now)
+        coming = [b for b in d.open if not b.off and not b.met]
+        if wolf.anim in DOWNED:
+            answered = coming and not min(coming, key=lambda b: b.lo).why       # the defence has its answer, and its time is yet to come
+            return self._press("step", "get up", now) if ready and not answered and taken(MOVES, wolf.anim, began, now) else ("", "down")
         if "jump" in {d.foe.answers(anim, n) for n, _ in d.foe.blows.get(anim, ())} and wolf.anim in RISING and self.struck < began and far <= KICK_M \
                 and began + KICK_S[0] <= now + LATENCY <= began + KICK_S[1] and ready:
             return self._press("jump", "kick", now)
-        coming = [b for b in d.open if not b.off and not b.met]
         if any(b.pressed is not None or b.opens <= now for b in coming):
             return "", "blow"
         reach = BOUNCE_M if wolf.anim in BOUNCE else CHAIN_M if wolf.anim in CHAINS else SWING_M
