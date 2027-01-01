@@ -11,6 +11,20 @@ A web app, with a Windows companion app, for practising *Sekiro: Shadows Die Twi
 * **Manual tracking (every boss on the site).** Record an attempt in a few clicks: the result, the phase reached and the move that ended it. Boss dashboards, progression and an overall Sekiro dashboard are built from your history.
 * **Accounts and two languages.** Each player sees only their own fights, recordings and attempts; the interface is in English or 中文.
 
+## Sekiro Agent (Research)
+
+*(The 42-second version goes here once it is uploaded.)*
+
+This repository also holds a separate research project: [a program that fights the bosses by itself](research/sekiro_agent/README.md). On the hardest setting it has beaten Genichiro Ashina, the Way of Tomoe Genichiro and Isshin, the Sword Saint, each at least once without losing any HP. It reads the fight from the game's memory, decides by written rules and presses real keys; there is no machine learning in it. The video shows one of those fights; [the full one is on Bilibili](https://www.bilibili.com/video/BV1Ey2azxEEn/).
+
+One command shows what it would do in a recorded fight. It needs Python 3.10 or newer, but neither the game nor any packages:
+
+```sh
+python -m research.sekiro_agent.demo
+```
+
+The agent is no part of the website or the companion app. The companion app only reads; it never presses a key.
+
 ## Why This Tool
 
 Sekiro players often struggle with bosses such as Genichiro, Isshin, Owl (Father), and Corrupted Monk, yet most players do not have a structured way to understand:

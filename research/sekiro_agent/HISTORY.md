@@ -1,4 +1,6 @@
-# Sekiro Agent
+# Sekiro Agent: the long record
+
+This was the Agent's README until 1 January 2027. Only this title and paragraph are new. The overview is now [README.md](README.md), and newer results go into the [boss records](BOSSES.md).
 
 **Research prototype · A0 offline replay (complete) · A1 shadow mode (live run passed 2026-12-20) · A2 perfect deflects (accepted on 2026-12-30: both hits of one `3004`, 5 of 6 in a live fight) · A3 melee defence ([his ordinary attacks](A3_PROGRESS.md): accepted on 2026-12-30, 280 of 290 blows over six live fights; [his thrusts and sweeps](A3_PROGRESS.md#突刺和下段): accepted on 2026-12-31, 14 of 15 and 20 of 20 over three live fights; [dodging his Mortal Blade](A3_PROGRESS.md#躲不死斩): accepted on 2026-12-31, 24 of 24 over two live fights) · A4 projectiles ([his arrows](A4_PROGRESS.md): accepted on 2026-12-30, 58 of 59 over four live fights) · A5 [its own attacks](A5_PROGRESS.md) (three live fights on 2026-12-31, all won without losing HP, the last two with nobody at the controls) · A8 [first win without damage](A5_PROGRESS.md#a8-验收2026-12-31) (accepted on 2026-12-31) · A9 [castle Genichiro](BOSSES.md) beaten without losing HP on 2026-12-31, and ten no-damage wins in a row (not started) · A10 more bosses: [Sword Saint Isshin](BOSSES.md#剑圣苇名一心) beaten without losing HP on 2027-01-01 · A2.1 no-device executor (simulation only, [负责人已正式验收](A2_1_CLOSURE.md)) · Genichiro, Way of Tomoe**
 

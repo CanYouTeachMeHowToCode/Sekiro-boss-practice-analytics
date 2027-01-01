@@ -1,4 +1,4 @@
-"""A0's online melee-threat tracker (README.md; ARCHITECTURE.md section 3, 时间语义).
+"""A0's online melee-threat tracker (HISTORY.md; ARCHITECTURE.md section 3, 时间语义).
 
 Input: the boss's animation record as the companion app logs it (analysis/sekiro_analysis/gamelog/fights.py). The record
 is a ring of the ten newest animation updates, each (animation, time into it before the update, time after). The game
