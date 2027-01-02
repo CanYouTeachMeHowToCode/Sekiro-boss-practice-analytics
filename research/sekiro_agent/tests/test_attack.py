@@ -8,7 +8,7 @@ import math
 from arena import AIRBORNE, ALIGHTS, BOUNCE, DANCE, IDLE, KICK, SWINGS, Arena, F, PARRIES
 import pytest
 from research.sekiro_agent import attack, defend, opening_table, shadow
-from research.sekiro_agent.foes import CASTLE, CASTLE_3, FOES, ISSHIN, SETS, TOMOE
+from research.sekiro_agent.foes import CASTLE, CASTLE_3, FOES, ISSHIN, OWL, SETS, TOMOE
 
 STANDS, SPEAR, SPEAR_STANDS = 405010, SETS[1] + 3000, SETS[1] + 405010
 LOST = {"hit", "guard"}
@@ -16,7 +16,8 @@ LOST = {"hit", "guard"}
 REPLIES = [(TOMOE, *x) for x in ((8400, 3068), (8401, 3030), (8400, 3076), (8500, 3050), (8501, 3063), (8500, 3030), (8501, 3018))] + \
     [(CASTLE, *x) for x in ((8400, 3065), (8401, 3071), (8400, 3030), (8500, 3076), (8501, 3003), (8500, 3050))] + \
     [(ISSHIN, *x) for x in ((8400, 3071), (8401, 3072), (8500, 3075), (8501, 3070), (8501, 3011))] + \
-    [(ISSHIN, SETS[1] + x, SPEAR + y) for x, y in ((8400, 2), (8400, 31), (8401, 1), (8401, 55), (8500, 13), (8500, 22), (8501, 11))]
+    [(ISSHIN, SETS[1] + x, SPEAR + y) for x, y in ((8400, 2), (8400, 31), (8401, 1), (8401, 55), (8500, 13), (8500, 22), (8501, 11))] + \
+    [(OWL, *x) for x in ((8400, 3066), (8400, 3068), (8400, 3005), (8401, 3061), (8401, 3063), (8500, 3065), (8501, 3061))]
 
 
 def swings(a):
@@ -42,6 +43,7 @@ def test_no_opening_lies_before_a_blow_of_the_same_animation():
     """A swing there would still go on when the answer to that blow has to begin."""
     assert len(spans()) > 300 and all(lo < hi for *_, lo, hi in spans())
     assert not {3009, 4110} & set(attack.OPENINGS[TOMOE.entity]) and not {3009, 4110} & set(attack.OPENINGS[CASTLE_3.entity])
+    assert not {3042, 3043} & set(attack.OPENINGS[OWL.entity])          # nor while Owl calls his bird
     for foe, anim, lo, hi in spans():
         for due in opening_table.openings(anim, foe):
             assert hi <= due - opening_table.NEED_S or lo > due, (foe.entity, anim, lo, hi, due)
@@ -79,6 +81,7 @@ def test_what_his_ai_can_do_counts_as_if_it_had_been_recorded():
     (*_, a, b, _), (*_, c, d, _) = opening_table.table([(3000, 3.0, opening_table.openings(3000, ISSHIN))], ISSHIN)
     assert float(a) > 0.667 and 1.62 - need - 3 * F < float(b) <= 1.62 - need and 1.12 < float(c) < 1.12 + 5 * F and float(d) > 2.9
     assert all(a in ISSHIN.blows and b in ISSHIN.blows for a, (b, *_) in opening_table.POSSIBLE[ISSHIN].items())
+    assert all(a in {*OWL.blows, 13800} and b in OWL.blows for a, (b, *_) in opening_table.POSSIBLE[OWL].items())
 
 
 def test_an_attack_that_was_broken_off_counts_as_if_it_had_not_been(tmp_path):
@@ -149,7 +152,7 @@ def comes_up(a, start=25.0):
     return lambda t: max(2.0, start - 5.0 * max(0.0, t - 1.0) - 3.0 * len([p for p in pressed(a, "step forward") if p["down"][0] < t]))
 
 
-@pytest.mark.parametrize("entity, name", [("1110890", "Genichiro in the Reflection of Strength"), ("1110891", "his phase 3"), ("1000900", "Owl (Father)")])
+@pytest.mark.parametrize("entity, name", [("1110890", "Genichiro in the Reflection of Strength"), ("1110891", "his phase 3"), ("1110850", "the Great Shinobi Owl")])
 @pytest.mark.parametrize("locked", [True, False])
 def test_nothing_at_all_goes_down_at_a_boss_it_does_not_know(entity, name, locked):
     a = Arena([(1.0, 3000), (3.0, 3044), (7.0, 3025), (10.0, 3007)], foe=CASTLE, locked=lambda t: locked)
@@ -210,6 +213,17 @@ def test_no_lock_on_in_a_scene_or_while_he_gets_up_from_the_dead(scene):
     a = Arena([(0.0, STANDS, 60.0)], wolf=[(0.5, scene)], locked=lambda t: t < 0.5)
     a.run(attacks=True, end=0.5 + min(1.0, defend.GUARDS[scene][0][-1][1]))
     assert not pressed(a, "lock", "step forward")
+
+
+def test_when_owl_has_vanished_he_is_waited_for_answered_and_locked_on_to_again():
+    """Nothing can lock on to him meanwhile. He comes back with a strike, and the key goes down as he does, well before it."""
+    for seed in range(4):
+        a = Arena([(1.0, 3010, 2.0), (3.0, 400000, 1.5), (4.5, 40000, 1.5), (6.0, 20001, .5), (6.5, 3036, 2.2), (8.7, STANDS, 20.0)], seed=seed, foe=OWL,
+                  locked=[True], dist=lambda t: 3.0)
+        a.run(attacks=True, end=12.0)
+        met, keys = {m[1]: m[3] for m in a.met}, pressed(a, "lock", "step forward")
+        assert met == {3010: "dodged", 3036: "dodged"} and [p["key"] for p in keys] == ["lock"] and a.lock == [True], (seed, a.met, keys)
+        assert 6.5 < keys[0]["down"][0] < 6.6 and not [p for p in a.done if 3.0 < p["down"][0] < 6.5] and a.strikes[-1] > 9.0
 
 
 # ---- when he attacks
@@ -311,6 +325,31 @@ def test_a_blow_from_the_air_ends_whatever_isshin_has_begun(script, then):
         a.run(attacks=True)
         assert begun(a, 50308000) == [pytest.approx(begun(a, BOUNCE)[0] + .7, abs=2 * F)] and not LOST & {m[3] for m in a.met}, a.met
         assert then not in {m[1] for m in a.met} and not attack.opening(ISSHIN, then, .2)
+
+
+def test_nobody_kicks_off_owls_head():
+    a = Arena([(1.0, 3024), (5.0, 3090)], foe=OWL)
+    a.run(attacks=True)
+    assert {m[3] for m in a.met} == {"jumped"} and not begun(a, KICK)
+
+
+def test_while_owls_bird_breathes_fire_he_is_left_alone():
+    """He would parry a blow of Wolf's and strike back just as the fire arrives. He calls it at 1.0, and it passes Wolf before 4.5."""
+    a = Arena([(1.0, 3042, 2.5), (3.5, 405001, 20.0)], beside=[(1.45, 3032), (2.45, 3004)], foe=OWL)
+    a.run(attacks=True, end=7.0)
+    assert [m[1:4] for m in a.met] == [(3004, 1, "jumped")] and not [p for p in swings(a) if 1.0 < p["down"][0] < 4.0] and len(a.strikes) >= 2
+
+
+def test_the_fire_of_owls_bird_counts_in_whatever_he_does_meanwhile(tmp_path):
+    a = Arena([(1.0, 3042, 2.0), (3.0, STANDS, 3.0), (6.0, 405001)], beside=[(1.45, 3032), (2.45, 3004)], foe=OWL)
+    with open(tmp_path / "log.csv", "x", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, shadow.FIELDS, extrasaction="ignore")
+        w.writeheader()
+        for rows, _ in a.frames():
+            w.writerows(rows)
+    due = 2.45 + 1.5 - defend.WINDOW["jump"][0]         # its window opens then, less the jump's lead
+    assert {anim: opens for anim, _, opens in opening_table.plays(tmp_path / "log.csv", OWL)} == \
+        {3042: [pytest.approx(due - 1.0, abs=.02)], STANDS: [pytest.approx(due - 3.0, abs=.02)], 405001: []}
 
 
 def test_a_jump_over_nothing_is_no_reason_to_kick():

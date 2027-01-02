@@ -37,17 +37,19 @@ AGAIN_S, PATIENT_S = 0.25, 1.5      # a press that did nothing is given up after
 STAND_S = 0.35                      # no walking when a blow is this near: the stick is at rest for a step into a thrust
 # His posture is broken: from when the key gives the deathblow. After a deflect or a Mikiri the game itself draws Wolf in and waits for the
 # key; the recorded deathblows began from .28 and .52 s on, and one not asked for within 1 s was lost. After his own swing (8300, or
-# 8550 and 8551 if he was guarding) Wolf has to be near: they began from .10 s on, from up to 1.65 m. After a kick the key draws him in from the
-# air (13500), and gives the deathblow .45 s later. The last one leaves him 1 HP and one more scene (20200), in which he waits for the end: the
-# 16 recorded ones began from 1.10 s on. Isshin then kneels and waits once more (21000), for as long as it takes: the three recorded ones began 1.43,
-# 1.92 and 2.04 s later, from in front of him. A key at 1.0 s was only a swing, and that took Wolf round to his side, where 45 more in 20 s did nothing.
-SWUNG = {s + a: 0.12 for s in SETS for a in (8300, 8550, 8551)}
+# 8550 and 8551 if he was guarding), and once after a deflect of Owl's (8650), Wolf has to be near: they began from .10 s on, from up to
+# 1.65 m. After a kick the key draws him in from the air (13500), and gives the deathblow .45 s later. The last one leaves him 1 HP and one
+# more scene (20200), in which he waits for the end: the 16 recorded ones began from 1.10 s on. Isshin then kneels and waits once more (21000),
+# for as long as it takes: the three recorded ones began 1.43, 1.92 and 2.04 s later, from in front of him. A key at 1.0 s was only a swing, and
+# that took Wolf round to his side, where 45 more in 20 s did nothing.
+SWUNG = {s + a: 0.12 for s in SETS for a in (8300, 8550, 8551, 8650, 8651)}
 BROKEN = {s + a: x for s in SETS for a, x in ((12100, 0.25), (13100, 0.45))} | SWUNG
 KNEELS = {s + 21000: 2.0 for s in SETS}
 DOWN = BROKEN | KNEELS | {s + a: x for s in SETS for a, x in ((13500, 0.4), (20200, 1.0))}
 KILL_M = 1.7
 # Nobody is locked on. The key goes down once that has been so for LOST_S and Wolf can move. If it does nothing for LOCK_S, he steps to where the
 # camera looks, and it goes down again STEP_WAIT_S later; nearer than LOCK_M without the step. In the recordings it worked from up to 21.4 m.
+# Neither is pressed while he is out of sight (Foe.gone) or a blow is near: a guard is taken .4 s after such a step at the soonest.
 LOST_S, LOCK_S, STEP_WAIT_S, LOCK_M = 0.1, 0.3, 0.5, 12.0
 
 
@@ -93,11 +95,13 @@ class Attacker:
         if wolf.anim in DOWNED:
             answered = coming and not min(coming, key=lambda b: b.lo).why       # the defence has its answer, and its time is yet to come
             return self._press("step", "get up", now) if ready and not answered and taken(MOVES, wolf.anim, began, now) else ("", "down")
-        if "jump" in {d.foe.answers(anim, n) for n, _ in d.foe.blows.get(anim, ())} and wolf.anim in RISING and self.struck < began and far <= KICK_M \
-                and began + KICK_S[0] <= now + LATENCY <= began + KICK_S[1] and ready:
+        if d.foe.head and "jump" in {d.foe.answers(anim, n) for n, _ in d.foe.blows.get(anim, ())} and wolf.anim in RISING \
+                and self.struck < began and far <= KICK_M and began + KICK_S[0] <= now + LATENCY <= began + KICK_S[1] and ready:
             return self._press("jump", "kick", now)
-        if any(b.pressed is not None or b.opens <= now for b in coming):
+        if any(b.pressed is not None or b.opens <= now and b.lo - now < STAND_S for b in coming):       # what he threw may lie there for a while
             return "", "blow"
+        if any(b.key[1] != d.foe.entity for b in coming):       # from who strikes beside him: none of his own may come with it
+            return "", "beside"
         reach = BOUNCE_M if wolf.anim in BOUNCE else CHAIN_M if wolf.anim in CHAINS else SWING_M
         if far > reach:
             return ("", "blow") if coming and anim in d.foe.still or any(b.lo - now < STAND_S for b in coming) else ("walk", "far")
@@ -114,10 +118,12 @@ class Attacker:
 
     def _lock_on(self, now, wolf, far):
         """He is there and everything else is as it should be, but nobody is locked on."""
-        self.lost, stepping = min(self.lost, now), self.tried and far > LOCK_M
-        free = taken(MOVES, wolf.anim, self.defender.clocks["wolf"][1], now) if stepping else \
+        d, self.lost, stepping = self.defender, min(self.lost, now), self.tried and far > LOCK_M
+        free = taken(MOVES, wolf.anim, d.clocks["wolf"][1], now) if stepping else \
             wolf.anim in ON_FOOT or wolf.state not in ("busy", "unknown")           # not in a scene, nor getting up from the dead
-        if not free or now < max(self.lost + LOST_S, self.wait):
+        gone = now - d.his[1] >= d.foe.gone.get(d.his[0], math.inf)
+        near = now + (STEP_WAIT_S if stepping else STAND_S)
+        if gone or not free or now < max(self.lost + LOST_S, self.wait) or any(not b.off and not b.met and b.lo < near for b in d.open):
             return "", "unlocked"
         self.tried, self.wait = not stepping, now + (STEP_WAIT_S if stepping else LOCK_S)
         return self._press("step forward" if stepping else "lock", "unlocked", now)

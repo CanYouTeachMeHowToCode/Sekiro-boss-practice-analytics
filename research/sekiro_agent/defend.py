@@ -61,8 +61,9 @@ with open(Path(__file__).with_name("wolf_guard.csv"), encoding="utf-8") as _f:
 # animation -> (where a guard press is taken, the protected stretch or None, the struck stretch or None)
 GUARDS = {a: (_spans(r["accept"]), *(next(iter(_spans(r[k])), None) for k in ("layer", "struck")))
           for a, r in _TABLE.items() if r["accept"]}
-# animation -> where a step or a jump is taken; none in the air, where a second jump would be a kick
-MOVES = {a: _spans(r["move"]) for a, r in _TABLE.items() if r["move"] and responses.wolf_class(a) not in ("jump", "jump_kick")}
+# animation -> where a step or a jump is taken; none in the air, where a second jump would be a kick, before he lands
+MOVES = {a: _spans(r["move"]) for a, r in _TABLE.items()
+         if r["move"] and (responses.wolf_class(a) not in ("jump", "jump_kick") or responses.wolf_classes()[a][0].startswith("Land"))}
 # animation -> where a swing of his sword is taken
 SWINGS = {a: _spans(r["swing"]) for a, r in _TABLE.items() if r["swing"]}
 # standing, walking, running, crouching: he can raise it at any time, so these animations carry no window
@@ -212,7 +213,7 @@ class Defender:
     def __init__(self, dances=lambda: False):
         self.dances = dances        # whether Wolf has the Sakura Dance equipped, asked at each lightning of his
         self.foe = foes.FOES[0]     # the body that is there, or was last
-        self.trackers = {f: ThreatTracker({f.entity: f.character}, f.character, {}, (), 0.1, fights.GONE) for f in foes.FOES}
+        self.trackers = {f: ThreatTracker({f.entity: f.character}, f.character, {}, (), 0.1, fights.GONE) for f in foes.BODIES.values()}
         self.wolf = WolfTracker(OVERLAYS)
         self.stats = Counter()
         self.samples = 0
@@ -239,14 +240,18 @@ class Defender:
         wolf, far = self.wolf.step(rows), distance(rows, self.foe.entity)
         self.far = self.far if far is None else far
         self._follow(t, wolf)
-        self._expect(t, tracker.plays())
+        self.his = self._expect(t, self.foe)
+        for helper in self.foe.helpers:
+            self.trackers[helper].step(frame.sample)
+            self._expect(t, helper)
         blow = min((b for b in self.open if not b.off and not b.met and t < b.hi), key=lambda b: b.lo, default=None)
         ms = round(age(), 3)
         self.seen = frame, rows, wolf, steady, ms, far
         if blow is None or blow.pressed is not None:
             return None, ms
-        blow.why, blow.wolf = self._blocked(*self.seen, self.foe.reach(*blow.key[3:])), wolf.anim
-        if blow.why:
+        body = foes.BODIES[blow.key[1]]
+        blow.why, blow.wolf = self._blocked(*self.seen, body.reach(*blow.key[3:])), wolf.anim
+        if blow.why not in ("", "unlocked"):            # without a lock-on he is answered all the same: a guard stops what comes from behind, too
             return None, ms
         now = t + ms / 1000
         free = max(now, self.pressed + FREE_S if self.pressed is not None else now)
@@ -256,8 +261,8 @@ class Defender:
             if blow.way:
                 return None, ms
         plan = None if answer == "held" else self._plan(blow, answer, wolf.anim, free)
-        if plan is None and (answer in ("held", "dance") or answer == "back" and blow.key[3:] in self.foe.back):
-            answer = {"held": "slip", "dance": "slip", "back": "guard"}[answer]         # no time for it now: the other one, as soon as that is due
+        if plan is None and (answer in ("held", "dance") or blow.key[3:] in body.back | body.guarded):
+            answer = {"held": "slip", "dance": "slip"}.get(answer, "guard")             # no time for it now: the other one, as soon as that is due
             plan = self._plan(blow, answer, wolf.anim, free)
         if plan is None:
             blow.why = wolf.state
@@ -268,7 +273,7 @@ class Defender:
             return None, ms
         for b in self.open:
             if b.key == (*blow.key[:4], blow.key[4] + 1):
-                if answer == "back" and blow.key[3:] in self.foe.back:          # the same step takes him out of the next one. If a wall stops
+                if answer == "back" and blow.key[3:] in body.back:              # the same step takes him out of the next one. If a wall stops
                     b.way = way.name                                            # it, that one can reach him, and a guard is raised
                 elif blow.answer == "held":                                     # he has just stepped: no second step so soon
                     b.answer = "guard"
@@ -288,7 +293,7 @@ class Defender:
 
     def _plan(self, blow, answer, anim, free):
         """(when this answer to the blow should begin, the way) from what Wolf is doing now, or None. free: when a key can go down."""
-        earliest, began, foe, which = free + _latency(answer), self.clocks["wolf"][1], self.foe, blow.key[3:]
+        earliest, began, foe, which = free + _latency(answer), self.clocks["wolf"][1], foes.BODIES[blow.key[1]], blow.key[3:]
         if answer == "dance":                   # it comes out of a raise of the guard, LEAD_S later; one that comes late is worth less than a step
             soonest = blow.opens + foe.lands.get(which, -math.inf) + FRAME - TURN_S
             fresh = [Way("dance", max(w.first + LEAD_S, soonest), w.last + LEAD_S, *WINDOW["dance"])
@@ -297,7 +302,8 @@ class Defender:
             return plan if plan and max(plan[0], earliest) + plan[1].opens <= blow.lo else None
         if answer != "guard":
             lo, hi = (blow.opens, blow.opens + HALF_SAMPLE) if which in foe.back else (blow.lo, blow.hi)        # those are timed by the window alone
-            return choose(moves(answer, anim, began), lo, hi, earliest)
+            plan = choose(moves(answer, anim, began), lo, hi, earliest)
+            return None if plan and which in foe.guarded and max(plan[0], earliest) + plan[1].opens > lo else plan      # a guard rather than a late step
         options = ways(anim, began, self.raised, self.shut)
         if which in foe.fifth and options and options[0].name == "protected" and earliest < options[0].last + FRAME:
             begins = min(blow.opens + 2 * FRAME * (self.far > NEAR_M), began + ROOM_S)
@@ -327,13 +333,13 @@ class Defender:
             if met and blow:
                 blow.met = met
 
-    def _expect(self, t, plays):
-        """The blows of the attack he is in. One whose window has opened stays, whatever he does next."""
-        acting, foe = [p for p in plays if p[3] not in LAYERS], self.foe
-        *play, anim, elapsed = max(acting, key=lambda p: p[2], default=(0, 0, 0, 0, 0.0))
+    def _expect(self, t, foe):
+        """The blows of the attack this body of his is in. One whose window has opened stays, whatever he does next. Returns what he is doing, and
+        since when."""
+        acting = [p for p in self.trackers[foe].plays() if p[3] not in LAYERS]
+        *play, anim, elapsed = max(acting, key=lambda p: p[2], default=(0, foe.entity, 0, 0, 0.0))
         play = tuple(play)
         start = self._time(play, anim, elapsed, t)
-        self.his = anim, start
         for hit, window in foe.blows.get(anim, ()):
             key, (lo, hi) = (*play, anim, hit), foe.contact(anim, hit, self.far)
             if key not in self.blows and start + window > t:
@@ -346,9 +352,10 @@ class Defender:
                 if (anim, hit) in foe.back and b.pressed is None:
                     b.answer = "back" if self.far < BACK_M else "guard"
         for b in self.open:
-            if b.key[:3] == play or t < b.opens:
+            if b.key[1] == foe.entity and (b.key[:3] == play or t < b.opens):
                 b.off = b.key[:3] != play
         self.open = [b for b in self.open if t <= b.hi + SHOWS_S]
+        return anim, start
 
     def _blocked(self, frame, rows, wolf, steady, ms, far, reach):
         """What forbids a press now, or "". Every sample is judged anew. "unlocked" is said only where nothing else does: then the

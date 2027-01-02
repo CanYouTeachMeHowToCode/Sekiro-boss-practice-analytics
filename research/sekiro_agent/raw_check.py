@@ -39,15 +39,15 @@ def study(path):
                 turns = expected.setdefault(b.key, [])
                 if not turns or turns[-1][1] is b.off:          # it came into sight, was given up, or was taken up again
                     turns.append((t, not b.off))
-            foe = defender.foe
-            plays = defender.trackers[foe].plays()
-            for *attack, anim, elapsed in plays:
-                due = min((w for _, w in foe.blows.get(anim, ()) if w > elapsed), default=None)
-                for *_, number, other, _ in plays:
-                    if number > attack[2]:
-                        pair = pairs.get((*attack, number)) or (due is not None and pairs.setdefault((*attack, number), [other, due, elapsed]))
-                        if pair:
-                            pair[2] = elapsed
+            for foe in (defender.foe, *defender.foe.helpers):
+                plays = defender.trackers[foe].plays()
+                for *attack, anim, elapsed in plays:
+                    due = min((w for _, w in foe.blows.get(anim, ()) if w > elapsed), default=None)
+                    for *_, number, other, _ in plays:
+                        if number > attack[2]:
+                            pair = pairs.get((*attack, number)) or (due is not None and pairs.setdefault((*attack, number), [other, due, elapsed]))
+                            if pair:
+                                pair[2] = elapsed
     met = []
     for boss in {bodies[e].boss.slug: bodies[e].boss for e in sorted(here)}.values():
         for fight in fights.analyze(path, boss):
@@ -58,11 +58,11 @@ def study(path):
                 foe = next(f for f in foes.FOES if f.boss.slug == boss.slug and f.character == char)
                 opened, contact = (zero + fight.start_s + s for s in (h.time_s, h.contact_s))
                 mine = h.number in dict(foe.blows.get(h.animation, ()))
-                blow = min((b for b in defender.blows.values() if (b.key[1], b.key[3]) == (foe.entity, h.animation) and (b.key[4] == h.number or not mine)),
-                           key=lambda b: abs(b.opens - opened), default=None)
+                blow = min((b for b in defender.blows.values() if b.key[1] in {f.entity for f in (foe, *foe.helpers)} and b.key[3] == h.animation
+                            and (b.key[4] == h.number or not mine)), key=lambda b: abs(b.opens - opened), default=None)
                 known = False if mine else None
                 if blow and abs(blow.opens - opened) < SAME_S:
-                    window = dict(foe.blows[h.animation])[blow.key[4]]
+                    window = dict(foes.BODIES[blow.key[1]].blows[h.animation])[blow.key[4]]
                     since = max(contact - LEAD_S, blow.opens - window + SOON_S)
                     turns = expected[blow.key]
                     known = [on for t, on in turns if t <= since][-1:] == [True] and all(on for t, on in turns if since < t <= min(blow.opens, contact))

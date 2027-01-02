@@ -8,7 +8,7 @@ import test_synthetic as syn
 from arena import SEVEN, Arena
 from research.sekiro_agent import defend, foes, guard_table
 from research.sekiro_agent.defend import ways
-from research.sekiro_agent.foes import CASTLE, CASTLE_3, FOES, ISSHIN, TOMOE
+from research.sekiro_agent.foes import CASTLE, CASTLE_3, FOES, ISSHIN, OWL, TOMOE
 from research.sekiro_agent.wolf_state import WolfTracker
 from sekiro_analysis.gamelog import attribution, responses
 
@@ -19,7 +19,7 @@ SPEAR = foes.SETS[1] + 3000                 # Isshin's second set
 THIRD = {(ISSHIN, SPEAR + 18), (ISSHIN, SPEAR + 23), (CASTLE, 3044)}     # the protection against his second shot, or what follows it, serves the third
 CAME = {"guard": "deflect", "held": "deflect", "step": "mikiri", "jump": "jumped", "dodge": "dodged", "slip": "dodged", "through": "dodged",
         "dance": "caught"}                  # what each answer gives
-TIGHT = {(ISSHIN, SPEAR + 22)}              # its window is open nearly as long as a step is invincible
+TIGHT = {(ISSHIN, SPEAR + 22), (OWL, 3010), (OWL, 3064)}            # they can meet him for nearly as long as a step is invincible
 
 
 def each(group):
@@ -243,7 +243,7 @@ def test_where_a_wall_stops_the_step_back_the_fourth_is_deflected(foe):
 def test_no_step_back_where_the_fourth_falls_short_by_itself_or_the_step_would_come_too_late():
     far = Arena([(1.0, 3092)], dist=lambda t: 3.2)
     far.run()
-    late = Arena([(1.0, 3092)], locked=lambda t: not 2.75 < t < 3.078)      # the lock comes back a moment before the third
+    late = Arena([(1.0, 3092)], front=lambda t: not 2.75 < t < 3.078)       # the game is in front again a moment before the third
     late.run()
     for a in (far, late):
         assert {p["key"] for p in a.done} == {"guard"} and outcomes(a) == {"deflect"} and len(a.results) == 6, a.met
@@ -295,7 +295,7 @@ def test_the_plan_leaves_room_for_a_latency_30_ms_off(slow):
 
 
 def test_the_simulated_wolf_can_lose():
-    idle = Arena(COMBO, locked=lambda t: False)
+    idle = Arena(COMBO, front=lambda t: False)
     idle.run()
     assert outcomes(idle) == {"hit"} and idle.done == [] and len(idle.results) == 8
     late = Arena(COMBO, slow=0.15)
@@ -319,18 +319,17 @@ def test_an_attack_broken_off_in_time_gets_no_press_and_the_next_one_does():
     assert [b.off for b in d.blows.values()] == [True, True, False]
 
 
-@pytest.mark.parametrize("name, value, why", [("front", lambda t: False, "focus"), ("locked", lambda t: False, "unlocked"),
-                                              ("dist", lambda t: 5.0, "far")])
-def test_no_press_without_the_window_the_lock_or_the_reach(name, value, why):
+@pytest.mark.parametrize("name, value, why", [("front", lambda t: False, "focus"), ("dist", lambda t: 5.0, "far")])
+def test_no_press_without_the_window_or_the_reach(name, value, why):
     a = Arena([(1.0, 3000)], **{name: value})
     d = a.run()
     assert a.done == [] and [b.why for b in d.blows.values()] == [why]
 
 
-def test_losing_the_lock_for_a_moment_costs_only_that_moment():
-    a = Arena([(1.0, 3000), (3.0, 3000)], locked=lambda t: not 1.2 < t < 2.0)
-    a.run()
-    assert list(a.results.values()) == ["hit", "deflect"]
+def test_without_a_lock_on_his_blows_are_answered_all_the_same():
+    a = Arena([(1.0, 3000), (3.0, 3007), (6.0, 3025), (9.0, 3085)], locked=lambda t: False)
+    d = a.run()
+    assert list(a.results.values()) == ["deflect", "jumped", "mikiri", "dodged"] and {b.why for b in d.blows.values()} == {"unlocked"}
 
 
 def test_his_own_swing_is_broken_off_for_the_guard_where_the_game_allows_it():
@@ -351,7 +350,7 @@ def test_a_guard_raised_while_reeling_is_pressed_half_a_second_early():
 
 def test_a_hit_does_not_cost_the_next_blow_he_can_reach():
     for seed in range(5):
-        a = Arena([(1.0, 3000), (1.95, 3000)], locked=lambda t: t > 1.9, seed=seed)      # nothing pressed for the first one
+        a = Arena([(1.0, 3000), (1.95, 3000)], front=lambda t: t > 1.9, seed=seed)       # nothing pressed for the first one
         a.run()
         assert list(a.results.values()) == ["hit", "deflect"]
 
@@ -580,3 +579,30 @@ def test_isshins_lightning_is_sent_back_before_his_gun_fires_or_stepped_out_of(a
 def test_his_second_set_has_the_same_layers_as_the_first():
     assert {9510, 9999, foes.SETS[1] + 9510, foes.SETS[1] + 9999} <= defend.LAYERS and not set(ISSHIN.blows) & defend.LAYERS
     assert {a < foes.SETS[1] for a in ISSHIN.blows} == {True, False} and ISSHIN.blows[3015] == ((2, 3.367),)     # the first one costs nothing
+
+
+# ---- Owl
+
+def test_a_guard_stops_owls_second_blow_where_a_step_would_come_too_late():
+    """He throws a shuriken and follows it. Wolf can step .6 s after his last step, and raise his guard after .4 s."""
+    for stepped, key, what in (([(1.82, 213300)], "guard", "deflect"), ([], "step forward", "dodged")):
+        for seed in range(6):
+            a = Arena([(1.0, 3018)], wolf=stepped, seed=seed, foe=OWL, lag=lambda anim, blow: .05 if blow == 1 else .2)
+            a.run()
+            assert [m[1:4] for m in a.met] == [(3018, 1, "deflect"), (3018, 2, what)] and [p["key"] for p in a.done] == ["guard", key], (seed, a.met)
+
+
+def test_what_he_has_thrown_goes_off_although_he_goes_on_to_something_else():
+    for seed in range(6):
+        a = Arena([(1.0, 3010, 1.95), (2.95, 3024), (6.0, 3064, 1.5), (7.5, 3000)], seed=seed, foe=OWL)
+        a.run()
+        assert [m[1:4] for m in a.met] == [(3010, 1, "dodged"), (3024, 1, "jumped"), (3064, 1, "dodged"), (3000, 1, "deflect")], (seed, a.met)
+
+
+def test_the_fire_of_his_bird_is_jumped_and_his_own_thrust_behind_it_countered():
+    """As recorded: the bird breathes fire 1.45 s after he has called it, and he begins his thrust as the fire starts."""
+    for seed in range(6):
+        a = Arena([(1.0, 3042, 3.0), (4.03, 3033)], beside=[(1.45, 3032), (2.45, 3004)], seed=seed, foe=OWL)
+        d = a.run()
+        assert [m[1:4] for m in a.met] == [(3004, 1, "jumped"), (3033, 1, "mikiri")] and [p["key"] for p in a.done] == ["jump", "step"], (seed, a.met)
+        assert [b.key[1] for b in d.blows.values()] == [OWL.helpers[0].entity, OWL.entity]

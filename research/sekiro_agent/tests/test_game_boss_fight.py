@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from arena import Arena
 import pytest
 from research.sekiro_agent import defend, wolf_state
-from research.sekiro_agent.foes import CASTLE, CASTLE_3, ISSHIN, SETS, TOMOE
+from research.sekiro_agent.foes import CASTLE, CASTLE_3, ISSHIN, OWL, SETS, TOMOE
 from research.sekiro_agent.game_key import boss_fight as game
 from research.sekiro_agent.game_key.tomoe_3004 import Finger
 from sekiro_analysis.gamelog import responses
@@ -70,7 +70,7 @@ def test_the_owner_is_told_when_the_lock_on_key_did_nothing(tmp_path, works):
     rows = play(tmp_path, a)
     log = tmp_path / "session.csv"
     assert game.lock_key_dead(log, a.done) is not works and not game.lock_key_dead(log, [])
-    assert [(r["what"], r["why"]) for r in rows] == [("deflect", "") if works else ("hit", "unlocked"), ("deflect", "")]
+    assert [(r["what"], r["why"]) for r in rows] == [("deflect", "" if works else "unlocked"), ("deflect", "")]
 
 
 def test_arrows_are_deflected_counted_apart_and_told(tmp_path):
@@ -134,6 +134,20 @@ def test_isshins_attacks_are_read_back_and_told(tmp_path):
                   "他的一文字二连来了 1 次，程序躲开 1 次。", "他的取枪回旋斩来了 1 次，程序躲开 1 次。", "他的雷来了 1 次，程序用樱舞接住 1 次，垫步躲开 0 次。", "他的后撤横扫来了 1 次，程序躲开 1 次。"):
         assert words in text, text
     assert "第 1 局，剑圣苇名一心：" in game.tell_fights(game.fought(tmp_path / "session.csv", a.done))
+
+
+def test_owls_attacks_and_his_birds_are_read_back_and_told(tmp_path):
+    a = Arena([(1.0, 3018), (5.0, 3010), (9.0, 3042, 3.0), (12.03, 3033), (17.0, 3024), (21.0, 3026), (25.0, 3036), (29.0, 3000)], seed=3, foe=OWL,
+              beside=[(9.45, 3032), (10.45, 3004)])
+    rows = play(tmp_path, a)
+    assert {r["by"] for r in rows if r["what"] != "missed him"} == {"program"} and len(rows) == len(a.met) == 9
+    assert [(r["entity"], r["what"]) for r in rows if r["anim"] == 3004] == [(str(OWL.helpers[0].entity), "jump")]
+    text = game.tell(rows)
+    for words in ("他的普通攻击有 1 下碰到了狼，程序完美弹开 1 下（100%）", "他的手里剑有 1 发碰到了狼，程序完美弹开 1 发（100%）", "他的手里剑 + 派生追斩来了 1 次，程序躲开 1 次。",
+                  "他的爆竹来了 1 次，程序躲开 1 次。", "他的火枭来了 1 次，程序跳过 1 次。", "他的突刺来了 1 次，程序识破 1 次。", "他的下段来了 1 次，程序跳过 1 次。",
+                  "他的大幅度下劈来了 1 次，程序躲开 1 次。", "他的枭之瞬移/落枭斩来了 1 次，程序躲开 1 次。"):
+        assert words in text, text
+    assert "第 1 局，义父：" in game.tell_fights(game.fought(tmp_path / "session.csv", a.done))
 
 
 def test_every_loss_of_hp_is_told_also_one_the_products_tables_do_not_know(tmp_path):
@@ -209,7 +223,7 @@ def test_a_step_to_the_side_is_told_as_the_sticks_fault(tmp_path):
 
 
 def test_the_owners_own_step_and_jump_are_his(tmp_path):
-    a = Arena([(1.0, 3080), (4.0, 3007), (8.0, 3085)], locked=lambda t: False)
+    a = Arena([(1.0, 3080), (4.0, 3007), (8.0, 3085)], front=lambda t: False)
     frames, his = a.frames, {1.8: "step", 5.3: "jump", 9.75: "step"}
 
     def with_his_moves():
@@ -219,7 +233,7 @@ def test_the_owners_own_step_and_jump_are_his(tmp_path):
             yield rows, timing
     a.frames = with_his_moves
     rows = play(tmp_path, a)
-    assert {p["key"] for p in a.done} == {"lock"} and [(r["what"], r["by"]) for r in rows] == [("mikiri", "owner"), ("jump", "owner"), ("dodge", "owner")]
+    assert a.done == [] and [(r["what"], r["by"]) for r in rows] == [("mikiri", "owner"), ("jump", "owner"), ("dodge", "owner")]
     text = game.tell(rows)
     assert all(f"是你自己{x}的" in text and f"程序{x} 0 次" in text for x in ("识破", "跳过", "躲开"))
 
@@ -267,7 +281,7 @@ def test_a_step_that_a_drink_held_up_is_told_as_such(tmp_path):
 
 
 def test_the_owners_own_deflect_is_not_the_programs(tmp_path):
-    a = Arena([(1.0, 3000)], locked=lambda t: False)
+    a = Arena([(1.0, 3000)], front=lambda t: False)
     frames = a.frames
 
     def with_his_guard():
@@ -277,7 +291,7 @@ def test_the_owners_own_deflect_is_not_the_programs(tmp_path):
             yield rows, timing
     a.frames = with_his_guard
     row, = play(tmp_path, a)
-    assert {p["key"] for p in a.done} == {"lock"} and (row["what"], row["by"], row["pressed"]) == ("deflect", "owner", False)
+    assert a.done == [] and (row["what"], row["by"], row["pressed"]) == ("deflect", "owner", False)
     assert "是你自己弹开的" in game.tell([row]) and "程序完美弹开 0 下" in game.tell([row])
 
 
@@ -286,7 +300,8 @@ def test_the_owners_own_deflect_is_not_the_programs(tmp_path):
     ({TOMOE: ["9000"] * 9}, "巴流弦一郎，难度没认出来（满血量 9000）"), ({}, "没有遇到会打的 Boss"),
     ({CASTLE: ["13183"] * 9, CASTLE_3: ["23371"] * 3 + ["21087"] * 2}, "苇名城弦一郎，双难（护符交还，钟鬼敲响）"),
     ({CASTLE: ["8389"] * 9, TOMOE: ["22141"] * 3}, "苇名城弦一郎，普通（护符在身，没有敲钟）；巴流弦一郎，双难（"),
-    ({ISSHIN: ["28036"] * 3 + ["18480"] * 9 + ["23469"] * 40}, "剑圣苇名一心，双难（")])
+    ({ISSHIN: ["28036"] * 3 + ["18480"] * 9 + ["23469"] * 40}, "剑圣苇名一心，双难（"),
+    ({OWL: ["21054"] * 9, OWL.helpers[0]: ["112326"] * 9}, "义父，双难（")])
 def test_who_he_was_and_how_hard_is_told_by_his_full_hp(tmp_path, full, words):
     with open(tmp_path / "s.csv", "x", encoding="utf-8", newline="") as f:
         w = csv.DictWriter(f, ["entity", "hpmax"])

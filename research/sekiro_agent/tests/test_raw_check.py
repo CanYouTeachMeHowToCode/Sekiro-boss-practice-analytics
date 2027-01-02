@@ -1,7 +1,7 @@
 """The check of the raw records (raw_check.py), on a recording of the simulated fight. No game, no key."""
 from arena import STANCE, Arena
 from research.sekiro_agent import defend, raw_check
-from research.sekiro_agent.foes import CASTLE, ISSHIN
+from research.sekiro_agent.foes import CASTLE, ISSHIN, OWL
 from research.sekiro_agent.game_key import boss_fight
 
 
@@ -26,3 +26,13 @@ def test_a_blow_that_comes_together_with_another_counts_as_that_one(tmp_path):
         boss_fight.fight(a, a, f, lambda: False, lambda: a.t + 0.001)
     met, _ = raw_check.study(log)
     assert [(m[1], m[-1]) for m in met] == [(3045, True), (3000, True)]
+
+
+def test_the_blow_of_one_who_strikes_beside_him_is_looked_for_too(tmp_path):
+    """The fire of Owl's bird meets Wolf, because the game is not in front."""
+    a = Arena([(1.0, 3042, 3.5), (6.0, 3000)], beside=[(1.45, 3032), (2.45, 3004)], foe=OWL, front=lambda t: t > 5.0)
+    log = tmp_path / "session.csv"
+    with open(log, "x", encoding="utf-8", newline="") as f:
+        boss_fight.fight(a, a, f, lambda: False, lambda: a.t + 0.001)
+    met, _ = raw_check.study(log)
+    assert [m[:3] for m in met] == [(OWL.entity, 3004, 1), (OWL.entity, 3000, 1)] and all(m[-1] for m in met)

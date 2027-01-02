@@ -42,12 +42,16 @@ class Foe:
     speed: dict                     # (animation, shot) -> metres a second
     like: dict = field(default_factory=dict)        # animation -> (the same move, how many blows of it come before)
     short: dict = field(default_factory=dict)       # (animation, blow) -> it does not reach him from farther than this
+    guarded: frozenset = frozenset()                # the blows a step answers that a guard stops as well, if there is no time for the step
     lands: dict = field(default_factory=dict)       # (animation, blow) of a leap -> how long after the blow's window opens he is down again
     back: frozenset = frozenset()                   # the blows of his long combo that a step back takes Wolf out of
     fifth: frozenset = frozenset()                  # and the one whose protection has to serve for the next one as well
     near: float = REACH_M                           # from how far off his blows are answered at least
     still: frozenset = frozenset()                  # no walking up to him before its blows are over
     swats: bool = False                             # whether a blow from the air after a kick off his head ends whatever he has begun
+    head: bool = True                               # whether a kick off his head is worth the time in the air
+    helpers: tuple = ()                             # who strikes beside him: a Foe each, never the one Wolf fights
+    gone: dict = field(default_factory=dict)        # animation -> from when on no key can lock on to him in it, or the one that holds does not show
     shots: tuple = ("箭", "支", "箭")                # what he shoots, and how the summary counts it
 
     @property
@@ -85,9 +89,9 @@ def _table(file):
 
 def _foe(name, boss, entity, full_hp, actions, column, answer, instead=(), single=(), speed=None, **rest):
     """answer: what each attack that is not an ordinary blow or arrow needs, "guard" for some. single: the same for single blows of an attack.
-    instead: animations whose windows are taken from here. A throw itself (投技), which follows once he has caught Wolf, has no answer."""
+    instead: animations whose windows are taken from here. What follows once he has caught Wolf (投技, and 4xxx) has no answer."""
     char = boss.characters[entity]
-    mine = {a: r for (c, a), r in actions.items() if c == char and r["kind"] != "投技"}
+    mine = {a: r for (c, a), r in actions.items() if c == char and r["kind"] != "投技" and a // 1000 != 4}
     windows, instead = attribution.tables(boss).windows, dict(instead)
     blows = {a: instead.get(a) or tuple((n, start) for n, (_, start, _) in enumerate(responses.hit_windows(windows[char, a]), 1)) for a in mine}
     needs = {a: answer.get(a, "guard" if r["kind"] in ("普通", "飞行物") else None) for a, r in mine.items()}
@@ -218,7 +222,44 @@ ISSHIN = _foe(
     still=frozenset({3015}), shots=("枪弹和剑气", "发", "发"),
     swats=True)                         # kicked out of a sweep he begins the next attack .5 s later; all 32 recorded blows from the air made him parry instead
 
-FOES = TOMOE, CASTLE, CASTLE_3, ISSHIN                      # of one fight, the later body after the earlier
+# ---- Owl (Father) (c5060), and the bird that comes with his second phase (c5070). By the same rules, from six recorded fights on double hard (37
+# minutes, 564 contacts). What the table does not say:
+#   - his big overhead cut (3026, 3027, 3091) takes 810 HP and more, and out of it Wolf has to step late: until 1.40 s after its beginning his AI looks
+#     every .3 s where Wolf is, and cuts sideways instead if he has left. 44 of the owner's 46 late steps cost nothing, the five forward among them, and
+#     most of the swings that followed met him. So with the slash of fire (3017), whose deflect still costs 265 HP; the bombs before it do nothing;
+#   - the slice he jumps in with after his shuriken (3018) holds Wolf for 1.5 s when deflected. The 12 recorded steps forward went past it, and the swing
+#     out of each met him. Past the fan of shuriken he throws as he leaps back (3007) all 32 went;
+#   - his firecrackers (3010, 3064) lie where they fell and go off 1.0 to 1.3 s after the throw, for 244 HP: a step is invincible for just as long;
+#   - a guard stops the strike with which he comes back out of the smoke (3035, 3036, 3038), but what follows it is worse. Left alone he stands there
+#     for a second. So Wolf steps out of it, wherever it comes from.
+# In his second phase he vanishes in smoke at the end of an attack every 20 to 30 s, .82 s after his animation puts the effect 3506021 on him (3506022
+# at the change of phase). That takes the lock-on away, and 3 s later he comes back anywhere around Wolf. As he leaps back with the fan (3007) the
+# point that is locked on to stays behind: there the lock-on holds, but does not show.
+_OWL = _table("owl_father_actions.csv")
+# The bird's fire, 768 HP, starts 1.45 s after he has called it (3042, 3043), even if that was broken off. It passed Wolf 1.57 to 1.98 s after its own
+# beginning, from where the bird came from; all 13 jumps begun 1.30 to 1.57 s after it were over it.
+HAWK = _foe("义父的鸟", bosses.OWL_HAWK, 1000901, (), _OWL, "move_zh", answer={3004: "jump"}, met={(3004, 1): (.070, .480)}, short={(3004, 1): 40.0})
+OWL = _foe(
+    "义父", bosses.OWL_FATHER, 1000900, (21054, 16843, 15790, 13398), _OWL, "move_zh",
+    answer=dict.fromkeys((3024, 3004, 3090), "jump") | {3033: "step"} | dict.fromkeys((3007, 3017, 3026, 3027, 3091), "through")
+    | dict.fromkeys((3010, 3064, 3035, 3036, 3038, 3040), "slip"),
+    single={(3018, 2): "through"}, instead={3017: ((2, 1.1333),)}, guarded=frozenset({(3018, 2), (3017, 2), (3035, 1), (3036, 1), (3038, 1)}),
+    met={(3000, 1): (.032, .117), (3001, 1): (.016, .084), (3003, 1): (.034, .115), (3005, 1): (.000, .084), (3011, 1): (.000, .034), (3013, 1): (.000, .034),
+         (3013, 2): (.033, .084), (3015, 1): (.000, .132), (3016, 1): (.016, .067), (3016, 2): (.018, .099), (3028, 1): (.133, .184), (3060, 1): (.033, .067),
+         (3061, 1): (.000, .084), (3063, 1): (.000, .101), (3063, 2): (.034, .134), (3065, 1): (.000, .067), (3066, 1): (.000, .099), (3068, 1): (.000, .050),
+         (3068, 2): (.033, .100), (3033, 1): (.133, .317), (3018, 2): (.100, .300), (3010, 1): (1.033, 1.284), (3064, 1): (1.033, 1.284),
+         (3038, 1): (.000, .167)}
+    | {(a, 1): (.000, .133) for a in (3024, 3004, 3090, 3026, 3027, 3091)} | {(3017, 2): (.000, .133)} | {(a, 1): (.000, .200) for a in (3035, 3036, 3040)},
+    near=10.0,                          # he leaps in as well
+    head=False,                         # one of the five recorded kicks landed, for 42 posture, and he went on. Wolf comes down just as his kick (3005) lands
+    short={(3033, 1): 15.0},            # it met Wolf from up to 13.4 m
+    helpers=(HAWK,), shots=("手里剑", "发", "发"),
+    gone={3007: 0.0, 400000: 0.0, 40000: 0.0, 20001: 0.0} | {a: round(s + .8, 2) for a, s in (
+        (3002, 1.2333), (3003, 1.5333), (3010, .9667), (3015, 1.3333), (3017, 1.4333), (3026, 1.8333), (3027, 1.8667), (3028, 1.0), (3029, 1.2),
+        (3033, 2.2667), (3064, .6333), (5201, .7333), (5202, .6), (5203, .6))})
+
+FOES = TOMOE, CASTLE, CASTLE_3, ISSHIN, OWL                 # of one fight, the later body after the earlier
+BODIES = {f.entity: f for foe in FOES for f in (foe, *foe.helpers)}
 
 
 def present(rows):

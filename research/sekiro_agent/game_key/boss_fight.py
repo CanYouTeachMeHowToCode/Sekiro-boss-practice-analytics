@@ -1,14 +1,14 @@
-"""Fight a boss with real presses (A3-A10): the Way of Tomoe, castle Genichiro or Sword Saint Isshin, whoever of foes.py is there. K deflects his
-ordinary blows and his shots, L steps into his thrusts (Mikiri) and out of what no guard stops, J jumps over his sweeps and off his head, S with L
-steps back out of the middle of the seven and away from his grab, W with L forward past what leaves him open behind it. K with U is the Sakura
-Dance, which catches his lightning. I locks on to him, U strikes and gives the deathblows, W walks up to him.
+"""Fight a boss with real presses (A3-A10): the Way of Tomoe, castle Genichiro, Sword Saint Isshin or Owl (Father), whoever of foes.py is there. K
+deflects his ordinary blows and his shots, L steps into his thrusts (Mikiri) and out of what no guard stops, J jumps over his sweeps and off his
+head, S with L steps back out of the middle of the seven and away from his grab, W with L forward past what leaves him open behind it. K with U
+is the Sakura Dance, which catches his lightning. I locks on to him, U strikes and gives the deathblows, W walks up to him.
 
     python boss_fight.py            started by the owner, in person; --check only looks, and presses nothing
 
 The owner goes in and lays the controller down; reviving is theirs, and nobody drinks. Which press answers which attack, and when, is
 defend.py's decision, everything else attack.py's, both made anew on every sample. Nothing is pressed unless the game is in front and
-one of these bosses is there and alive, and without a lock-on nothing but I, a step towards him and a deathblow. tomoe_3004.py's thread
-presses the keys, and press_once.py's second process releases them if this program dies. try_keys.py must have passed.
+one of these bosses is there and alive, and without a lock-on nothing but what answers his blows, I, a step towards him and a deathblow.
+tomoe_3004.py's thread presses the keys, and press_once.py's second process releases them if this program dies. try_keys.py must have passed.
 
 The run ends when the owner presses Enter in this window. The recording is then read by the product's own hit analysis, which
 knows nothing of the program's plans: what came of each attack, and whether one of the program's presses was behind it.
@@ -19,6 +19,7 @@ import ctypes
 from dataclasses import asdict
 import functools
 import json
+import math
 from pathlib import Path
 import sys
 import threading
@@ -51,7 +52,8 @@ DANCE, EQUIPPED = 110316700, 141000
 BEGAN = {a: "step" for a, (_, cls, _) in responses.wolf_classes().items() if cls == "step"} | \
     {a: "attack" for a, (state, cls, _) in responses.wolf_classes().items() if cls.startswith("own_attack") and "Release" not in state} | \
     CLASH | dict.fromkeys((201000, 201001, *range(201100, 201108)), "jump") | {213100: "kick", DANCE: "dance"} | dict.fromkeys(BOUNCE, "bounce")
-BODIES = {str(f.entity): f for f in foes.FOES}
+BODIES = {str(e): f for e, f in foes.BODIES.items()}              # his own and those of who strikes beside him
+HIS = {str(f.entity) for f in foes.FOES}
 
 
 def has_dance(eye):
@@ -89,7 +91,7 @@ def difficulty(log):
     full = {}
     with open(log, encoding="utf-8", newline="") as f:
         for r in csv.DictReader(f):
-            if r["entity"] in BODIES and r["hpmax"]:
+            if r["entity"] in HIS and r["hpmax"]:
                 full.setdefault(BODIES[r["entity"]], Counter())[int(r["hpmax"])] += 1
     out = {}
     for foe, seen in full.items():
@@ -114,7 +116,7 @@ def moved(log):
 def analysed(log):
     """Every fight in the recording with its boss, in order."""
     with open(log, encoding="utf-8", newline="") as f:
-        here = {r["entity"] for r in csv.DictReader(f)} & BODIES.keys()
+        here = {r["entity"] for r in csv.DictReader(f)} & HIS
     found = {BODIES[e].boss.slug: BODIES[e].boss for e in sorted(here)}
     return sorted(((boss, f) for boss in found.values() for f in fights.analyze(log, boss)), key=lambda x: x[1].start_s)
 
@@ -138,7 +140,7 @@ def fought(log, presses):
                 began = fights.started(before, now) if before else []
                 broken += [t for a in began if a in BROKEN]
                 begun += [(t, BODIES[r["entity"]].names[a]) for a in began if a in BODIES[r["entity"]].names]
-                hurt += [t] if 0 < left < hp else []
+                hurt += [t] if 0 < left < hp and r["entity"] in HIS else []
                 struck += [t] if 1 < left <= hp - fights.REVERSAL_SHARE * int(r["hpmax"] or 0) else []
                 was[r["entity"]] = now, left
     moves = moved(log)
@@ -165,12 +167,13 @@ def fought(log, presses):
 
 
 def lock_key_dead(log, presses):
-    """Whether the lock-on key went down again and again and hardly ever locked on. Once can be the owner's doing: it goes down every
-    .3 s until somebody does."""
+    """Whether the lock-on key went down again and again and never locked on at the first try. A later one can be the owner's doing: it goes
+    down every .3 s until somebody does. And when Owl comes back from nowhere, he is often out of sight at first."""
     downs = [p["down"][0] for p in presses if p["key"] == "lock" and "down" in p]
+    first = [d for before, d in zip([-math.inf, *downs], downs) if d - before > 2]
     with open(log, encoding="utf-8", newline="") as f:
         held = [float(r["t_perf"]) for r in csv.DictReader(f) if r["entity"] in BODIES and r["locked"] == "1"]
-    return len(downs) >= 5 and sum(any(0 < t - d <= LOCKED_S for t in held) for d in downs) < len(downs) / 5
+    return len(downs) >= 5 and not any(0 < t - d <= LOCKED_S for t in held for d in first)
 
 
 CLEAR = {"jump": "jump", "dodge": "dodge", "slip": "dodge", "through": "dodge"}     # what the analysis calls an answer that let the blow pass
@@ -184,12 +187,13 @@ def results(log, presses, blows):
     for n, (boss, f) in enumerate(analysed(log), 1):
         for h in f.hits:
             foe = body(boss, h.phase)
-            if h.animation not in foe.blows or (h.kind == "bullet") != ((h.animation, h.number) in foe.speed):
-                continue
             opened = zero + f.start_s + h.time_s
             contact = None if h.contact_s is None else zero + f.start_s + h.contact_s
-            plan = min((b for b in blows if (b.key[1], b.key[3]) == (foe.entity, h.animation) and abs(b.opens - opened) < SAME_S),
+            plan = min((b for b in blows if b.key[1] in {x.entity for x in (foe, *foe.helpers)} and b.key[3] == h.animation and abs(b.opens - opened) < SAME_S),
                        key=lambda b: abs(b.opens - opened), default=None)
+            foe = foes.BODIES[plan.key[1]] if plan else foe             # the analysis does not say whose it was
+            if h.animation not in foe.blows or plan is None and (h.kind == "bullet") != ((h.animation, h.number) in foe.speed):
+                continue
             if h.number not in dict(foe.blows[h.animation]) and (contact is None or plan is None):
                 continue                            # left out of foes.py: it costs nothing, or one answer serves for it and the blow beside it
             number = plan.key[4] if plan else h.number
@@ -203,7 +207,8 @@ def results(log, presses, blows):
                 began, anim = (last[0][0], last[0][2]) if last else (None, None)
             soon, late = OURS_S if key == "guard" else MOVE_S
             ours = began is not None and any(soon <= began - p["down"][0] <= late for p in presses if "down" in p and p["key"] == key)
-            clear = contact is None and (answer == "back" and began is not None or CLEAR.get(answer) == h.response) or \
+            timed = answer == "back" or plan and plan.lo - plan.opens > 1      # his firecrackers: the analysis looks for no step so long after the throw
+            clear = contact is None and (timed and began is not None or CLEAR.get(answer) == h.response) or \
                 answer == "dance" and h.response in ("lightning", "combat_art") and not {"damage", "death"} & set(h.outcomes)
             what = (answer if clear else "missed him" if contact is None
                     else h.response if h.response in ("deflect", "guard", "mikiri") else "hit")
@@ -309,7 +314,7 @@ def tell(rows):
         came = defaultdict(list)
         for r in met:
             if perilous(r) and answered(r) == answer:
-                came[KINDS.get(answer) or called(r).removeprefix("危·")].append(r["by"] == "program")
+                came[r["entity"] in HIS and KINDS.get(answer) or called(r).removeprefix("危·")].append(r["by"] == "program")
         lines += [f"他的{name}来了 {len(x)} 次，程序{done} {sum(x)} 次。" for name, x in came.items()]
     if thunder := [(r["what"], r["by"]) for r in met if answered(r) == "dance"]:
         caught, out = (thunder.count((what, "program")) for what in ("dance", "slip"))
@@ -341,7 +346,8 @@ def main(argv):
     if not keys_tried():
         print("请先双击桌面上的“试按键”，通过以后再来打。")
         return 1
-    print("请先确认：要打的是上面这几位（不是“心中的弦一郎”“心中的一心”）；打苇名弦一郎和剑圣苇名一心时战技装樱舞；键盘设置和试按键时一样，“锁定”是 I。\n"
+    print("请先确认：要打的是上面这几位（不是“心中的”那几位，义父也不是天守阁上的枭）；打苇名弦一郎和剑圣苇名一心时战技装樱舞；\n"
+          "键盘设置和试按键时一样，“锁定”是 I。\n"
           "  1. 按回车，切回只狼，用手柄进场，然后放下手柄，也别碰键盘和鼠标。\n"
           "     从他出现的那一刻起，锁定、走位、出刀、防御、垫步、跳跃和每一次忍杀都由程序来。换阶段时有过场的话，你可以用手柄跳过，再放下。\n"
           "  2. 要是他走到面前了还没有锁定，就是锁定键没有生效。你自己锁定一下，程序会接着打。\n"

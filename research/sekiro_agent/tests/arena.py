@@ -4,7 +4,8 @@ Wolf follows the game's own tables (wolf_guard.csv, wolf_presses.csv) frame by f
 which raise it plays, how long that deflects, what a blow then does to him, and when he can act again. A step counters a thrust
 while it carries its own effect, the Mortal Blade passes him while the step is invincible, and a jump is over a sweep as soon as any
 jump in the recordings was. A second jump in the air is a kick, which throws him up again if it lands. The guard with the attack is the Sakura
-Dance, which lightning cannot hurt. Some blows throw him down, and then only a step gets him up soon. Nothing here comes from defend.py's plans. The log is sampled at 120 Hz like a live one. No game, no window, no key."""
+Dance, which lightning cannot hurt. Some blows throw him down, and then only a step gets him up soon. Owl's bird strikes beside him, and when he
+vanishes the lock-on is gone. Nothing here comes from defend.py's plans. The log is sampled at 120 Hz like a live one. No game, no window, no key."""
 import random
 from types import SimpleNamespace
 
@@ -24,6 +25,8 @@ ISSHINS = dict.fromkeys((3002, 3006, 3009, 3041, 3045, 3071, 3072, *(SPEAR + a f
                          (SPEAR + 20, 4)), MIDDLE) | dict.fromkeys((SPEAR + a for a in (4, 7, 9, 12, 60, 66)), LARGE) | \
     dict.fromkeys((3044, SPEAR + 19, SPEAR + 31, SPEAR + 32), 50130700) | dict.fromkeys((3011, SPEAR + 27), 50139900) | \
     {(SPEAR + a, n): SMALL if n == 1 else OVER for a in (18, 23) for n in (1, 2, 3)}
+# And for Owl: his heavy slash, his kick, the blows that end what he began with others, and what he strikes with out of nowhere.
+OWLS = dict.fromkeys(foes.OWL.arrows, SMALL) | {3003: LARGE, 3028: MIDDLE, 3017: 50130700, (3018, 2): 50130700} | dict.fromkeys((3035, 3036, 3038), 50139930)
 BLOCK, HIT = 50120101, 100202
 # The second strike of the Dragon Flash throws Wolf down. Left alone he lies there, and then gets up: how long each lasts, and what follows.
 # The first of his spear draw (100400, which costs no HP) leaves him there too.
@@ -52,6 +55,7 @@ STRIKES = {50300100: 14, 50300110: 8, 50300020: 26, 50300030: 20, 50304111: 8, 5
 # His guard and his deflect of a blow of Wolf's: how soon he can attack after it (the shortest recorded), and what Wolf's sword then does to him
 PARRIES = {8400: (0.15, 50140000), 8401: (0.15, 50140000), 8500: (0.25, 50150000), 8501: (0.25, 50150000)}
 ISSHIN_PARRIES = {s + a: x for s in foes.SETS for a, x in {8400: (0.11, 50150000), 8401: (0.11, 50150001), 8500: (0.21, 50140001), 8501: (0.21, 50140000)}.items()}
+OWL_PARRIES = {8400: (0.20, 50150000), 8401: (0.21, 50150001), 8500: (0.31, 50140001), 8501: (0.30, 50140000)}
 LATE_S = 0.030                              # an order this old is not carried out any more (tomoe_3004.py)
 OVER_S, UP_S, DOWN_S = 0.067, 0.17, 0.98    # the latest jump over a sweep, his feet off the ground, landing: after a jump began
 # A kick lands this long after it began, from up to so far; without that he is down this long after it began; a bounce brings him down later.
@@ -86,12 +90,12 @@ class Arena:
     thunder: whether a lightning sent back throws him down, whatever he has begun meanwhile.
     reels: [an animation or None], what he falls into at each kick, one after the other (None: his sweep goes on); stance: [(from, to)], when his
     standing loop runs beneath, written after his move in each frame as the game does; wall: one behind Wolf stops his steps back, which then take him
-    out of the third of the seven only."""
+    out of the third of the seven only; beside: [(when, animation)] of who strikes beside him."""
 
     def __init__(self, attacks, wolf=(), lag=None, seed=0, slow=0.0, front=lambda t: True, locked=lambda t: True, dist=None, stick=STEP,
-                 parries=(), lock_m=21.4, reels=(), foe=foes.TOMOE, stance=(), wall=False, thunder=False):
+                 parries=(), lock_m=21.4, reels=(), foe=foes.TOMOE, stance=(), wall=False, thunder=False, beside=()):
         self.rng, self.foe = random.Random(seed), foe
-        self.fourth = set(foe.short)                # these blows mostly fall short: by default they do, and he stands farther off just then
+        self.fourth = {b for b, m in foe.short.items() if m < foes.REACH_M}        # these mostly fall short: by default they do, and he stands farther off then
         self.away, self.backs = {(a, n) for a, _ in foe.back for n in ((3,) if wall else (3, 4))}, WALL_M if wall else BACKS_M
         self.attacks = [(s, a, *(rest or [9.0])) for s, a, *rest in attacks]
         self.lag = lag or (lambda anim, blow: None if (anim, blow) in self.fourth else self.arrives(anim, blow))
@@ -112,7 +116,9 @@ class Arena:
         self.kicks, self.reels, self.kicked, self.down = [], list(reels), None, None      # kicks that landed; when one lands, and when Wolf does
         self.lock, self.lock_m = locked if isinstance(locked, list) else None, lock_m
         self.stance, self.thunder, self.sent, self.volley = list(stance), thunder, None, 0.0
-        self.reactions, self.recoils = (ISSHINS, ISSHIN_PARRIES) if foe is foes.ISSHIN else (DEFLECTS, PARRIES)
+        self.reactions, self.recoils = {foes.ISSHIN: (ISSHINS, ISSHIN_PARRIES), foes.OWL: (OWLS, OWL_PARRIES)}.get(foe, (DEFLECTS, PARRIES))
+        self.beside, self.unseen = sorted(beside), False                # unseen: nothing can lock on to him now
+        self.beside_log = syn.Log(t0=0.0, entity=foe.helpers[0].entity) if foe.helpers else None
         if self.lock:
             self.locked = lambda t: self.lock[0]
 
@@ -193,7 +199,7 @@ class Arena:
                 self.tapped = True
             return free
         if which == "lock":
-            if self.lock and self.dist(self.t) <= self.lock_m:
+            if self.lock and not self.unseen and self.dist(self.t) <= self.lock_m:
                 self.lock[0] = not self.lock[0]
             return True
         if which == "jump" and self.anim == AIRBORNE:
@@ -256,8 +262,8 @@ class Arena:
         if answer == "dance" and self.anim in PROOF:
             return "caught" if (e > 0 or self.anim == TURNS) and e < PROOF[self.anim] else "hit", False
         untouched = 2 <= self.n + 1 - self.began <= UNTOUCHED.get(self.anim, 0)
-        if answer in ("dodge", "slip", "back", "dance") or untouched and answer in ("step", "through", "held"):      # a guard stops those of the last two
-            return "dodged" if untouched else "hit", False
+        if untouched and answer != "guard" or answer in ("dodge", "slip", "back", "dance") and (anim, blow) not in self.foe.guarded:
+            return "dodged" if untouched else "hit", False                              # a guard stops the others
         return "deflect" if perfect else "guard" if guarded else "hit", kept
 
     def frame(self):
@@ -302,6 +308,15 @@ class Arena:
                         self.blows.append((now - F + w + arrives, here[0], here[2], blow))
                     elif (here[2], blow) in self.fourth:
                         self.short.add(now - F + w)
+        self.unseen = here is not None and now - here[1] >= self.foe.gone.get(here[2], 99.0)
+        if self.lock and self.unseen and here[2] != 3007:           # there the lock-on holds, but does not show
+            self.lock[0] = False
+        if self.beside_log:
+            when, other = next((x for x in reversed(self.beside) if x[0] <= now), (-9.0, 20000))
+            if now - F < when:
+                self.blows += [(now - F + w + self.rng.uniform(*self.foe.helpers[0].contact(other, n)), -1, other, n)
+                               for n, w in self.foe.helpers[0].blows.get(other, ())]
+            self.beside_log.frame(other, restart=[other] if now - F < when else [])
         if self.sent is not None and self.n >= self.sent:
             self.sent = None
             if here:
@@ -371,12 +386,13 @@ class Arena:
                 self.frame()
             if self.wolf_log.rows:
                 common = dict.fromkeys(shadow.FIELDS[:-1], "")
-                common.update(t_perf=f"{self.t:.4f}", locked="1" if self.locked(self.t) else "0", hp="800", hpmax="800",
+                common.update(t_perf=f"{self.t:.4f}", locked="1" if self.locked(self.t) and not self.unseen else "0", hp="800", hpmax="800",
                               post="200", postmax="200", x="0", y="0", z="0", fg="1" if self.front(self.t) else "0", slot=str(i))
                 w, b = self.wolf_log.rows[-1], self.boss_log.rows[-1]
                 yield [dict(common, who="wolf", chr="0xB", raw=w["raw"]),
-                       dict(common, who="boss", entity=b["entity"], chr="0xA", raw=b["raw"], x=str(self.apart(self.t)))], \
-                    SimpleNamespace(start=self.t)
+                       dict(common, who="boss", entity=b["entity"], chr="0xA", raw=b["raw"], x=str(self.apart(self.t))),
+                       *(dict(common, who="boss", entity=x.entity, chr="0xC", raw=x.rows[-1]["raw"], x="12", locked="0")
+                         for x in (self.beside_log,) if x)], SimpleNamespace(start=self.t)
             i += 1
             self.t = i / 120
 
