@@ -1,6 +1,6 @@
 """A0 on the Tomoe development fixture, and on copies of it with repeated, paused, missing, stale or cut input.
 
-The expected values below are reference observations for this one fixture (README.md); the tracker has no knowledge
+The expected values below are reference observations for this one fixture (HISTORY.md); the tracker has no knowledge
 of them. On a disagreement the assertion shows the first threat that differs, its events and the raw ring entries."""
 import gzip
 from collections import Counter

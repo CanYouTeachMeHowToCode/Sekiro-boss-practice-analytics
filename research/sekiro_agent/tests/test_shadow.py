@@ -3,12 +3,15 @@ press only when every check passed, no future in the decision path, and nothing 
 import csv
 import json
 import re
+import sys
 from collections import Counter
 from pathlib import Path
 
+import pytest
+
 import test_synthetic as syn     # pytest puts this folder on the path (no __init__.py)
 
-from research.sekiro_agent import replay, shadow
+from research.sekiro_agent import a2, replay, shadow
 
 REPO = Path(__file__).resolve().parents[3]
 FIXTURE = REPO / "backend/tests/data/tomoe_mortal_blade.csv.gz"
@@ -157,16 +160,45 @@ def test_castle_genichiros_c7110_is_not_tomoe():
 
 
 SENDS = ("SendInput", "keybd_event", "mouse_event", "PostMessage", "SendMessage", "vgamepad", "ViGEm", "XInputSetState",
-         "WriteProcessMemory", "PROCESS_VM_WRITE", "VirtualAllocEx", "CreateRemoteThread")
+         "WriteProcessMemory", "PROCESS_VM_WRITE", "VirtualAllocEx", "CreateRemoteThread",
+         "GetAsyncKeyState", "GetKeyState", "GetKeyboardState", "SetWindowsHookEx", "RegisterRawInputDevices",
+         "pyautogui", "pynput")
+
+
+def scan_live_sources():
+    # Importing a2 loads the local gamelog dependencies. The two Windows-only
+    # imports are intentionally scanned as text even on a non-Windows runner.
+    sources = set(Path(a2.__file__).resolve().parent.glob("*.py"))
+    sources.update(REPO / "research/game_state" / name for name in ("sekiro_state.py", "game_status.py"))
+    sources.update(Path(module.__file__).resolve() for name, module in tuple(sys.modules.items())
+                   if (name == "sekiro_analysis" or name.startswith("sekiro_analysis."))
+                   and getattr(module, "__file__", None))
+    user32 = set()
+    for path in sorted(sources):
+        text = path.read_text(encoding="utf-8")
+        assert not [w for w in SENDS if w in text], path.name
+        user32.update(re.findall(r"user32\.(\w+)", text))
+    return user32
 
 
 def test_nothing_in_the_agent_or_its_reader_can_press_or_write():
-    sources = sorted((REPO / "research/sekiro_agent").glob("*.py")) + [REPO / "research/game_state/sekiro_state.py"]
-    for path in sources:
-        text = path.read_text(encoding="utf-8")
-        assert not [w for w in SENDS if w in text], path.name
-    user32 = set(re.findall(r"user32\.(\w+)", (REPO / "research/sekiro_agent/shadow.py").read_text(encoding="utf-8")))
-    assert user32 == {"GetForegroundWindow", "GetWindowThreadProcessId"}
+    assert scan_live_sources() == {"GetForegroundWindow", "GetWindowThreadProcessId"}
+
+
+@pytest.mark.parametrize("source", [
+    "research/game_state/game_status.py", "research/game_state/sekiro_state.py",
+    "analysis/sekiro_analysis/gamelog/fights.py", "analysis/sekiro_analysis/gamelog/responses.py",
+])
+def test_scanner_detects_a_forbidden_symbol_in_live_dependencies(source, monkeypatch):
+    original = Path.read_text
+
+    def with_marker(path, *args, **kwargs):
+        text = original(path, *args, **kwargs)
+        return text + "\n# " + SENDS[0] if path == REPO / source else text
+
+    monkeypatch.setattr(Path, "read_text", with_marker)
+    with pytest.raises(AssertionError, match=Path(source).name):
+        scan_live_sources()
 
 
 def test_no_record_was_sent():

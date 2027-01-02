@@ -16,10 +16,11 @@ from research.sekiro_agent import shadow
 RAW = bytes.fromhex(syn.raw([(3004, syn.f32(0.6), syn.f32(0.6 + 1 / 120))]))
 
 
-def fake_loop(n=4, positions=None, characters=None, locks=None, late_ms=(), read_ms=(0.4,)):
+def fake_loop(n=4, positions=None, characters=None, locks=None, late_ms=(), read_ms=(0.4,), looks=None, **settings):
     """n iterations of GameReader.frames on a fake game. `positions`, `characters` and `locks` give the boss position,
     the character record (None: unreadable) and the lock-on point per read; `late_ms[i]` is how much later than asked
-    the i-th sleep returns; `read_ms[i]` how long the i-th read takes (the last value repeats)."""
+    the i-th sleep returns; `read_ms[i]` how long the i-th read takes (the last value repeats). `looks` gets the time of
+    every look for new placements."""
     now, sleeps, reads = [1.0], iter(late_ms), [0]
     positions = iter(positions or [(1.0, 1.0, 1.0)] * n)
     characters = iter(characters or [True] * n)
@@ -40,10 +41,10 @@ def fake_loop(n=4, positions=None, characters=None, locks=None, late_ms=(), read
     ss = SimpleNamespace(placement_ids=lambda: {syn.TOMOE: ["entity Tomoe"]},
                          module_regions=lambda g, c: [(2, 0x1000)] if c else [], RAW_SLOT=2, RAW_LEN=288, ENTITY=1,
                          NPC_PARAM=2, THINK_PARAM=3, dist=lambda a, b: 0.0 if a and b else float("inf"))
-    game = SimpleNamespace(running=lambda: next(live, False), enemies=lambda: [{"chr": 10}], pid=42,
+    game = SimpleNamespace(running=lambda: next(live, False), enemies=lambda: (looks is not None and looks.append(now[0])) or [{"chr": 10}], pid=42,
                            i32=lambda a: syn.TOMOE, player=player, lock_point=lambda: next(locks),
                            character=character, read=lambda addr, size: RAW)
-    reader = shadow.GameReader(game, ss, 120, clock=lambda: now[0], sleep=sleep)
+    reader = shadow.GameReader(game, ss, 120, clock=lambda: now[0], sleep=sleep, **settings)
     with patch.object(shadow.ctypes, "WinDLL", create=True), patch.object(shadow, "foreground_pid", return_value=42):
         return list(reader.frames()), reader
 
@@ -73,6 +74,13 @@ def test_a_boss_record_or_lock_point_that_cannot_be_read_does_not_stop_the_readi
     assert boss(frames[0][0]) == [] and [r["who"] for r in frames[0][0]] == ["wolf"]
     assert boss(frames[1][0])[0]["locked"] == "0"                   # no lock-on point: not locked, which blocks too
     assert reader.diag == {"boss_record_missing": 1}
+
+
+@pytest.mark.parametrize("settings, locked, often", [({}, False, 2), ({"look_s": .25}, False, 8), ({"look_s": .25}, True, 2)])
+def test_a_new_body_is_looked_for_more_often_while_nobody_is_locked_on(settings, locked, often):
+    looks = []
+    fake_loop(n=240, locks=[(1.0, 1.0, 1.0) if locked else None] * 240, looks=looks, **settings)        # two seconds
+    assert len(looks) in (often, often + 1), looks
 
 
 # ----------------------------------------------------------------------------------------------------- the schedule

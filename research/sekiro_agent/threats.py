@@ -1,4 +1,4 @@
-"""A0's online melee-threat tracker (README.md; ARCHITECTURE.md section 3, 时间语义).
+"""A0's online melee-threat tracker (HISTORY.md; ARCHITECTURE.md section 3, 时间语义).
 
 Input: the boss's animation record as the companion app logs it (analysis/sekiro_analysis/gamelog/fights.py). The record
 is a ring of the ten newest animation updates, each (animation, time into it before the update, time after). The game
@@ -275,6 +275,21 @@ class ThreatTracker:
             st = self._entities[row.entity] = _Entity(self, self.fight, row.entity, char, row.chr)
         self._seen = sample.t
         return out + st.observe(sample, row.entries)
+
+    def pending(self):
+        """Immutable view after step(), separate from the A0 event stream.
+
+        A play can remain open while we wait for evidence it stopped. A snapshot alone does not
+        establish progress: consumers must also compare elapsed_s with the preceding sample.
+        """
+        return tuple(e.event(self._last, "progress", p, c, note="gap" if p.gap_pending else "")
+                     for e in self._entities.values() for p in e.open for c in p.pending)
+
+    def plays(self):
+        """Every open play as (fight, entity, number, animation, elapsed), oldest first; one not seen since a gap is left out.
+        Unlike pending() it keeps a play whose blows have all begun."""
+        return tuple((e.fight, e.entity, p.number, p.anim, p.elapsed)
+                     for e in self._entities.values() for p in e.open if not p.gap_pending)
 
     def settle(self):
         """What is still open when the input ends: `unresolved` (end_of_input), not online events."""
