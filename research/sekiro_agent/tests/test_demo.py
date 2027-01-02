@@ -19,7 +19,7 @@ def test_the_public_recording_shows_every_kind_of_answer(capsys):
     out = capsys.readouterr().out
     lines = [line for line in out.splitlines() if " s  " in line]
     assert out.isascii() and "Isshin, the Sword Saint, 150 s of a fight that a person played" in out and shown("README.md") <= set(out.splitlines())
-    assert len(lines) == 41 and "41 blows answered. Of the other 72, he broke off 54" in out
+    assert len(lines) == 40 and "40 blows answered. Of the other 73, he broke off 54" in out
     assert {line.split()[-1] for line in lines} == {"K", "L", "J", "W+L", "K+U"}
     for words in ("Perilous Sweep  ", "Mikiri", "Lightning Sweep", "blow 4 of 4"):
         assert words in out
@@ -28,7 +28,7 @@ def test_the_public_recording_shows_every_kind_of_answer(capsys):
 def test_it_says_the_same_in_chinese(capsys):
     demo.main(["--zh"])
     out = capsys.readouterr().out
-    assert out.count(" s  ") == 41 and "后撤横扫" in out and "用樱舞接住" in out and "deflect" not in out
+    assert out.count(" s  ") == 40 and "后撤横扫" in out and "用樱舞接住" in out and "deflect" not in out
     assert shown("README.zh-CN.md") <= set(out.splitlines())
 
 

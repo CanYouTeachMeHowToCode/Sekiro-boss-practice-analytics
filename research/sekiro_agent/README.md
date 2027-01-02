@@ -35,7 +35,7 @@ In Sekiro, raising the sword just before an ordinary physical attack lands defle
 3. **Answer.** Deflect it, step into a thrust, jump over a sweep, step out of what no guard stops, or catch lightning with a combat art. It presses a key only when one is needed: the guard is never held down as a fallback, and no key is mashed.
 4. **Attack.** Only while the defence has nothing to press, and only at moments when [the recorded fights](openings.csv) leave Wolf enough time to answer the next blow.
 5. **Stay in bounds.** It knows seven keys. It presses nothing unless the game is in front and a boss it knows is there and alive. A second process releases the keys if the program dies.
-6. **Check.** After each fight the [website's own analysis](../../analysis/README.md), which knows nothing of the program's plans, reads the recording and says what came of every attack. The same recording can be fed to the program again: for the third Isshin fight it gives the same 202 key presses, each within 2 ms (walking not counted). That is how faults are found, and how a fix is tried before the next live fight.
+6. **Check.** After each fight the [website's own analysis](../../analysis/README.md), which knows nothing of the program's plans, reads the recording and says what came of every attack. The same recording can be fed to the program again: the version that fought the third Isshin fight gives the same 202 key presses, each within 2 ms (walking not counted). That is how faults are found, and how a fix is tried before the next live fight.
 
 ## Engineering Challenges
 

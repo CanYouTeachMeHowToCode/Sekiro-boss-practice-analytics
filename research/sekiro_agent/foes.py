@@ -42,6 +42,7 @@ class Foe:
     speed: dict                     # (animation, shot) -> metres a second
     like: dict = field(default_factory=dict)        # animation -> (the same move, how many blows of it come before)
     short: dict = field(default_factory=dict)       # (animation, blow) -> it does not reach him from farther than this
+    lands: dict = field(default_factory=dict)       # (animation, blow) of a leap -> how long after the blow's window opens he is down again
     back: frozenset = frozenset()                   # the blows of his long combo that a step back takes Wolf out of
     fifth: frozenset = frozenset()                  # and the one whose protection has to serve for the next one as well
     near: float = REACH_M                           # from how far off his blows are answered at least
@@ -212,6 +213,7 @@ ISSHIN = _foe(
     instead={3015: ((2, 3.367),), 3045: ((1, 2.067), (3, 3.517)), _SPEAR + 90: ((2, 1.5), (4, 2.333))},
     speed={(3045, 1): 40.0, (3045, 3): 40.0, (_SPEAR + 19, 1): 60.0, (_SPEAR + 90, 2): 33.0, (_SPEAR + 90, 4): 33.0} | {(_SPEAR + a, n): 70.0 for a in (18, 23) for n in (1, 2, 3, 4)},
     met=_MET, like={_SPEAR + 9: (_SPEAR + 7, 0)},
+    lands={(_SPEAR + 55, 1): .367, (_SPEAR + 56, 1): .2},                       # his lightning: the effect he carries in the air (5900) ends then
     near=10.0,                          # he leaps in: .15 s before a blow met Wolf he stood up to 9.4 m off, .3 s before a sweep up to 8.7 m
     still=frozenset({3015}), shots=("枪弹和剑气", "发", "发"),
     swats=True)                         # kicked out of a sweep he begins the next attack .5 s later; all 32 recorded blows from the air made him parry instead

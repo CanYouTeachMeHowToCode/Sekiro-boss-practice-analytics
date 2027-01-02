@@ -564,10 +564,12 @@ def test_the_line_of_cuts_behind_the_dragon_flash_is_stepped_through_from_wherev
 
 
 @pytest.mark.parametrize("anim", [SPEAR + 55, SPEAR + 56])
-def test_isshins_lightning_is_sent_back_before_his_gun_fires_or_stepped_out_of(anim):
-    """He draws it .8 s after the sweep. With the dance that is the end of it; without, all four of his shots come."""
+@pytest.mark.parametrize("slow", [-.016, 0, .012])
+def test_isshins_lightning_is_sent_back_before_his_gun_fires_or_stepped_out_of(anim, slow):
+    """He draws it .8 s after the sweep. With the dance that is the end of it, as long as its first turn finds him on the ground again; without, all
+    four of his shots come."""
     for seed in range(6):
-        a = Arena([(1.0, anim), (3.42, SPEAR + 18)], seed=seed, foe=ISSHIN, thunder=True)
+        a = Arena([(1.0, anim), (3.42, SPEAR + 18)], seed=seed, slow=slow, foe=ISSHIN, thunder=True)
         a.run()
         assert [m[3] for m in a.met] == ["caught"] and [p["key"] for p in a.done] == ["dance"], (seed, a.met)
         a = Arena([(1.0, anim), (3.42, SPEAR + 18)], seed=seed, foe=ISSHIN, lag=lambda a, n: seed * .2333 / 5 if a == SPEAR + 55 else .06)

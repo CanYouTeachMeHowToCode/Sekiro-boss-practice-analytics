@@ -65,8 +65,9 @@ SEVEN = [(1, 1, 2, 1, 0, 1, 1), (1, 1, 1, 2, 0, 1, 3), (1, 1, None, 0, 0, 1, 3),
          (3, 3, 5, 4, 3, 4, 6), (3, 2, 4, 3, 3, 3, 5), (2, 2, 4, 3, 3, 3, 5), (4, None, 4, 3, 3, 3, 6), (4, None, 4, 3, 3, 3, 5)]
 # His four quick arrows are late or early together: from the first to the third of 28 recorded volleys that changed by .028 s at most.
 VOLLEY = foes.CASTLE, 3044
-# A lightning of his that the dance caught goes back at him from its third turn on. Then he lies there: what that looks like, and for how long.
-SENT_S, STRUNG = 1.35, (8210, 3.0)
+# A lightning of his that the dance caught goes back at him from its third turn on. Then he lies there: what that looks like, and for how long. Not if
+# the first turn, so long after it began at the soonest, met him in the air: then he parries the third.
+SENT_S, STRUNG, TURN_S = 1.35, (8210, 3.0), 0.466
 # A window counted in frames from the raise's beginning to the reaction's: it holds from the 2nd to 1 more than it has frames; the one after
 # that did 16 times in 20, the next 1 in 12. Not in the 1st, whatever Wolf's own animation shows: 34 of 37 such blows were not deflected.
 TAIL = .8, .08
@@ -324,7 +325,10 @@ class Arena:
             self.results[blow[1:]] = what
             self.met.append((round(self.n * F, 3), *blow[2:], what, kept))
             if what == "caught" and self.thunder:
-                self.sent = next(round(t / F) for t, a in reversed(self.acts) if a == DANCE) + round(SENT_S / F)
+                danced = next(t for t, a in reversed(self.acts) if a == DANCE)
+                window = dict(self.foe.blows[blow[2]])[blow[3]] + self.foe.lands.get(blow[2:], -9.0)
+                if danced + self.phase + TURN_S >= self.attacks[blow[1]][0] + window:
+                    self.sent = round((danced + SENT_S) / F)
             big = self.reactions.get(blow[2:], self.reactions.get(blow[2], MIDDLE if blow[2] in self.foe.arrows else SMALL))
             shows = {"deflect": big, "guard": OVER_BLOCK if big == OVER else BLOCK, "hit": THROWN.get(blow[2:], HIT), "mikiri": MIKIRI, "caught": CAUGHT}
             if what in shows:

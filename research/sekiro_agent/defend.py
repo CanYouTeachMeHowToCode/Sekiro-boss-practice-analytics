@@ -101,6 +101,11 @@ MET = {"deflect": "deflect", "guard": "guard", "hit": "hit", "posture_break": "h
 # The Sakura Dance takes nothing from lightning from its first frame on, for 1.5 s, and its third turn, 1.35 s after it began, sends back what it
 # caught. The recorded ones began up to .25 s before a window of his lightning opened: counting on .5 s plans them .14 to .21 s before it. Wolf is
 # down again and free 2.5 s after it began. It strikes him too: his next blow came 3.75 s after that window at the earliest, 1.95 s without a dance.
+# The first of its turns meets him TURN_S after the dance began at the soonest (33 recorded ones). If he is still in the air then, he drops out of his
+# leap and is on his feet at once, in time to parry the third: of the 11 dances against Isshin's sweep two met him up to 2.00 s after it began, and that
+# was so in both; from 2.02 s on never. Parried, the lightning does not throw him down. Once his next blow came just as Wolf landed: 146 HP (2027-01-01).
+# So the dance waits for his landing (Foe.lands), which leaves it .03 s and more before the lightning. Our keys took it up .024 to .041 s after K.
+TURN_S = .45
 WINDOW = {"step": (.05, .35), "dodge": (FRAME, .2), "slip": (FRAME, .3), "jump": (.067, .5), "back": (FRAME, 8 * FRAME), "dance": (FRAME, .5),
           "through": (FRAME, .3)}
 # Thrown down, or off his feet. A step gets Wolf up, and nothing touches him for .6 s: of 166 such steps one was met in its first frame and one in
@@ -285,7 +290,9 @@ class Defender:
         """(when this answer to the blow should begin, the way) from what Wolf is doing now, or None. free: when a key can go down."""
         earliest, began, foe, which = free + _latency(answer), self.clocks["wolf"][1], self.foe, blow.key[3:]
         if answer == "dance":                   # it comes out of a raise of the guard, LEAD_S later; one that comes late is worth less than a step
-            fresh = [Way("dance", w.first + LEAD_S, w.last + LEAD_S, *WINDOW["dance"]) for w in ways(anim, began, self.raised, self.shut) if w.name == "raise"]
+            soonest = blow.opens + foe.lands.get(which, -math.inf) + FRAME - TURN_S
+            fresh = [Way("dance", max(w.first + LEAD_S, soonest), w.last + LEAD_S, *WINDOW["dance"])
+                     for w in ways(anim, began, self.raised, self.shut) if w.name == "raise"]
             plan = choose(fresh, blow.lo, blow.hi, earliest)
             return plan if plan and max(plan[0], earliest) + plan[1].opens <= blow.lo else None
         if answer != "guard":
