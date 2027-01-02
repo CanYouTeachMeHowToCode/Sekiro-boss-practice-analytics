@@ -1,4 +1,4 @@
-"""A0 offline replay: feed a game-state log to the threat tracker one sample at a time (README.md).
+"""A0 offline replay: feed a game-state log to the threat tracker one sample at a time (HISTORY.md).
 
     python -m research.sekiro_agent.replay --log backend/tests/data/tomoe_mortal_blade.csv.gz --lead-ms 100
         [--events] [--check-prefixes]

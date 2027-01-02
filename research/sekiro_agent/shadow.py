@@ -1,4 +1,4 @@
-"""A1 shadow mode (README.md; ARCHITECTURE.md section 4): the A0 tracker on the running game, read-only, with what the
+"""A1 shadow mode (HISTORY.md; ARCHITECTURE.md section 4): the A0 tracker on the running game, read-only, with what the
 agent would do recorded and never done.
 
     python -m research.sekiro_agent.shadow live --out <dir> [--sample-hz 60|120] [--attack 3004] [--lead-ms 100]
@@ -513,10 +513,11 @@ class Schedule:
 
 class GameReader:
     """Frames of the running game, read as sekiro_state.py's `fights` logger reads them (one row for Wolf and one for
-    each loaded boss placement), plus the foreground, on the slots of a Schedule. Read-only."""
+    each loaded boss placement), plus the foreground, on the slots of a Schedule. Read-only. It looks for new placements once a
+    second, and every look_s while none that it knows is locked on."""
 
-    def __init__(self, game, ss, hz=60, clock=time.perf_counter, sleep=time.sleep):
-        self.g, self.ss, self.hz, self.clock, self.sleep = game, ss, hz, clock, sleep
+    def __init__(self, game, ss, hz=60, clock=time.perf_counter, sleep=time.sleep, look_s=1.0):
+        self.g, self.ss, self.hz, self.clock, self.sleep, self.look_s = game, ss, hz, clock, sleep, look_s
         self.diag = Counter()       # what could not be read: boss_record_missing, boss_position_missing
 
     def frames(self):
@@ -528,13 +529,13 @@ class GameReader:
             b = g.read(regs[ss.RAW_SLOT], ss.RAW_LEN) if ss.RAW_SLOT in regs else None
             return b.hex() if b else ""
         ctypes.WinDLL("winmm").timeBeginPeriod(1)
-        tracked, last_list = {}, -1.0
+        tracked, last_list, held = {}, -1.0, False
         sched = Schedule(self.hz, self.clock())
         prev = None
         while g.running():
             slot, start = sched.wait_for_slot(prev, self.clock, self.sleep)
             skipped = slot - (0 if prev is None else prev + 1)
-            if start - last_list > 1.0:
+            if start - last_list > (1.0 if held else self.look_s):
                 tracked, last_list = {}, start
                 for e in g.enemies():
                     ent = g.i32(e["chr"] + ss.ENTITY)
@@ -565,6 +566,7 @@ class GameReader:
                                               b.get("hpmax"), b.get("post"), b.get("postmax"), *xyz, raw_of(c), fg,
                                               slot])))
             rows = [{k: "" if v is None else str(v) for k, v in r.items()} for r in rows]
+            held = any(r["locked"] == "1" for r in rows)
             yield rows, ReadTiming(slot, sched.planned(slot), start, self.clock(), skipped)
             prev = slot
 
