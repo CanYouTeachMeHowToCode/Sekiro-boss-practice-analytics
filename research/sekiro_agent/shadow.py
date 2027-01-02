@@ -1,4 +1,4 @@
-"""A1 shadow mode (README.md; ARCHITECTURE.md section 4): the A0 tracker on the running game, read-only, with what the
+"""A1 shadow mode (HISTORY.md; ARCHITECTURE.md section 4): the A0 tracker on the running game, read-only, with what the
 agent would do recorded and never done.
 
     python -m research.sekiro_agent.shadow live --out <dir> [--sample-hz 60|120] [--attack 3004] [--lead-ms 100]

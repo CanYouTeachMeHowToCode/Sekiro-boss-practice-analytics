@@ -29,7 +29,7 @@ Read the repository instructions and [ARCHITECTURE.md](ARCHITECTURE.md). Report 
 
 ## Verify before reporting
 
-- Run the replay and focused tests in [README.md](README.md) from the repository root. Test determinism, prefix invariance, interrupted play, transitions, duplicate samples, restart, pause, late arrival and truncated input.
+- Run the replay and focused tests in [HISTORY.md](HISTORY.md#reproduce-the-experiment) from the repository root. Test determinism, prefix invariance, interrupted play, transitions, duplicate samples, restart, pause, late arrival and truncated input.
 - Keep expected fixture counts in tests only. Investigate disagreements using the first divergent frame and raw evidence. Never tune the lead or filter cases to make a total pass.
-- Record the commands actually run, commit, fixture identity, result counts, unresolved cases and limitations. Update the README status only after verification.
+- Record the commands actually run, commit, fixture identity, result counts, unresolved cases and limitations. Update the results in README.md and README.zh-CN.md only after verification. The two say the same, one page each, for visitors; details go into the records.
 - Inspect tracked and untracked changes. Keep the branch focused. Follow the owner's explicit instructions for commits and publication.

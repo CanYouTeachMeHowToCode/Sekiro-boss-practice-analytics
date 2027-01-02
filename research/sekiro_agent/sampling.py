@@ -1,4 +1,4 @@
-"""A1 sampling comparison (README "Sampling rate"): what reading twice per game frame changes, on one recording.
+"""A1 sampling comparison (HISTORY.md, "Sampling rate"): what reading twice per game frame changes, on one recording.
 
     python -m research.sekiro_agent.sampling paired --log <session_<id>.csv> [--lead-ms 100] [--out <dir>]
     python -m research.sekiro_agent.sampling runs <summary_<id>.json> ... [--out <file.md>]

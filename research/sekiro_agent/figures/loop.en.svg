@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 300" width="860" height="300" font-family="Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" role="img" aria-label="How the program decides: it reads the game 120 times a second; the defence decides first, the attack only when the defence has nothing to press; one short key press goes back to the game.">
+<defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L8 4L0 8z" fill="#9aa3b2"/></marker></defs>
+<rect width="860" height="300" rx="10" fill="#0f1218"/>
+<rect x="24" y="112" width="196" height="164" rx="6" fill="#171c26" stroke="#3a4356" stroke-width="1.5"/>
+<text x="122" y="178" font-size="16" fill="#e8e3d6" text-anchor="middle" font-weight="600">Sekiro</text>
+<text x="122" y="201" font-size="13" fill="#9aa3b2" text-anchor="middle">positions, HP, posture,</text>
+<text x="122" y="220" font-size="13" fill="#9aa3b2" text-anchor="middle">running animations</text>
+<rect x="330" y="24" width="506" height="58" rx="6" fill="#171c26" stroke="#3a4356" stroke-width="1.5"/>
+<text x="583" y="48" font-size="16" fill="#e8e3d6" text-anchor="middle" font-weight="600">Tables</text>
+<text x="583" y="71" font-size="13" fill="#9aa3b2" text-anchor="middle">when each blow lands, how far it reaches, when Wolf can move</text>
+<rect x="330" y="112" width="240" height="84" rx="6" fill="#171c26" stroke="#3a4356" stroke-width="1.5"/>
+<text x="450" y="138" font-size="16" fill="#e8e3d6" text-anchor="middle" font-weight="600">Defence</text>
+<text x="450" y="161" font-size="13" fill="#9aa3b2" text-anchor="middle">Which blow reaches Wolf?</text>
+<text x="450" y="180" font-size="13" fill="#9aa3b2" text-anchor="middle">When, and which answer?</text>
+<rect x="660" y="112" width="176" height="84" rx="6" fill="#171c26" stroke="#3a4356" stroke-width="1.5"/>
+<text x="748" y="138" font-size="16" fill="#e8e3d6" text-anchor="middle" font-weight="600">Attack</text>
+<text x="748" y="161" font-size="13" fill="#9aa3b2" text-anchor="middle">Is there time</text>
+<text x="748" y="180" font-size="13" fill="#9aa3b2" text-anchor="middle">for a strike?</text>
+<rect x="330" y="226" width="506" height="50" rx="6" fill="#171c26" stroke="#338ced" stroke-width="1.5"/>
+<text x="583" y="247" font-size="16" fill="#e8e3d6" text-anchor="middle" font-weight="600">One short key press</text>
+<text x="583" y="266" font-size="13" fill="#9aa3b2" text-anchor="middle">deflect, step, jump, strike</text>
+<path d="M221 154H328" fill="none" stroke="#9aa3b2" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="274" y="145" font-size="12" fill="#9aa3b2" text-anchor="middle">read only,</text>
+<text x="274" y="173" font-size="12" fill="#9aa3b2" text-anchor="middle">120 × a second</text>
+<path d="M571 154H658" fill="none" stroke="#9aa3b2" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="614" y="145" font-size="12" fill="#9aa3b2" text-anchor="middle">nothing</text>
+<text x="614" y="173" font-size="12" fill="#9aa3b2" text-anchor="middle">to press</text>
+<path d="M450 83V110" fill="none" stroke="#9aa3b2" stroke-width="1.5" marker-end="url(#a)"/>
+<path d="M748 83V110" fill="none" stroke="#9aa3b2" stroke-width="1.5" marker-end="url(#a)"/>
+<path d="M450 197V224" fill="none" stroke="#9aa3b2" stroke-width="1.5" marker-end="url(#a)"/>
+<path d="M748 197V224" fill="none" stroke="#9aa3b2" stroke-width="1.5" marker-end="url(#a)"/>
+<path d="M329 251H222" fill="none" stroke="#9aa3b2" stroke-width="1.5" marker-end="url(#a)"/>
+</svg>
