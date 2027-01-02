@@ -20,19 +20,19 @@ Live fights in which the program walked, defended and attacked by itself, all on
 | --- | ---: | ---: | ---: | --- |
 | Genichiro, Way of Tomoe | 3 | 3 | 3 | |
 | Genichiro Ashina (three phases) | 5 | 4 | 2 | The first was lost. Two more cost HP once each, 163 and 48 of 1,120 |
-| Isshin, the Sword Saint (three phases) | 3 | 3 | 1 | HP lost four times in the first fight, once in the second |
+| Isshin, the Sword Saint (three phases) | 4 | 4 | 1 | HP lost four times in the first fight, once in the second and once in the fourth |
 
-In the first fight against the Way of Tomoe, a person still locked on and gave the last deathblow. So few fights show that the program can win, not how reliably it does. Simulations and replays are not counted here. Every fight is written up with the cause of each HP loss and its fix: [Way of Tomoe](A5_PROGRESS.md), [Genichiro Ashina and Isshin](BOSSES.md) (both in Chinese).
+In the first fight against the Way of Tomoe, a person still locked on and gave the last deathblow. So few fights show that the program can win, not how reliably it does. Simulations and replays are not counted here. Every fight is written up with the cause of each HP loss and whether it has been fixed: [Way of Tomoe](A5_PROGRESS.md), [Genichiro Ashina and Isshin](BOSSES.md) (both in Chinese).
 
 ## How It Works
 
-In Sekiro, raising the sword just before a blow lands deflects it: no HP is lost, and the attacker's posture suffers. Once his posture breaks, a deathblow ends the phase. So nearly everything depends on the right key at the right moment.
+In Sekiro, raising the sword just before an ordinary physical attack lands deflects it: no HP is lost, and the attacker's posture suffers. Once his posture breaks, a deathblow ends the phase. So nearly everything depends on the right key at the right moment.
 
 ![How it decides. The game is read 120 times a second. The defence asks which blow reaches Wolf, when, and how to answer it. Only when it has nothing to press does the attack ask whether there is time for a strike. Either way one short key press goes back to the game.](figures/loop.en.svg)
 
 1. **Read.** The positions, HP, posture and running animations of the boss and of Wolf, the player's character. Nothing is written to the game.
 2. **Predict.** Once an attack has begun, its animation runs like a clock, so the program knows when each of its blows will land. For an arrow, the distance tells. [Tables for each boss](foes.py), made from the game's data and from recorded fights, say how far a blow reaches and how to answer it.
-3. **Answer.** Deflect it, step into a thrust, jump over a sweep, step out of what no guard stops, or catch lightning with a combat art. Each blow gets one press: the guard is never held down as a fallback, and no key is mashed.
+3. **Answer.** Deflect it, step into a thrust, jump over a sweep, step out of what no guard stops, or catch lightning with a combat art. It presses a key only when one is needed: the guard is never held down as a fallback, and no key is mashed.
 4. **Attack.** Only while the defence has nothing to press, and only at moments when [the recorded fights](openings.csv) leave Wolf enough time to answer the next blow.
 5. **Stay in bounds.** It knows seven keys. It presses nothing unless the game is in front and a boss it knows is there and alive. A second process releases the keys if the program dies.
 6. **Check.** After each fight the [website's own analysis](../../analysis/README.md), which knows nothing of the program's plans, reads the recording and says what came of every attack. The same recording can be fed to the program again: for the third Isshin fight it gives the same 202 key presses, each within 2 ms (walking not counted). That is how faults are found, and how a fix is tried before the next live fight.
@@ -45,7 +45,7 @@ In Sekiro, raising the sword just before a blow lands deflects it: no HP is lost
 
 That sweep had never hit Wolf in the recorded fights, so the table held a guess of its length, and the guess was too short. The fight that went wrong showed it. Nothing can hit Wolf for 0.6 s while he gets up, so now he waits for the sweep to begin, gets up through it, and is close enough to strike.
 
-**A test with the same mistake as the program.** The first fight against Genichiro Ashina was lost after 70 seconds. Beneath his attacks runs a standing animation that starts again every two seconds. The program took each start for a new move and dropped the guard it had planned. The replay of older fights had not shown it, because it made the same mistake. Every new boss is now checked against the raw recordings before the first live fight.
+**A test with the same mistake as the program.** The first fight against Genichiro Ashina was lost after 53 seconds. Beneath his attacks runs a standing animation that starts again every two seconds. The program took each start for a new move and dropped the guard it had planned. The replay of older fights had not shown it, because it made the same mistake. Every new boss is now checked against the raw recordings before the first live fight.
 
 **A guard that is perfect for 0.2 s.** Raised earlier than that, it only blocks. Wolf cannot raise it at any moment, not while he strikes or steps for example, and it takes about 28 ms from the key to the raised sword. So every press is planned from when that blow arrived in past fights, and from when Wolf's own animation lets him move.
 
